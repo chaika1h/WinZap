@@ -1,0 +1,49 @@
+# WinZap Release Smoke Checklist
+
+Run through this 2-minute check on Windows before installing or tagging a release.
+
+## 1. Launch, Window & System Tray
+- [ ] Cold launch restores previous window state cleanly (maximized opens maximized with no windowed-to-maximized jump or white flash).
+- [ ] Close button hides to system tray (when tray mode is enabled); clicking tray icon or double-clicking restores smoothly with Fluent entrance motion and zero white flash.
+- [ ] Tray right-click menu matches the active language (English / Turkish) and **Quit** exits cleanly.
+- [ ] **Start with Windows** + **Start in the system tray** toggles persist across restart.
+
+## 2. Chats, Scroll & Animations
+- [ ] Switch quickly across 4–5 chats (DMs + large groups): no stale messages, no scroll jump, smooth header subtitle transitions.
+- [ ] Fast scroll up through history: sticky Acrylic date pill tracks dates smoothly and fades out on rest; jump-to-bottom (`↓`) button appears and snaps back cleanly.
+- [ ] A short chat whose start is here (a new contact's) opens without "Loading older messages from your phone…"; in a long one, the note shows only once scrolled up to the top.
+- [ ] Open/close Chat Info pane and drill into Media / Docs / Links and Settings subpages: smooth slide/drill transitions, `Esc` / back arrow navigates back properly.
+
+## 3. Messaging, Typing & Media
+- [ ] Someone sends several photos at once, on their own and as an answer to a message: one bubble with all of them, each in its own shape (two tall ones whole, side by side; two wide ones one over the other; of three the first is the big one). An answer to those says how many ("2 photos") beside the first of them (the third with "+4" over it when there are more), and a click on it goes to them.
+- [ ] Send a text message, press `↑` in an empty composer to quick-edit it, reply to a message (slide-up reply bar), react, and multi-select messages.
+- [ ] Selecting messages: the rows' ground never changes, under the pointer or not; a selected bubble (text, photo, sticker, video note's circle, call card) has a thin ring in the chat's colour and a faint wash. In an album a picked photo steps back over the chat's colour, with the same square checkbox as the rows; with only some picked, the row's checkbox and the "+N" tile's show a dash and the bubble has no ring. Leaving it, everything goes back smoothly.
+- [ ] The emoji, GIF & sticker panel: Emoji · GIF · Stickers along its bottom, and on each a search box with a strip of tabs under it; the short line in the chat's colour runs to the tab picked. Emoji: a category picked is scrolled to without the line stopping at those it passes; `↓` from the search marks an emoji, `Enter` puts it in, `↑` `↓` keep their column from one category to the next, and `←` still moves in what was typed. GIFs: a click on "clapping" searches for it, another click stops. Stickers: the star comes up on the one pointed at; a sound sticker's mark moves while it is pointed at; no sticker is a black square because it begins black, and the same picture isn't there twice. "+ Create" opens its menu, and the maker from there.
+- [ ] A sticker clicked in a chat goes from its place there onto its card, and back when the card closes (✕, `Esc`, a click beside it; also closed while it is still opening, and after the chat was scrolled by a new message: then it fades). Its place in the chat is empty meanwhile, and never stays so. The card's ground is lit by the sticker's colours. Reply, Forward and Save have their words; the star is the panel's favourite, filled in the chat's colour. A GIF has no star. A sound sticker's mark, at its top left in the chat and on the card: a speaker; clicked, three bars and a line round its edge that closes as the sound ends. It is sharp at 100%, 125% and 150%, in the panel too.
+- [ ] The Media window (at the foot of the sidebar) and a chat's own media page: photos in rows as wide as the page, each in its own shape, documents and links on cards, a document's icon the one the chat shows. A tab's contents come in from its side; a kind (Photo, Video, PDF…), a word searched or another order sends those that stay to their new places. Scrolled fast through a long history nothing stays blank, and the day shows beside the scroll bar. Esc while picking ends the picking, not the window.
+- [ ] From the Media window: a photo opens in the viewer, a PDF in its reader, and closing either comes back to it where it was; Go to message (right-click) opens the chat at it; delete a few, and the rest close up and more still come at the end; Download puts them in Windows' own Downloads, two of the same name both.
+- [ ] Verify typing/recording indicator appears above the composer (including multiple people typing in a group) and clears cleanly when they stop or send.
+- [ ] Open a photo in the media viewer and step left/right across photos; play a voice note and test its transcription (Turkish and English).
+- [ ] Click a safe external link (`https://`) and verify it opens; verify runnable attachment types trigger the security warning prompt.
+
+## 4. Calls
+- [ ] **Settings › Video and audio** says "Downloaded" under OpenH264 soon after the first start. Turned off, a video call asks whether to turn it on, and a video call answered goes on with voice and says why; turned on again, it downloads and a video call has its picture.
+- [ ] Voice call: both hear each other; its card in the chat and its row in Calls say the right thing (answered, missed, how long).
+- [ ] Video call, made and answered: sound both ways, their picture without black bars, yours in the corner once your camera is on; turn the camera off and on, and choose another one.
+- [ ] Voice call to a video call, asked for from each side; declining it leaves the voice call going.
+- [ ] Make the window small in a video call: only the picture stays, with its buttons under the pointer; and back again.
+- [ ] Group video call, made and answered: a picture for each person and yours last; click one to bring it to the front, Esc to go back; someone's camera off shows their photo.
+- [ ] The same made small: up to four people, or the one in front; and someone turning a group's voice call into a video call shows here too, your camera off.
+- [ ] Group call, voice and video: everyone hears each other, two at once too; whoever speaks has a frame round their tile; with your microphone off nobody hears you, and on again they do.
+- [ ] Join a video call by its link: your camera is off until you turn it on.
+- [ ] The list of what to share: every screen and every window you'd see with Alt+Tab, with its icon and name, the call's window not among them; the pictures move, and a window opened or closed meanwhile comes or goes. A click picks, a second one or the button shares, `Esc` closes. A minimized window has its icon and comes back when shared. In a narrow window it still fits, two to a row.
+- [ ] Share a screen, and a window, in a video call with a person and with a group: they see it, text can be read, scrolling follows; yours is in the corner (in a group, on your tile), the call's window isn't in the picture, and your camera is back once you stop.
+- [ ] While you share: make the window you share larger, then close it (the call says so); turn the camera on instead; make the call small (its button to stop is there).
+- [ ] Someone else shares their screen: it is seen whole, stays while nothing moves on it, and in a group comes to the front, and goes back when they stop.
+- [ ] Start a call here, to a person and to a group: the phone shows it as one you made, answered or not, and once only.
+- [ ] A group's call missed while WinZap was closed shows under the group, not under who called.
+
+## 5. Connectivity, Sleep/Wake & Privacy
+- [ ] Put PC to sleep (or disconnect/reconnect Wi-Fi) and wake: WinZap reconnects promptly without getting stuck on "Reconnecting…".
+- [ ] Verify App Lock (if enabled) locks and unlocks cleanly.
+- [ ] Check **Settings → Storage**: clear media cache for a chat or age window and verify message records stay intact.

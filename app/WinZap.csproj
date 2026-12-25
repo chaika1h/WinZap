@@ -1,0 +1,173 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <!-- .NET 10, the long-term release (supported to November 2028; .NET 8's
+         support ended in November 2026). -->
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <RootNamespace>WinZap</RootNamespace>
+    <AssemblyName>WinZap</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Platforms>x64</Platforms>
+    <Platform>x64</Platform>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <UseWinUI>true</UseWinUI>
+    <Nullable>enable</Nullable>
+    <!-- The engine calls back through a function pointer (Engine.cs). -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- An ordinary .exe in a folder: no MSIX package, and the Windows App
+         SDK and .NET travel with it, so nothing has to be installed first. -->
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <SelfContained>true</SelfContained>
+    <!-- When published (build.ps1 -ReadyToRun), precompiled, as Visual
+         Studio's WinUI template publishes: WinZap's code and the Windows and
+         WinUI projections are machine code already, not compiled by the JIT
+         as they first run, so it starts faster and keeps less private memory
+         (precompiled code is mapped from the files, JIT output is not). -->
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <!-- Ready for Native AOT (build.ps1 -Aot): the whole app compiled to
+         machine code, no JIT, nothing found by reflection at run time.
+         CsWinRT makes the WinRT interop for our types at build time, and
+         the analyzers warn in every build about code Native AOT can't run. -->
+    <CsWinRTAotOptimizerEnabled>true</CsWinRTAotOptimizerEnabled>
+    <!-- What Windows hands back (a window's presenter, an element from a
+         template) is made as its own type, not its base type, under Native
+         AOT: CsWinRT lists every Windows type with its C# type at build time. -->
+    <CsWinRTRcwFactoryFallbackGeneratorForceOptIn>true</CsWinRTRcwFactoryFallbackGeneratorForceOptIn>
+    <CsWinRTAotWarningLevel>1</CsWinRTAotWarningLevel>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableAotAnalyzer>true</EnableAotAnalyzer>
+    <!-- Program.cs starts the app: one WinZap at a time. -->
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+    <ApplicationIcon>Assets\WinZap.ico</ApplicationIcon>
+    <!-- The installer takes its version from here: raise it for a new one. -->
+    <Version>0.14.0</Version>
+    <Product>WinZap</Product>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Content Include="Assets\WinZap.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Assets\WinZap-256.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- The tray's, per taskbar mode. All of WinZap's icons are drawn by tools\logo.py. -->
+    <Content Include="Assets\Tray-*.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- Google's Noto 3D emoji, made into one font by tools\emoji-font.py. -->
+    <Content Include="Assets\Fonts\Noto3DEmoji.ttf" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Assets\Fonts\Noto3DEmoji-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Assets\PDFium-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- The licenses of all that comes with WinZap, gathered by tools\notices.py. -->
+    <Content Include="Assets\THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- Cisco's terms for its OpenH264, which the engine downloads (core\src\h264.rs): shown in Settings, word for word, as they ask. -->
+    <Content Include="Assets\OpenH264-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- The icons in lines of text and the ticks, made by tools\icon-font.py; most are Fluent's, as FluentIcons.cs' are. -->
+    <Content Include="Assets\Fonts\WinZapIcons.ttf" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Assets\Fonts\FluentIcons-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Assets\Wallpaper\doodles.svg" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Assets\Wallpaper\LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Assets\Emoji\*.tsv" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Assets\Emoji\LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The .NET heap is compacted and given back to Windows sooner rather
+         than left to grow: an app left open all day stays small. -->
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="5" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Native AOT (build.ps1 -Aot) keeps a Windows type's interop only where
+         WinZap makes one itself; an element or presenter Windows hands back
+         of any other type then comes as a plain object, and a check of its
+         type ("is ScrollBar", a cast) quietly fails. The WinUI and window
+         projections are kept whole, so every check works as when built. -->
+    <TrimmerRootAssembly Include="Microsoft.WinUI" />
+    <TrimmerRootAssembly Include="Microsoft.InteractiveExperiences.Projection" />
+  </ItemGroup>
+  <!-- Publishing (build.ps1 -Aot, -ReadyToRun) leaves out the window's
+       compiled XAML (App.xbf, MainWindow.xbf) and the resource index that
+       finds them (WinZap.pri), which the build puts beside WinZap.exe:
+       without them the window can't be made ("XAML parsing failed"). -->
+  <Target Name="PublishCompiledXaml" AfterTargets="Publish">
+    <ItemGroup>
+      <_WinZapCompiledXaml Include="$(OutDir)*.xbf;$(OutDir)$(TargetName).pri" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_WinZapCompiledXaml)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
+  </Target>
+  <!-- The updater's keys (Updater.cs): the read-only token for the private
+       repository of installers and the public half of the key that signs
+       them, read at build time from a folder outside the repository, so
+       neither is ever in git. A build without them has no updater. The
+       folder is made by build.ps1 -NewSigningKey (see its notes). -->
+  <PropertyGroup>
+    <WinZapReleaseDir Condition="'$(WinZapReleaseDir)' == ''">$(USERPROFILE)\.winzap-release</WinZapReleaseDir>
+  </PropertyGroup>
+  <Target Name="WinZapUpdateKeys" BeforeTargets="BeforeBuild;CoreCompile">
+    <ReadLinesFromFile File="$(WinZapReleaseDir)\update-token.txt" Condition="Exists('$(WinZapReleaseDir)\update-token.txt')">
+      <Output TaskParameter="Lines" PropertyName="_WinZapUpdateToken" />
+    </ReadLinesFromFile>
+    <ReadLinesFromFile File="$(WinZapReleaseDir)\signing-public.txt" Condition="Exists('$(WinZapReleaseDir)\signing-public.txt')">
+      <Output TaskParameter="Lines" PropertyName="_WinZapUpdateKey" />
+    </ReadLinesFromFile>
+    <PropertyGroup>
+      <!-- Set by the SDK only after this file is read: known here, not above. -->
+      <_WinZapUpdateKeysFile>$(IntermediateOutputPath)UpdaterKeys.g.cs</_WinZapUpdateKeysFile>
+      <_WinZapUpdateToken>$([System.Text.RegularExpressions.Regex]::Replace('$(_WinZapUpdateToken)', '[^A-Za-z0-9_]', ''))</_WinZapUpdateToken>
+      <_WinZapUpdateKey>$([System.Text.RegularExpressions.Regex]::Replace('$(_WinZapUpdateKey)', '[^A-Za-z0-9+/=]', ''))</_WinZapUpdateKey>
+    </PropertyGroup>
+    <ItemGroup>
+      <_WinZapUpdateKeysLine Include="// Made by WinZap.csproj (WinZapUpdateKeys) from $(WinZapReleaseDir): not to be committed." />
+      <_WinZapUpdateKeysLine Include="namespace WinZap%3B" />
+      <_WinZapUpdateKeysLine Include="internal static partial class Updater" />
+      <_WinZapUpdateKeysLine Include="{" />
+      <_WinZapUpdateKeysLine Include="    static partial void BuiltIn(ref string token, ref string publicKey)" />
+      <_WinZapUpdateKeysLine Include="    {" />
+      <_WinZapUpdateKeysLine Include="        token = &quot;$(_WinZapUpdateToken)&quot;%3B" />
+      <_WinZapUpdateKeysLine Include="        publicKey = &quot;$(_WinZapUpdateKey)&quot;%3B" />
+      <_WinZapUpdateKeysLine Include="    }" />
+      <_WinZapUpdateKeysLine Include="}" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(_WinZapUpdateKeysFile)" Lines="@(_WinZapUpdateKeysLine)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <Compile Remove="$(_WinZapUpdateKeysFile)" />
+      <Compile Include="$(_WinZapUpdateKeysFile)" />
+      <FileWrites Include="$(_WinZapUpdateKeysFile)" />
+    </ItemGroup>
+  </Target>
+
+  <ItemGroup>
+    <!-- The Windows App SDK's window (WinUI) and what it stands on: starting
+         once, notifications. Not the whole of it ("Microsoft.WindowsAppSDK"),
+         whose AI, widget and search parts WinZap would carry for nothing. -->
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.2" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Foundation" Version="2.7.2" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.InteractiveExperiences" Version="2.7.2" />
+    <!-- Draws video notes frame by frame into a picture that can be round. -->
+    <PackageReference Include="Microsoft.Graphics.Win2D" Version="1.4.0" />
+    <!-- Phone numbers spaced as WhatsApp shows them. -->
+    <PackageReference Include="libphonenumber-csharp" Version="9.0.43" />
+    <!-- PDFium, Chrome's PDF engine (pdfium.dll): PDFs read in WinZap, their
+         words selectable and found (Windows' own PDF reader only draws them). -->
+    <PackageReference Include="bblanchon.PDFium.Win32" Version="161.0.8206" />
+  </ItemGroup>
+
+  <!-- The WhatsApp engine (winzap_core.dll): the one built here from
+       ..\core when there is one, else the ready-made one in ..\prebuilt. -->
+  <PropertyGroup>
+    <EngineDll>..\core\target\release\winzap_core.dll</EngineDll>
+    <EngineDll Condition="!Exists('$(EngineDll)')">..\prebuilt\winzap_core.dll</EngineDll>
+  </PropertyGroup>
+
+  <ItemGroup Condition="Exists('$(EngineDll)')">
+    <None Include="$(EngineDll)">
+      <Link>winzap_core.dll</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </None>
+  </ItemGroup>
+
+  <Target Name="RequireEngine" BeforeTargets="Build" Condition="!Exists('$(EngineDll)')">
+    <Error Text="winzap_core.dll was not found. Run build.ps1 -Engine, or put the ready-made DLL in the prebuilt folder." />
+  </Target>
+
+</Project>

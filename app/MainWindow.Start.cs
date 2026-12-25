@@ -1,0 +1,585 @@
+using System.Text.Json;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Media;
+
+namespace WinZap;
+
+/// <summary>
+/// Starting things: a new chat (a contact or any number) and a new group;
+/// and selecting several chats.
+/// </summary>
+public sealed partial class MainWindow
+{
+    /// <summary>The address book, from the last "contacts" event.</summary>
+    private List<(string Id, string Name)> _contacts = [];
+    /// <summary>Runs when the address book arrives, for whoever asked.</summary>
+    private Action? _contactsArrived;
+    /// <summary>A number asked about from New chat, waiting for its answer.</summary>
+    private string? _numberAsked;
+
+    /// <summary>The username New chat is looking up.</summary>
+    private string? _usernameAsked;
+
+    /// <summary>The account behind a username asked for its username key
+    /// (theirs to give, as WhatsApp's): asked for here, then looked up again.</summary>
+    private async Task AskUsernameKeyAsync(string username)
+    {
+        var key = new TextBox { Header = Strings.T("Username key"), MaxLength = 12 };
+        var dialog = new ContentDialog
+        {
+            XamlRoot = Content.XamlRoot,
+            RequestedTheme = Theme.Current,
+            Title = Strings.F($"Message @{username}"),
+            Content = new StackPanel
+            {
+                Spacing = 12,
+                Width = 340,
+                Children =
+                {
+                    new TextBlock { Text = Strings.F($"@{username} needs their username key to be found. Ask them for it."), TextWrapping = TextWrapping.Wrap },
+                    key,
+                },
+            },
+            PrimaryButtonText = Strings.T("Next"),
+            CloseButtonText = Strings.T("Cancel"),
+            DefaultButton = ContentDialogButton.Primary,
+        };
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary && key.Text.Trim().Length > 0)
+        {
+            Engine.FindUsername(username, key.Text.Trim());
+        }
+        else
+        {
+            _usernameAsked = null;
+        }
+    }
+    /// <summary>A group made here: opened when WhatsApp confirms it.</summary>
+    private bool _openCreatedGroup;
+
+    private Grid _chatSelectBar = null!;
+    private TextBlock _chatSelectCount = null!;
+    private bool _selectingChats;
+
+    private Grid _syncBar = null!;
+    private TextBlock _syncText = null!;
+    private DispatcherTimer? _syncQuiet;
+
+    /// <summary>"Loading chat history… 93%" while the phone sends the
+    /// history after linking, as WhatsApp shows it.</summary>
+    private void BuildSyncBar()
+    {
+        _syncBar = new Grid { ColumnSpacing = 10, Padding = new Thickness(16, 6, 16, 8), Visibility = Visibility.Collapsed };
+        _syncBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        _syncBar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        _syncBar.Children.Add(new FontIcon
+        {
+            Glyph = "\uE895",
+            FontSize = 14,
+            Foreground = Res<Brush>("AccentTextFillColorPrimaryBrush"),
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        _syncText = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Style = Res<Style>("CaptionTextBlockStyle") };
+        Grid.SetColumn(_syncText, 1);
+        _syncBar.Children.Add(_syncText);
+        // Under the search box.
+        InsertListRow(Grid.GetRow(_searchField) + 1, _syncBar);
+    }
+
+    private void SyncProgress(int percent)
+    {
+        SyncRowProgress(percent);
+        if (percent >= 100)
+        {
+            _syncBar.Visibility = Visibility.Collapsed;
+            return;
+        }
+        _syncText.Text = Strings.F($"Loading chat history… {percent}%");
+        _syncBar.Visibility = Visibility.Visible;
+        // The phone stops sending when it is done or goes offline: the line
+        // goes after a quiet minute either way.
+        _syncQuiet ??= new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
+        _syncQuiet.Tick -= SyncWentQuiet;
+        _syncQuiet.Tick += SyncWentQuiet;
+        _syncQuiet.Stop();
+        _syncQuiet.Start();
+    }
+
+    private void SyncWentQuiet(object? sender, object args)
+    {
+        _syncQuiet?.Stop();
+        _syncBar.Visibility = Visibility.Collapsed;
+        SyncRowProgress(-1);
+    }
+
+    private void BuildStart()
+    {
+        BuildSyncBar();
+        BuildDndBar();
+        BuildStartSide();
+        BuildStarred();
+        BuildChatSelectBar();
+    }
+
+    private void StartEvent(string type, JsonElement json)
+    {
+        switch (type)
+        {
+            case "contacts":
+            {
+                List<(string Id, string Name)> contacts = json.GetProperty("contacts").EnumerateArray()
+                    .Select(contact => (contact.GetProperty("id").GetString() ?? "", contact.GetProperty("name").GetString() ?? ""))
+                    .Where(contact => contact.Item1.Length > 0)
+                    .ToList();
+                // Asked for each time a list of them opens, and mostly as it was.
+                if (_contacts.SequenceEqual(contacts))
+                {
+                    break;
+                }
+                _contacts = contacts;
+                _contactsArrived?.Invoke();
+                NumberNamesChanged();
+                CallsPeopleChanged();
+                if (SearchQuery.Length > 0)
+                {
+                    RunSearch();
+                }
+                break;
+            }
+            case "number_checked":
+            {
+                string number = json.GetProperty("number").GetString() ?? "";
+                // Typed in the calls' box or in a dialog.
+                if (NumberAnswered(number, json.GetProperty("id").GetString() ?? ""))
+                {
+                    break;
+                }
+                if (number != _numberAsked)
+                {
+                    break;
+                }
+                _numberAsked = null;
+                if (json.GetProperty("id").GetString() is string id && id.Length > 0)
+                {
+                    OpenChatById(id, "+" + id.Split('@')[0]);
+                    // Opened by a link: its message too.
+                    LinkChatOpened();
+                }
+                else
+                {
+                    _linkText = null;
+                    Toast(Strings.F($"{number} isn't on WhatsApp."), ToastKind.Info);
+                }
+                break;
+            }
+            case "username_found":
+            {
+                string username = json.GetProperty("username").GetString() ?? "";
+                if (!username.Equals(_usernameAsked, StringComparison.OrdinalIgnoreCase))
+                {
+                    break;
+                }
+                if (json.GetProperty("id").GetString() is { Length: > 0 } found)
+                {
+                    _usernameAsked = null;
+                    OpenChatById(found, "@" + username);
+                }
+                else if (json.GetProperty("key_required").GetBoolean())
+                {
+                    _ = AskUsernameKeyAsync(username);
+                }
+                else
+                {
+                    _usernameAsked = null;
+                    Toast(Strings.F($"No one on WhatsApp has the username @{username}."), ToastKind.Info);
+                }
+                break;
+            }
+            case "group_created":
+                if (_openCreatedGroup)
+                {
+                    _openCreatedGroup = false;
+                    string made = json.GetProperty("id").GetString() ?? "";
+                    if (_createdGroupPicture is Windows.Storage.StorageFile its)
+                    {
+                        _createdGroupPicture = null;
+                        _ = SendPictureForAsync(its, made);
+                    }
+                    OpenChatById(made);
+                }
+                break;
+            case "sync_progress":
+                SyncProgress(json.GetProperty("percent").GetInt32());
+                WarmUpProgress(json.GetProperty("percent").GetInt32(),
+                    json.TryGetProperty("stage", out JsonElement stage) ? stage.GetString() ?? "" : "");
+                break;
+            case "starred_messages":
+                StarredArrived(json);
+                break;
+        }
+    }
+
+    /// <summary>One chat, or somebody with none yet: a click on them is all.
+    /// Null when it was closed.</summary>
+    private async Task<PersonRow?> PickChatAsync(string title, string under, bool peopleOnly = false)
+    {
+        PeopleAnswer? answer = await AskPeopleAsync(new PeopleAsk
+        {
+            Title = title,
+            Under = under,
+            Hint = Strings.T("Search name or number"),
+            Many = false,
+            Rows = query => EveryoneRows(query, peopleOnly),
+        });
+        return answer?.People[0];
+    }
+
+    // --- new chat --------------------------------------------------------------
+
+    private void NewChat_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement anchor)
+        {
+            ShowNewChat(anchor);
+        }
+    }
+
+    /// <summary>As WhatsApp's New chat: a search over the contacts (or a
+    /// number or username to message), and over them New group, a number to
+    /// write to and New contact.</summary>
+    private void ShowNewChat(FrameworkElement anchor)
+    {
+        const string Name = "username", Number = "number", Save = "save number";
+        const double Side = 16;
+        var flyout = new Flyout { Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft, FlyoutPresenterStyle = PanelSurface(8, 0) };
+        var search = new TextBox { PlaceholderText = Strings.T("Search name or number") };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(search, search.PlaceholderText);
+        object faces = OwnListFaces();
+        var list = new PeopleList(ShowListFace, many: false);
+        string Query() => search.Text.Trim();
+        string Digits() => new(search.Text.Where(char.IsAsciiDigit).ToArray());
+        list.Clicked += row =>
+        {
+            flyout.Hide();
+            switch (row.Id)
+            {
+                case Name:
+                    _usernameAsked = Query().TrimStart('@');
+                    Engine.FindUsername(_usernameAsked);
+                    break;
+                case Number:
+                    StartUnsavedNumberChat(Digits(), null);
+                    break;
+                case Save:
+                    _ = AddContactAsync("+" + Digits());
+                    break;
+                default:
+                    OpenChatById(row.Id, row.Name);
+                    break;
+            }
+        };
+
+        Button Deed(string icon, string words, Func<Task> action)
+        {
+            Button tile = new InfoTile(icon, words, () =>
+            {
+                flyout.Hide();
+                _ = action();
+            }).View;
+            tile.Height = 64;
+            return tile;
+        }
+        Grid deeds = InfoPieces.Tiles(new FrameworkElement[]
+        {
+            Deed(FluentIcons.PeopleAdd, Strings.T("New group"), NewGroupAsync),
+            Deed(FluentIcons.Chat, Strings.T("To a number"), MessageNumberAsync),
+            Deed(FluentIcons.PersonAdd, Strings.T("New contact"), () => AddContactAsync()),
+        });
+        deeds.Margin = new Thickness(Side, 6, Side, 4);
+
+        TextBlock nobody = InfoPieces.Words("", 14, second: true);
+        nobody.TextWrapping = TextWrapping.Wrap;
+        nobody.TextAlignment = TextAlignment.Center;
+        nobody.VerticalAlignment = VerticalAlignment.Top;
+        nobody.HorizontalAlignment = HorizontalAlignment.Center;
+        nobody.Margin = new Thickness(30, 56, 30, 0);
+        void Fill()
+        {
+            string query = Query(), digits = Digits();
+            var rows = new List<PersonRow>();
+            // A username, as WhatsApp's search finds people by theirs.
+            string handle = query.TrimStart('@');
+            if (query.StartsWith('@') && handle.Length >= 3 && handle.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_'))
+            {
+                rows.Add(new PersonRow(Name, Strings.F($"Message @{handle}"), Icon: FluentIcons.Chat));
+            }
+            if (digits.Length >= 7 && query.All(c => char.IsAsciiDigit(c) || c is '+' or ' ' or '-' or '(' or ')'))
+            {
+                rows.Add(new PersonRow(Number, Strings.F($"Message +{digits}"), Icon: FluentIcons.Chat));
+                rows.Add(new PersonRow(Save, Strings.F($"Add +{digits} to contacts"), Icon: FluentIcons.PersonAdd));
+            }
+            rows.AddRange(PeopleRows(query));
+            deeds.Visibility = query.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            nobody.Text = rows.Count > 0 ? "" : query.Length > 0 ? Strings.F($"“{query}” wasn't found") : Strings.T("Nobody here yet");
+            list.Show(rows, ready: query.Length > 0);
+        }
+        search.TextChanged += (_, _) => Fill();
+        search.PreviewKeyDown += (_, args) =>
+        {
+            switch (args.Key)
+            {
+                case Windows.System.VirtualKey.Down:
+                    list.Step(+1);
+                    args.Handled = true;
+                    break;
+                case Windows.System.VirtualKey.Up:
+                    list.Step(-1);
+                    args.Handled = true;
+                    break;
+                case Windows.System.VirtualKey.Enter:
+                    args.Handled = list.PickLit();
+                    break;
+            }
+        };
+        Action arrived = Fill;
+        _contactsArrived = arrived;
+        flyout.Closed += (_, _) =>
+        {
+            // New group, opened from here, may wait for them itself by now.
+            if (ReferenceEquals(_contactsArrived, arrived))
+            {
+                _contactsArrived = null;
+            }
+            LetGoOfListFaces(faces);
+        };
+        Fill();
+        Engine.GetContacts();
+
+        TextBlock title = InfoPieces.Words(Strings.T("New chat"), 16, strong: true);
+        title.Margin = new Thickness(Side, 14, Side, 0);
+        Border field = PanelSearch.Field(search);
+        field.Margin = new Thickness(Side, 10, Side, 6);
+        var content = new Grid
+        {
+            Width = 360,
+            Height = Math.Clamp((Content.XamlRoot?.Size.Height ?? 800) - 120, 320, 600),
+            RowDefinitions =
+            {
+                new RowDefinition { Height = GridLength.Auto },
+                new RowDefinition { Height = GridLength.Auto },
+                new RowDefinition { Height = GridLength.Auto },
+                new RowDefinition { Height = new GridLength(1, GridUnitType.Star) },
+            },
+            Children = { title, field, deeds, list.View, nobody },
+        };
+        Grid.SetRow(field, 1);
+        Grid.SetRow(deeds, 2);
+        Grid.SetRow(list.View, 3);
+        Grid.SetRow(nobody, 3);
+        flyout.Content = content;
+        flyout.Opened += (_, _) => search.Focus(FocusState.Programmatic);
+        flyout.ShowAt(anchor);
+    }
+
+    /// <summary>Opens a chat with any WhatsApp phone number (without saving it as a contact),
+    /// optionally prefilling the composer with <paramref name="initialText"/>.</summary>
+    private void StartUnsavedNumberChat(string digits, string? initialText)
+    {
+        if (digits.Length < 7)
+        {
+            return;
+        }
+        string jid = digits + "@s.whatsapp.net";
+        if (_allChats.FirstOrDefault(chat => chat.Id == jid) is ChatItem known)
+        {
+            OpenChatById(known.Id, known.Name);
+            StartWith(initialText);
+            return;
+        }
+        _linkText = string.IsNullOrWhiteSpace(initialText) ? null : initialText;
+        _numberAsked = "+" + digits;
+        Engine.CheckNumber("+" + digits);
+    }
+
+    // --- new group -------------------------------------------------------------
+
+    private void NewGroup_Click(object sender, RoutedEventArgs e) => _ = NewGroupAsync();
+
+    /// <summary>The picture chosen for the group being made: it can only be
+    /// set once WhatsApp has made it.</summary>
+    private Windows.Storage.StorageFile? _createdGroupPicture;
+
+    /// <summary>A picture, a name and the people: WhatsApp makes the group.</summary>
+    private async Task NewGroupAsync()
+    {
+        Windows.Storage.StorageFile? picture = null;
+        PeopleWindow? window = null;
+        var name = new TextBox { PlaceholderText = Strings.T("Group name"), MaxLength = 100, VerticalAlignment = VerticalAlignment.Center };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(name, name.PlaceholderText);
+        name.TextChanged += (_, _) => window?.Check();
+        var camera = new Button
+        {
+            Width = 52,
+            Height = 52,
+            MinWidth = 0,
+            Padding = new Thickness(0),
+            CornerRadius = new CornerRadius(26),
+            Content = FluentIcons.Make(FluentIcons.Camera, 22, Res<Brush>("AccentTextFillColorPrimaryBrush")),
+        };
+        ToolTipService.SetToolTip(camera, Strings.T("Add group photo"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(camera, Strings.T("Add group photo"));
+        camera.Click += async (_, _) =>
+        {
+            if (await PickPictureFileAsync() is not Windows.Storage.StorageFile file)
+            {
+                return;
+            }
+            try
+            {
+                using Windows.Storage.Streams.IRandomAccessStream stream = await file.OpenReadAsync();
+                var shown = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage { DecodePixelWidth = 156 };
+                await shown.SetSourceAsync(stream);
+                camera.BorderThickness = new Thickness(0);
+                camera.Content = new Border
+                {
+                    Width = 52,
+                    Height = 52,
+                    CornerRadius = new CornerRadius(26),
+                    Background = new ImageBrush { ImageSource = shown, Stretch = Stretch.UniformToFill },
+                };
+                picture = file;
+            }
+            catch (Exception error)
+            {
+                Toast(Strings.T("That picture couldn't be used: ") + error.Message, ToastKind.Error);
+            }
+        };
+        Grid top = InfoPieces.Columns(14, (camera, false), (name, true));
+        top.Padding = new Thickness(20, 12, 20, 2);
+        PeopleAnswer? answer = await AskPeopleAsync(new PeopleAsk
+        {
+            Title = Strings.T("New group"),
+            Hint = Strings.T("Search name or number"),
+            Rows = query => PeopleRows(query),
+            Act = count => count == 0 ? Strings.T("Create group") : Strings.F($"Create group · {count}"),
+            Ready = () => name.Text.Trim().Length > 0,
+            Top = top,
+            First = name,
+        }, shown => window = shown);
+        if (answer is not null)
+        {
+            _openCreatedGroup = true;
+            _createdGroupPicture = picture;
+            Engine.CreateGroup(name.Text.Trim(), answer.People.Select(person => person.Id));
+        }
+    }
+
+    // --- selecting chats -------------------------------------------------------
+
+    private void SelectChats_Click(object sender, RoutedEventArgs e) => StartSelectChats();
+
+    /// <summary>The chats "Mark all as read" reads: every unread one, archived
+    /// too, but not a locked one (its messages are counted nowhere).</summary>
+    private List<ChatItem> UnreadChats() =>
+        _allChats.Where(chat => !chat.Locked && (chat.Unread > 0 || chat.MarkedUnread)).ToList();
+
+    private void ChatListMenu_Opening(object? sender, object e) =>
+        MarkAllReadMenuItem.IsEnabled = UnreadChats().Count > 0;
+
+    /// <summary>Comes in as the menus of <see cref="Ui.WindowMenu"/> do.</summary>
+    private void ChatListMenu_Opened(object? sender, object e) => Motion.MenuIn((MenuFlyout)sender!);
+
+    private void MarkAllRead_Click(object sender, RoutedEventArgs e)
+    {
+        foreach (ChatItem chat in UnreadChats())
+        {
+            Engine.MarkRead(chat.Id);
+            Notifier.Remove(chat.Id);
+        }
+    }
+
+    private void BuildChatSelectBar()
+    {
+        _chatSelectBar = new Grid { Padding = new Thickness(8, 8, 8, 8), ColumnSpacing = 2, Visibility = Visibility.Collapsed };
+        _chatSelectBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        _chatSelectBar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        for (int column = 0; column < 4; column++)
+        {
+            _chatSelectBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        }
+        AddBarButton(_chatSelectBar, 0, "", Strings.T("Cancel (Esc)"), EndSelectChats);
+        _chatSelectCount = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 0, 0), Style = Res<Style>("BodyStrongTextBlockStyle") };
+        Grid.SetColumn(_chatSelectCount, 1);
+        _chatSelectBar.Children.Add(_chatSelectCount);
+        AddBarButton(_chatSelectBar, 2, "", Strings.T("Mark as read"), () => ForSelectedChats(chat => MarkChatRead(chat, true)));
+        AddBarButton(_chatSelectBar, 3, "", Strings.T("Pin or unpin"), () =>
+        {
+            bool pin = SelectedChats().Any(chat => !chat.Pinned);
+            ForSelectedChats(chat => TogglePinChat(chat, pin));
+        });
+        AddBarButton(_chatSelectBar, 4, "", Strings.T("Mute or unmute"), () =>
+        {
+            bool mute = SelectedChats().Any(chat => !chat.Muted);
+            ForSelectedChats(chat => Engine.MuteChat(chat.Id, mute));
+        });
+        AddBarButton(_chatSelectBar, 5, "", Strings.T("Archive or unarchive"), () =>
+        {
+            List<ChatItem> chats = SelectedChats();
+            ArchiveChats(chats, chats.Any(chat => !chat.Archived));
+            EndSelectChats();
+        });
+        ChatListPane.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Grid.SetRow(_chatSelectBar, ChatListPane.RowDefinitions.Count - 1);
+        ChatListPane.Children.Add(_chatSelectBar);
+        ChatList.SelectionChanged += (_, _) =>
+        {
+            if (_selectingChats)
+            {
+                int count = ChatList.SelectedItems.Count;
+                _chatSelectCount.Text = count == 0 ? Strings.T("Select chats") : count == 1 ? Strings.T("1 selected") : Strings.F($"{count} selected");
+            }
+        };
+    }
+
+    private List<ChatItem> SelectedChats() => ChatList.SelectedItems.OfType<ChatItem>().ToList();
+
+    private void ForSelectedChats(Action<ChatItem> action)
+    {
+        foreach (ChatItem chat in SelectedChats())
+        {
+            action(chat);
+        }
+        EndSelectChats();
+    }
+
+    private void StartSelectChats()
+    {
+        if (_selectingChats)
+        {
+            return;
+        }
+        _selectingChats = true;
+        DropQuick();
+        _syncingChats = true;
+        ChatList.SelectionMode = ListViewSelectionMode.Multiple;
+        ChatList.SelectedItems.Clear();
+        _syncingChats = false;
+        _chatSelectCount.Text = Strings.T("Select chats");
+        _chatSelectBar.Visibility = Visibility.Visible;
+    }
+
+    private void EndSelectChats()
+    {
+        if (!_selectingChats)
+        {
+            return;
+        }
+        _syncingChats = true;
+        ChatList.SelectionMode = ListViewSelectionMode.Single;
+        ChatList.SelectedItem = _open is not null && Chats.Contains(_open) ? _open : null;
+        _syncingChats = false;
+        _selectingChats = false;
+        _chatSelectBar.Visibility = Visibility.Collapsed;
+    }
+}

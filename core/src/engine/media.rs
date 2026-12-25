@@ -1,0 +1,655 @@
+//! Downloading photos, videos, audio and documents, with retries, and
+//! asking the phone to upload again what WhatsApp's servers no longer have.
+
+use super::*;
+
+/// Thumbnail pixel budget for sticker picker tiles (sharp up to 200% DPI).
+pub(super) const STICKER_THUMB_SIDE: u32 = 160;
+
+/// Turns a 32-byte SHA-256 into 64 lowercase hex characters (a safe filename).
+pub(super) fn sticker_hash_hex(bytes: &[u8]) -> Option<String> {
+    if bytes.len() != 32 {
+        return None;
+    }
+    let mut out = String::with_capacity(64);
+    for b in bytes {
+        use std::fmt::Write as _;
+        let _ = write!(out, "{b:02x}");
+    }
+    Some(out)
+}
+
+/// Decodes a base64-encoded 32-byte sticker SHA-256 into 64 hex chars.
+pub(super) fn sticker_hash_base64_to_hex(hash_b64: &str) -> Option<String> {
+    use base64::Engine as _;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(hash_b64.trim())
+        .ok()?;
+    sticker_hash_hex(&bytes)
+}
+
+/// Extracts the base64 SHA-256 hash from an encoded `StickerMessage` protobuf.
+pub(super) fn sticker_hash_from_media(media: &[u8]) -> Option<String> {
+    use base64::Engine as _;
+    let sticker = wa::message::StickerMessage::decode_from_slice(media).ok()?;
+    let sha = sticker.file_sha256.filter(|b| b.len() == 32)?;
+    Some(base64::engine::general_purpose::STANDARD.encode(sha))
+}
+
+pub(super) fn sticker_cache_path(data_dir: &std::path::Path, hex: &str) -> std::path::PathBuf {
+    data_dir.join("stickers").join(format!("{hex}.webp"))
+}
+
+/// A sound sticker's sound: WhatsApp's newer stickers carry a short clip,
+/// played when the sticker is tapped.
+pub(super) fn sticker_sound(
+    sticker: &wa::message::StickerMessage,
+) -> Option<&wa::message::AudioMessage> {
+    match sticker.audio.as_ref()? {
+        wa::message::sticker_message::Audio::AudioMessage(audio) => Some(audio),
+        #[allow(unreachable_patterns)]
+        _ => None,
+    }
+}
+
+/// How long a sticker's sound is, in whole seconds (at least one), or 0 for
+/// a silent sticker. Kept as the sticker's length, so the app knows it has
+/// one without the sticker as it came.
+pub(super) fn sticker_sound_seconds(sticker: &wa::message::StickerMessage) -> u32 {
+    sticker_sound(sticker).map_or(0, |audio| audio.seconds.unwrap_or(0).max(1))
+}
+
+/// Where a sticker's sound is kept: beside the stickers, by the sound's own
+/// hash, so the same sticker sent in many chats is downloaded once.
+pub(super) fn sticker_sound_path(
+    data_dir: &std::path::Path,
+    audio: &wa::message::AudioMessage,
+    chat: &str,
+    id: &str,
+) -> std::path::PathBuf {
+    let extension = audio_extension(audio.mimetype.as_deref());
+    match audio.file_sha256.as_deref().and_then(sticker_hash_hex) {
+        Some(hex) => data_dir
+            .join("stickers")
+            .join("sounds")
+            .join(format!("{hex}.{extension}")),
+        None => data_dir
+            .join("media")
+            .join(format!("{}-sound.{extension}", file_stem(chat, id))),
+    }
+}
+
+/// Downloads and decrypts a sticker's sound to `target`.
+pub(super) async fn download_sticker_sound(
+    client: &Client,
+    audio: &wa::message::AudioMessage,
+    target: &std::path::Path,
+) -> Result<(), String> {
+    check_size(audio.file_length, MEDIA_MAX_BYTES)?;
+    let bytes = client
+        .download(audio, DownloadLimits::default())
+        .await
+        .map_err(|error| download_failed(&error))?;
+    if bytes.is_empty() {
+        return Err("the sound came empty".to_owned());
+    }
+    write_atomic(target, &bytes).map_err(|error| error.to_string())?;
+    mark_from_internet(target);
+    Ok(())
+}
+
+/// A message as it is sent: a sound sticker goes inside the wrapper
+/// WhatsApp sends them in, which apps that can't play the sound open to the
+/// sticker it holds. Done last, once the sticker has its reply, timer or
+/// forwarded mark, which go on the sticker itself.
+pub(super) fn wrap_sound_sticker(mut message: wa::Message) -> wa::Message {
+    use whatsapp_rust::waproto::protobuf::MessageField;
+    if !message
+        .sticker_message
+        .as_option()
+        .is_some_and(|sticker| sticker_sound(sticker).is_some())
+    {
+        return message;
+    }
+    let mut inner = wa::Message::default();
+    inner.sticker_message = std::mem::replace(&mut message.sticker_message, MessageField::none());
+    let mut wrapper = wa::message::FutureProofMessage::default();
+    wrapper.message = MessageField::some(inner);
+    message.audio_sticker_message = MessageField::some(wrapper);
+    message
+}
+
+pub(super) fn sticker_thumb_path(data_dir: &std::path::Path, hex: &str) -> std::path::PathBuf {
+    data_dir
+        .join("stickers")
+        .join("small")
+        .join(format!("{hex}.webp"))
+}
+
+/// The small pictures as they were made before: a sticker's first frame,
+/// whatever was on it. Made again (see `anim::make_thumbnail`), and the old
+/// ones done away with. Once, in the background.
+pub(super) fn remake_sticker_thumbs(data_dir: &std::path::Path) {
+    let old = data_dir.join("stickers").join("thumbs");
+    let Ok(files) = std::fs::read_dir(&old) else {
+        return;
+    };
+    for file in files.flatten() {
+        let name = file.file_name();
+        if let Some(hex) = name.to_str().and_then(|name| name.strip_suffix(".webp")) {
+            let _ =
+                ensure_sticker_thumb_from_file(data_dir, &sticker_cache_path(data_dir, hex), hex);
+        }
+    }
+    let _ = std::fs::remove_dir_all(&old);
+}
+
+/// Writes `bytes` to `target` via a sibling temp file so concurrent readers
+/// never see a partially written image.
+fn write_atomic(target: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let n = SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = target.with_extension(format!("tmp.{}.{n}", std::process::id()));
+    std::fs::write(&tmp, bytes)?;
+    if std::fs::rename(&tmp, target).is_err() {
+        // Another worker may have raced and written the exact same content-addressed file.
+        let _ = std::fs::remove_file(&tmp);
+        if !target.is_file() {
+            std::fs::write(target, bytes)?;
+        }
+    }
+    Ok(())
+}
+
+/// Ensures a small static WebP thumbnail exists for `hex` from already-loaded
+/// sticker bytes, returning its path if available.
+pub(super) fn ensure_sticker_thumb_from_bytes(
+    data_dir: &std::path::Path,
+    hex: &str,
+    bytes: &[u8],
+) -> Option<String> {
+    let thumb = sticker_thumb_path(data_dir, hex);
+    if thumb.is_file() {
+        return Some(thumb.to_string_lossy().into_owned());
+    }
+    let small = crate::anim::make_thumbnail(bytes, STICKER_THUMB_SIDE)?;
+    write_atomic(&thumb, &small).ok()?;
+    Some(thumb.to_string_lossy().into_owned())
+}
+
+/// Ensures a small static WebP thumbnail exists for `hex` by reading an
+/// already-downloaded sticker file on disk.
+pub(super) fn ensure_sticker_thumb_from_file(
+    data_dir: &std::path::Path,
+    source: &std::path::Path,
+    hex: &str,
+) -> Option<String> {
+    let thumb = sticker_thumb_path(data_dir, hex);
+    if thumb.is_file() {
+        return Some(thumb.to_string_lossy().into_owned());
+    }
+    let meta = std::fs::metadata(source).ok()?;
+    if !meta.is_file() || meta.len() > 16 * 1024 * 1024 {
+        return None;
+    }
+    let bytes = std::fs::read(source).ok()?;
+    ensure_sticker_thumb_from_bytes(data_dir, hex, &bytes)
+}
+
+/// Downloads and decrypts media into `data_dir` (`stickers/` by hash for
+/// stickers, `media/` for everything else), returning the file's path.
+pub(super) async fn download_picture(
+    client: &Client,
+    kind: &str,
+    media: &[u8],
+    data_dir: &std::path::Path,
+    chat: &str,
+    id: &str,
+) -> Result<String, String> {
+    fn failed(error: impl std::fmt::Display) -> String {
+        error.to_string()
+    }
+    if kind == "sticker" {
+        let sticker = wa::message::StickerMessage::decode_from_slice(media).map_err(failed)?;
+        check_size(sticker.file_length, MEDIA_MAX_BYTES)?;
+        if let Some(hex) = sticker.file_sha256.as_deref().and_then(sticker_hash_hex) {
+            let target = sticker_cache_path(data_dir, &hex);
+            if target.is_file() {
+                let _ = ensure_sticker_thumb_from_file(data_dir, &target, &hex);
+                return Ok(target.to_string_lossy().into_owned());
+            }
+            let bytes = client
+                .download(&sticker, DownloadLimits::default())
+                .await
+                .map_err(|error| download_failed(&error))?;
+            write_atomic(&target, &bytes).map_err(failed)?;
+            mark_from_internet(&target);
+            let _ = ensure_sticker_thumb_from_bytes(data_dir, &hex, &bytes);
+            return Ok(target.to_string_lossy().into_owned());
+        }
+        let bytes = client
+            .download(&sticker, DownloadLimits::default())
+            .await
+            .map_err(|error| download_failed(&error))?;
+        let folder = data_dir.join("media");
+        std::fs::create_dir_all(&folder).map_err(failed)?;
+        let path = folder.join(format!("{}.webp", file_stem(chat, id)));
+        std::fs::write(&path, bytes).map_err(failed)?;
+        mark_from_internet(&path);
+        return Ok(path.to_string_lossy().into_owned());
+    }
+    let folder = data_dir.join("media");
+    let (bytes, name) = match kind {
+        "image" => {
+            let image = wa::message::ImageMessage::decode_from_slice(media).map_err(failed)?;
+            check_size(image.file_length, MEDIA_MAX_BYTES)?;
+            let extension = match image.mimetype.as_deref() {
+                Some("image/png") => "png",
+                Some("image/webp") => "webp",
+                Some("image/gif") => "gif",
+                _ => "jpg",
+            };
+            let bytes = client
+                .download(&image, DownloadLimits::default())
+                .await
+                .map_err(|error| download_failed(&error))?;
+            (bytes, format!("{}.{extension}", file_stem(chat, id)))
+        }
+        "video" | "ptv" => {
+            let video = wa::message::VideoMessage::decode_from_slice(media).map_err(failed)?;
+            check_size(video.file_length, FILE_MAX_BYTES)?;
+            let extension = match video.mimetype.as_deref() {
+                Some("video/quicktime") => "mov",
+                Some("video/3gpp") => "3gp",
+                Some("video/webm") => "webm",
+                _ => "mp4",
+            };
+            let bytes = client
+                .download(&video, DownloadLimits::default())
+                .await
+                .map_err(|error| download_failed(&error))?;
+            (bytes, format!("{}.{extension}", file_stem(chat, id)))
+        }
+        "audio" => {
+            let audio = wa::message::AudioMessage::decode_from_slice(media).map_err(failed)?;
+            check_size(audio.file_length, FILE_MAX_BYTES)?;
+            let extension = audio_extension(audio.mimetype.as_deref());
+            let bytes = client
+                .download(&audio, DownloadLimits::default())
+                .await
+                .map_err(|error| download_failed(&error))?;
+            (bytes, format!("{}.{extension}", file_stem(chat, id)))
+        }
+        "document" => {
+            let document =
+                wa::message::DocumentMessage::decode_from_slice(media).map_err(failed)?;
+            check_size(document.file_length, FILE_MAX_BYTES)?;
+            let bytes = client
+                .download(&document, DownloadLimits::default())
+                .await
+                .map_err(|error| download_failed(&error))?;
+            // The name it was sent with, after the message's own prefix so
+            // two files of the same name do not overwrite each other.
+            let name = document
+                .file_name
+                .as_deref()
+                .or(document.title.as_deref())
+                .unwrap_or("document");
+            (
+                bytes,
+                format!("{}_{}", file_stem(chat, id), safe_file_name(name)),
+            )
+        }
+        other => return Err(format!("nothing to download in a {other} message")),
+    };
+    std::fs::create_dir_all(&folder).map_err(failed)?;
+    let path = folder.join(name);
+    std::fs::write(&path, bytes).map_err(failed)?;
+    mark_from_internet(&path);
+    Ok(path.to_string_lossy().into_owned())
+}
+
+/// Marks a file as come from the internet (Windows' Mark of the Web), as
+/// browsers mark what they download: Windows then checks it before it runs
+/// (SmartScreen), and Office opens it in Protected View.
+pub(super) fn mark_from_internet(path: &std::path::Path) {
+    #[cfg(windows)]
+    {
+        let mut stream = path.as_os_str().to_owned();
+        stream.push(":Zone.Identifier");
+        if let Err(error) = std::fs::write(&stream, "[ZoneTransfer]\r\nZoneId=3\r\n") {
+            log::debug!("not marked as from the internet: {error}");
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = path;
+}
+
+/// A download error, with which check the file failed when it came but
+/// didn't verify (its key's MAC, or the hash of the encrypted or decrypted
+/// file): the library's own text only says that one did.
+fn download_failed(error: &(dyn std::error::Error + 'static)) -> String {
+    use whatsapp_rust::wacore::download::MediaDecryptionError;
+    let mut text = error.to_string();
+    let mut cause = error.source();
+    while let Some(inner) = cause {
+        if let Some(why) = inner.downcast_ref::<MediaDecryptionError>() {
+            text.push_str(&format!(" ({why})"));
+            break;
+        }
+        cause = inner.source();
+    }
+    text
+}
+
+/// Whether a download failed only on the file's hash: it decrypted with
+/// the message's key (its MAC checked), but isn't byte for byte the file
+/// first sent.
+pub(super) fn hash_mismatch(error: &str) -> bool {
+    error.contains("SHA-256 mismatch")
+}
+
+/// The media message without the hashes of the file first sent. A file the
+/// phone uploaded again can differ from that one (it kept another copy),
+/// while still being encrypted with the message's key, which the download
+/// checks all the same.
+pub(super) fn without_hashes(kind: &str, media: &[u8]) -> Option<Vec<u8>> {
+    macro_rules! bare {
+        ($kind:ty) => {{
+            let mut media = <$kind>::decode_from_slice(media).ok()?;
+            media.file_enc_sha256 = None;
+            media.file_sha256 = None;
+            Some(media.encode_to_vec())
+        }};
+    }
+    match kind {
+        "image" => bare!(wa::message::ImageMessage),
+        "sticker" => bare!(wa::message::StickerMessage),
+        "video" | "ptv" => bare!(wa::message::VideoMessage),
+        "audio" => bare!(wa::message::AudioMessage),
+        "document" => bare!(wa::message::DocumentMessage),
+        _ => None,
+    }
+}
+
+/// The file type for an audio message: WhatsApp's voice messages are Ogg Opus.
+pub(super) fn audio_extension(mimetype: Option<&str>) -> &'static str {
+    match mimetype.map(|kind| kind.split(';').next().unwrap_or("").trim()) {
+        Some("audio/mpeg") => "mp3",
+        Some("audio/mp4" | "audio/x-m4a" | "audio/aac") => "m4a",
+        Some("audio/wav" | "audio/x-wav") => "wav",
+        _ => "ogg",
+    }
+}
+
+/// A file name Windows accepts: no path separators or reserved characters,
+/// not too long. Nor the marks that turn text around (a sender's
+/// "photo\u{202E}gpj.exe" shows as "photoexe.jpg"): they go.
+pub(super) fn safe_file_name(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .filter(|c| !matches!(c, '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'))
+        .map(|c| match c {
+            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '_',
+            c if c.is_control() => '_',
+            c => c,
+        })
+        .collect();
+    let cleaned = cleaned.trim().trim_end_matches('.').to_owned();
+    let cleaned = if cleaned.is_empty() {
+        "file".to_owned()
+    } else {
+        cleaned
+    };
+    if cleaned.chars().count() <= 120 {
+        return cleaned;
+    }
+    // Preserve the file extension (e.g. ".pdf", ".docx") when truncating long names.
+    if let Some((stem, ext)) = cleaned.rsplit_once('.')
+        && !stem.is_empty()
+        && !ext.is_empty()
+        && ext.chars().count() <= 16
+        && ext.chars().all(|c| c.is_ascii_alphanumeric())
+    {
+        let keep_stem = 120usize.saturating_sub(ext.len() + 1);
+        let head: String = stem.chars().take(keep_stem).collect();
+        let head = head.trim_end_matches([' ', '.']);
+        if !head.is_empty() {
+            return format!("{head}.{ext}");
+        }
+    }
+    cleaned.chars().take(120).collect()
+}
+
+/// Who sent a message, as the phone needs it to find the message again.
+pub(super) struct Origin {
+    pub(super) chat: Jid,
+    pub(super) sender: Option<Jid>,
+    pub(super) from_me: bool,
+}
+
+/// What the phone said when asked to upload a file again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum PhoneAnswer {
+    /// Not asked: nothing to ask with (no key, no sender), or a sticker
+    /// fetched ahead, which never waits on the phone.
+    NotAsked,
+    /// It uploaded it again.
+    Sent,
+    /// It can't: it no longer has the file.
+    Refused,
+    /// No answer: it is offline, or we are.
+    Silent,
+}
+
+/// Asks the phone to upload an expired picture again; the media message
+/// with its new download path, or what the phone said instead.
+pub(super) async fn reupload(
+    client: &Client,
+    kind: &str,
+    media: &[u8],
+    id: &str,
+    origin: &Origin,
+) -> Result<Vec<u8>, PhoneAnswer> {
+    use whatsapp_rust::{MediaRetryResult, MediaReuploadRequest};
+    fn not_asked<E>(_: E) -> PhoneAnswer {
+        PhoneAnswer::NotAsked
+    }
+    let key: Option<Vec<u8>> = match kind {
+        "image" => {
+            wa::message::ImageMessage::decode_from_slice(media)
+                .map_err(not_asked)?
+                .media_key
+        }
+        "sticker" => {
+            wa::message::StickerMessage::decode_from_slice(media)
+                .map_err(not_asked)?
+                .media_key
+        }
+        "video" | "ptv" => {
+            wa::message::VideoMessage::decode_from_slice(media)
+                .map_err(not_asked)?
+                .media_key
+        }
+        "audio" => {
+            wa::message::AudioMessage::decode_from_slice(media)
+                .map_err(not_asked)?
+                .media_key
+        }
+        "document" => {
+            wa::message::DocumentMessage::decode_from_slice(media)
+                .map_err(not_asked)?
+                .media_key
+        }
+        _ => None,
+    };
+    let key = key.ok_or(PhoneAnswer::NotAsked)?;
+    let key = <&[u8; 32]>::try_from(key.as_slice()).map_err(not_asked)?;
+    let target = whatsapp_rust::MessageRef::new(
+        &origin.chat,
+        whatsapp_rust::MessageId::new(id).map_err(not_asked)?,
+        origin.sender.as_ref(),
+        origin.from_me,
+    )
+    .map_err(not_asked)?;
+    let request = MediaReuploadRequest {
+        target,
+        media_key: key,
+    };
+    let direct_path = match client.media_reupload().request(&request).await {
+        Ok(MediaRetryResult::Success { direct_path, .. }) => direct_path,
+        Ok(other) => {
+            log::info!("the phone could not upload a picture again: {other:?}");
+            return Err(PhoneAnswer::Refused);
+        }
+        Err(error) => {
+            log::info!("picture re-upload not granted: {error}");
+            return Err(PhoneAnswer::Silent);
+        }
+    };
+    // The same message, pointing at the new upload.
+    macro_rules! moved {
+        ($kind:ty) => {{
+            let mut media = <$kind>::decode_from_slice(media).map_err(not_asked)?;
+            media.direct_path = Some(direct_path);
+            media.url = None;
+            Ok(media.encode_to_vec())
+        }};
+    }
+    match kind {
+        "image" => moved!(wa::message::ImageMessage),
+        "sticker" => moved!(wa::message::StickerMessage),
+        "video" | "ptv" => moved!(wa::message::VideoMessage),
+        "audio" => moved!(wa::message::AudioMessage),
+        _ => moved!(wa::message::DocumentMessage),
+    }
+}
+
+/// Why a file didn't come, as the app words it, from the first download's
+/// error, what the phone said, and the last download's error:
+/// - `too_large`: larger than we take;
+/// - `offline`: no connection, or the server failed: a later try can bring it;
+/// - `phone`: gone from WhatsApp's servers, and the phone didn't answer:
+///   it can send it again once it is online;
+/// - `gone`: gone from the servers, and the phone no longer has it (or
+///   couldn't be asked): only its sender can send it again.
+pub(super) fn why_not(first: &str, phone: PhoneAnswer, last: &str) -> &'static str {
+    if too_large(first) || too_large(last) {
+        return "too_large";
+    }
+    if !gone_for_good(first) {
+        return "offline";
+    }
+    match phone {
+        PhoneAnswer::Silent => "phone",
+        PhoneAnswer::Sent if !gone_for_good(last) => "offline",
+        _ => "gone",
+    }
+}
+
+pub(super) fn too_large(error: &str) -> bool {
+    let error = error.to_ascii_lowercase();
+    error.contains("larger than") || error.contains("too large")
+}
+
+/// A download error no retry fixes: the file is gone from WhatsApp's servers
+/// (the phone can upload it again), or it is larger than we take.
+pub(super) fn gone_for_good(error: &str) -> bool {
+    let error = error.to_ascii_lowercase();
+    [
+        "403",
+        "404",
+        "410",
+        "not found",
+        "gone",
+        "cdn rejected",
+        "media_validation: true",
+        "larger than",
+        "too large",
+        "nothing to download",
+    ]
+    .iter()
+    .any(|sign| error.contains(sign))
+}
+
+pub(super) fn check_size(length: Option<u64>, limit: u64) -> Result<(), String> {
+    match length {
+        Some(length) if length > limit => Err(format!("{length} bytes is too large")),
+        _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use whatsapp_rust::download::{ClientDownloadError, DownloadCause};
+    use whatsapp_rust::wacore::download::MediaDecryptionError;
+    use whatsapp_rust::wacore::error::BoxedErrorSource;
+
+    /// As the library returns it: every host failed, the last one on a
+    /// check of the file, held as the error's source (its own text leaves
+    /// causes out).
+    fn hosts_failed(why: MediaDecryptionError) -> ClientDownloadError {
+        ClientDownloadError::HostsUnreachable(BoxedErrorSource::new(DownloadCause::Decryption(why)))
+    }
+
+    #[test]
+    fn a_download_error_says_which_check_failed() {
+        let text = download_failed(&hosts_failed(MediaDecryptionError::EncryptedSha256Mismatch));
+        assert!(text.starts_with("every media host failed"), "{text}");
+        assert!(
+            text.ends_with(" (SHA-256 mismatch for encrypted media bytes)"),
+            "{text}"
+        );
+        assert!(hash_mismatch(&text));
+        let text = download_failed(&hosts_failed(MediaDecryptionError::InvalidMac));
+        assert!(text.ends_with(" (invalid MAC signature)"), "{text}");
+        assert!(!hash_mismatch(&text));
+    }
+
+    #[test]
+    fn a_message_without_hashes_keeps_its_key_and_place() {
+        let mut image = wa::message::ImageMessage::default();
+        image.file_sha256 = Some(vec![1; 32]);
+        image.file_enc_sha256 = Some(vec![2; 32]);
+        image.media_key = Some(vec![3; 32]);
+        image.direct_path = Some("/v/t62/new".into());
+        let bare = without_hashes("image", &image.encode_to_vec()).unwrap();
+        let bare = wa::message::ImageMessage::decode_from_slice(&bare).unwrap();
+        assert!(bare.file_sha256.is_none() && bare.file_enc_sha256.is_none());
+        assert_eq!(bare.media_key, image.media_key);
+        assert_eq!(bare.direct_path, image.direct_path);
+    }
+
+    #[test]
+    fn safe_file_name_preserves_extension_on_long_names() {
+        let long_name = format!("{}.pdf", "a".repeat(160));
+        let safe = safe_file_name(&long_name);
+        assert!(safe.chars().count() <= 120, "got len {}", safe.len());
+        assert!(safe.ends_with(".pdf"), "lost extension: {safe}");
+    }
+
+    #[test]
+    fn a_failed_download_says_why() {
+        let gone = "download failed: 404 Not Found";
+        let dropped = "connection reset by peer";
+        // Gone from the server: the phone's answer says the rest.
+        assert_eq!(why_not(gone, PhoneAnswer::Refused, gone), "gone");
+        assert_eq!(why_not(gone, PhoneAnswer::NotAsked, gone), "gone");
+        assert_eq!(why_not(gone, PhoneAnswer::Silent, gone), "phone");
+        // Sent again, but its download dropped: tried again later.
+        assert_eq!(why_not(gone, PhoneAnswer::Sent, dropped), "offline");
+        assert_eq!(why_not(gone, PhoneAnswer::Sent, gone), "gone");
+        // No connection: whatever the phone said.
+        assert_eq!(why_not(dropped, PhoneAnswer::Silent, dropped), "offline");
+        assert_eq!(why_not(dropped, PhoneAnswer::Refused, dropped), "offline");
+        assert_eq!(
+            why_not("5000000000 bytes is too large", PhoneAnswer::NotAsked, ""),
+            "too_large"
+        );
+    }
+}

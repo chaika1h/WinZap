@@ -1,0 +1,229 @@
+//! Searching the archive, in one chat or all of them.
+
+use super::*;
+
+/// A message a search found.
+#[derive(Debug, Serialize)]
+pub(super) struct SearchHit {
+    pub chat: String,
+    pub chat_name: String,
+    pub id: String,
+    pub ts: i64,
+    /// "You", or who wrote it in a group; empty in a direct chat.
+    pub sender_name: String,
+    /// What it says; its kind when it was found by its transcript.
+    pub text: String,
+    pub from_me: bool,
+    /// Our message's ticks: 1 sent, 2 delivered, 3 read; 0 for others'.
+    pub status: u8,
+    /// A voice message or a round video found by its transcript: the app
+    /// has the text.
+    pub spoken: bool,
+    /// The rest only of a search in one chat, whose rows show more. Whose it
+    /// is, by id; empty for ours, and in a direct chat.
+    pub sender: String,
+    pub kind: String,
+    /// In seconds.
+    pub duration: u32,
+    pub file_name: String,
+    pub file_size: u64,
+}
+
+/// A search of all chats to be done again once the groups' members are known.
+pub(super) struct WaitingSearch {
+    pub query: String,
+    pub limit: u32,
+    pub people: Vec<String>,
+    pub spoken: Vec<(String, String)>,
+    pub filter: crate::store::OwnedSearchFilter,
+}
+
+/// The messages found by what is written and by what is said (`true`)
+/// together, newest first; one found both ways once, as said.
+fn newest_of(
+    written: Vec<crate::store::Found>,
+    spoken: Vec<crate::store::Found>,
+    limit: usize,
+) -> Vec<(crate::store::Found, bool)> {
+    let said: HashSet<(String, String)> = spoken
+        .iter()
+        .map(|hit| (hit.0.clone(), hit.1.clone()))
+        .collect();
+    let mut all: Vec<_> = written
+        .into_iter()
+        .filter(|hit| !said.contains(&(hit.0.clone(), hit.1.clone())))
+        .map(|hit| (hit, false))
+        .collect();
+    all.extend(spoken.into_iter().map(|hit| (hit, true)));
+    all.sort_by_key(|(hit, _)| std::cmp::Reverse(hit.2));
+    all.truncate(limit);
+    all
+}
+
+impl Engine {
+    /// `people`: the contacts the app found by name, for the groups shared
+    /// with them. `spoken`: the voice messages whose transcripts it found.
+    pub(super) fn search(
+        &mut self,
+        query: &str,
+        chat: Option<&str>,
+        limit: u32,
+        people: &[String],
+        spoken: &[(String, String)],
+        filter: crate::store::SearchFilter<'_>,
+    ) {
+        // Mentions are searched as they show, "@" and the name: each
+        // person looked up once per search.
+        let names = std::cell::RefCell::new(HashMap::<String, String>::new());
+        let named = |text: &str, mentions: &[String]| {
+            self.with_names_by(text, mentions, |jid| {
+                names
+                    .borrow_mut()
+                    .entry(jid.to_string())
+                    .or_insert_with(|| self.mentioned_as(jid))
+                    .clone()
+            })
+        };
+        let found = match self
+            .store
+            .search_filtered(query, chat, filter, limit as usize, named)
+            .and_then(|found| {
+                let spoken = self.store.voice_messages(spoken, chat, filter)?;
+                Ok(newest_of(found, spoken, limit as usize))
+            }) {
+            Ok(found) => found,
+            Err(error) => {
+                // Answered all the same: the app waits for it before it
+                // asks for the next one.
+                self.error(&format!("Search failed: {error}"));
+                Vec::new()
+            }
+        };
+        let places: Vec<(&str, &str)> = found
+            .iter()
+            .map(|(hit, _)| (hit.0.as_str(), hit.1.as_str()))
+            .collect();
+        let mut facts = self
+            .store
+            .found_facts(&places)
+            .unwrap_or_default()
+            .into_iter();
+        // A few chats and people have most of what is found: each name
+        // looked up once.
+        let mut chats = HashMap::<String, String>::new();
+        let mut people_by_id = HashMap::<String, String>::new();
+        let hits = found
+            .into_iter()
+            .map(|((chat, id, ts, from_me, sender, text, status), spoken)| {
+                let (kind, duration, file_name, file_size) = facts.next().unwrap_or_default();
+                SearchHit {
+                    chat_name: chats
+                        .entry(chat.clone())
+                        .or_insert_with(|| self.store.chat_name(&chat))
+                        .clone(),
+                    sender_name: if from_me {
+                        "You".to_owned()
+                    } else if chat.ends_with("@g.us") && !sender.is_empty() {
+                        people_by_id
+                            .entry(sender.clone())
+                            .or_insert_with(|| self.name_of(&sender))
+                            .clone()
+                    } else {
+                        String::new()
+                    },
+                    sender: if from_me { String::new() } else { sender },
+                    chat,
+                    id,
+                    ts,
+                    text,
+                    from_me,
+                    status,
+                    spoken,
+                    kind,
+                    duration,
+                    file_name,
+                    file_size,
+                }
+            })
+            .collect();
+        let common = if chat.is_none() && !people.is_empty() {
+            let shared = self.groups_with(people);
+            if shared.is_none() {
+                self.search_waiting = Some(WaitingSearch {
+                    query: query.to_owned(),
+                    limit,
+                    people: people.to_vec(),
+                    spoken: spoken.to_vec(),
+                    filter: filter.to_owned(),
+                });
+                self.load_rosters();
+            }
+            shared.unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        self.emit.emit(&Event::SearchResults {
+            query,
+            chat,
+            kind: filter.kind,
+            sender: filter.sender,
+            from_ts: filter.from_ts,
+            hits,
+            common,
+        });
+    }
+
+    /// The pictures and files of some of those found.
+    pub(super) fn send_found_media(&self, chat: &str, ids: &[String]) {
+        let items = self.store.attachments_of(chat, ids).unwrap_or_default();
+        self.emit.emit(&Event::FoundMedia { chat, items });
+    }
+
+    /// The calendar in a chat's search: how much was said on each day of a
+    /// month, and when the chat begins.
+    pub(super) fn send_day_counts(&self, chat: &str, times: &[i64]) {
+        self.emit.emit(&Event::DayCounts {
+            chat,
+            from: times.first().copied().unwrap_or(0),
+            counts: self.store.counts_between(chat, times).unwrap_or_default(),
+            first: self.store.first_message_at(chat).unwrap_or(0),
+        });
+    }
+
+    /// The calendar in a chat's search: the message to go to for a day.
+    pub(super) fn message_at(&self, chat: &str, ts: i64) {
+        let id = self.store.message_at(chat, ts).unwrap_or_default();
+        self.emit.emit(&Event::MessageAt { chat, id: &id });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn voice_messages_go_among_the_others_by_time() {
+        let hit = |id: &str, ts: i64| {
+            let id = id.to_owned();
+            (
+                "1@g.us".to_owned(),
+                id,
+                ts,
+                false,
+                String::new(),
+                String::new(),
+                0,
+            )
+        };
+        let found = newest_of(
+            vec![hit("d", 40), hit("b", 20), hit("a", 10)],
+            vec![hit("b", 20), hit("c", 30)],
+            3,
+        );
+        let ids: Vec<_> = found
+            .iter()
+            .map(|(hit, spoken)| (hit.1.as_str(), *spoken))
+            .collect();
+        assert_eq!(ids, [("d", false), ("c", true), ("b", true)]);
+    }
+}

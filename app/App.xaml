@@ -1,0 +1,193 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Application
+    x:Class="WinZap.App"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
+            </ResourceDictionary.MergedDictionaries>
+            <!--  WinUI's TextBox/AutoSuggestBox theme dictionaries define these
+                  via StaticResource aliases that can stay pinned to the startup theme when
+                  RequestedTheme switches at runtime. Direct brushes re-resolve in both themes.  -->
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Default">
+                    <SolidColorBrush x:Key="TextControlPlaceholderForeground" Color="#C5FFFFFF" />
+                    <SolidColorBrush x:Key="TextControlPlaceholderForegroundPointerOver" Color="#C5FFFFFF" />
+                    <SolidColorBrush x:Key="TextControlPlaceholderForegroundFocused" Color="#C5FFFFFF" />
+                    <SolidColorBrush x:Key="TextControlPlaceholderForegroundDisabled" Color="#5DFFFFFF" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="TextControlPlaceholderForeground" Color="#9E000000" />
+                    <SolidColorBrush x:Key="TextControlPlaceholderForegroundPointerOver" Color="#9E000000" />
+                    <SolidColorBrush x:Key="TextControlPlaceholderForegroundFocused" Color="#9E000000" />
+                    <SolidColorBrush x:Key="TextControlPlaceholderForegroundDisabled" Color="#5C000000" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="HighContrast">
+                    <SolidColorBrush x:Key="TextControlPlaceholderForeground" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <SolidColorBrush x:Key="TextControlPlaceholderForegroundPointerOver" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <SolidColorBrush x:Key="TextControlPlaceholderForegroundFocused" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <SolidColorBrush x:Key="TextControlPlaceholderForegroundDisabled" Color="{ThemeResource SystemColorGrayTextColor}" />
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+            <!--  Text in Windows' font, emoji in Google's Noto 3D (OFL), one font
+                  made of its pictures by tools\emoji-font.py. Every control and
+                  text style reads its font from here.  -->
+            <FontFamily x:Key="ContentControlThemeFontFamily">Segoe UI Variable Text, Segoe UI, ms-appx:///Assets/Fonts/Noto3DEmoji.ttf#Noto Emoji 3D</FontFamily>
+            <FontFamily x:Key="SmallFontFamily">Segoe UI Variable Small, Segoe UI, ms-appx:///Assets/Fonts/Noto3DEmoji.ttf#Noto Emoji 3D</FontFamily>
+            <FontFamily x:Key="DisplayFontFamily">Segoe UI Variable Display, Segoe UI, ms-appx:///Assets/Fonts/Noto3DEmoji.ttf#Noto Emoji 3D</FontFamily>
+            <FontFamily x:Key="EmojiFontFamily">ms-appx:///Assets/Fonts/Noto3DEmoji.ttf#Noto Emoji 3D</FontFamily>
+            <!--  Our own icons that stand in a line of text (tools\icon-font.py): what
+                  a message is, and the ticks after its time.  -->
+            <FontFamily x:Key="WinZapIcons">ms-appx:///Assets/Fonts/WinZapIcons.ttf#WinZap Icons</FontFamily>
+            <!--  WhatsApp's green as WinZap's accent, not Windows' own: buttons,
+                  switches, links, the selected chat, as WhatsApp colours them
+                  (#21C063 on dark, #1DAA61 and #1B8755 for text on light).  -->
+            <Color x:Key="SystemAccentColor">#FF1DAA61</Color>
+            <Color x:Key="SystemAccentColorLight1">#FF21C063</Color>
+            <Color x:Key="SystemAccentColorLight2">#FF21C063</Color>
+            <Color x:Key="SystemAccentColorLight3">#FF21C063</Color>
+            <Color x:Key="SystemAccentColorDark1">#FF1DAA61</Color>
+            <Color x:Key="SystemAccentColorDark2">#FF1B8755</Color>
+            <Color x:Key="SystemAccentColorDark3">#FF15603E</Color>
+            <Style TargetType="TextBlock">
+                <Setter Property="FontFamily" Value="{ThemeResource ContentControlThemeFontFamily}" />
+            </Style>
+            <!--  WinUI's text styles as they are, but for their font: they set one
+                  of their own, whose emoji are Windows'.  -->
+            <Style x:Key="WinZapTextBlockStyle" TargetType="TextBlock">
+                <Setter Property="FontFamily" Value="{StaticResource ContentControlThemeFontFamily}" />
+                <Setter Property="FontSize" Value="14" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+                <Setter Property="LineStackingStrategy" Value="MaxHeight" />
+                <Setter Property="TextLineBounds" Value="Full" />
+            </Style>
+            <Style x:Key="CaptionTextBlockStyle" TargetType="TextBlock" BasedOn="{StaticResource WinZapTextBlockStyle}">
+                <Setter Property="FontFamily" Value="{StaticResource SmallFontFamily}" />
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="FontWeight" Value="Normal" />
+            </Style>
+            <Style x:Key="BodyTextBlockStyle" TargetType="TextBlock" BasedOn="{StaticResource WinZapTextBlockStyle}">
+                <Setter Property="FontWeight" Value="Normal" />
+            </Style>
+            <Style x:Key="BodyStrongTextBlockStyle" TargetType="TextBlock" BasedOn="{StaticResource WinZapTextBlockStyle}">
+            </Style>
+            <Style x:Key="SubtitleTextBlockStyle" TargetType="TextBlock" BasedOn="{StaticResource WinZapTextBlockStyle}">
+                <Setter Property="FontFamily" Value="{StaticResource DisplayFontFamily}" />
+                <Setter Property="FontSize" Value="20" />
+                <Setter Property="OpticalMarginAlignment" Value="TrimSideBearings" />
+            </Style>
+            <Style x:Key="TitleTextBlockStyle" TargetType="TextBlock" BasedOn="{StaticResource WinZapTextBlockStyle}">
+                <Setter Property="FontFamily" Value="{StaticResource DisplayFontFamily}" />
+                <Setter Property="FontSize" Value="28" />
+                <Setter Property="OpticalMarginAlignment" Value="TrimSideBearings" />
+            </Style>
+            <!--  Who has no picture: WinUI's own template, but on a ground of the
+                  person's own colour (Faces.cs), the letters a little smaller, and
+                  Fluent's filled icons for a person without a name and for a group.
+                  Under a photo the ground is grey and the letters are gone, so that
+                  neither is seen before it, nor around its edge.  -->
+            <Style TargetType="PersonPicture">
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="PersonPicture">
+                            <Grid x:Name="RootGrid">
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Photo">
+                                            <VisualState.Setters>
+                                                <Setter Target="PersonPictureEllipse.Fill" Value="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=TemplateSettings.ActualImageBrush}" />
+                                                <Setter Target="Ground.Fill" Value="{ThemeResource ControlAltFillColorQuarternaryBrush}" />
+                                                <Setter Target="InitialsTextBlock.Opacity" Value="0" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Initials" />
+                                        <VisualState x:Name="NoPhotoOrInitials">
+                                            <VisualState.Setters>
+                                                <Setter Target="PersonShape.Visibility" Value="Visible" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Group">
+                                            <VisualState.Setters>
+                                                <Setter Target="PeopleShape.Visibility" Value="Visible" />
+                                                <Setter Target="InitialsTextBlock.Opacity" Value="0" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                    </VisualStateGroup>
+                                    <VisualStateGroup x:Name="BadgeStates">
+                                        <VisualState x:Name="NoBadge" />
+                                        <VisualState x:Name="BadgeWithoutImageSource" />
+                                        <VisualState x:Name="BadgeWithImageSource" />
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                                <Ellipse
+                                    x:Name="Ground"
+                                    Width="{TemplateBinding Width}"
+                                    Height="{TemplateBinding Height}"
+                                    Fill="{TemplateBinding Background}"
+                                    Stroke="{TemplateBinding BorderBrush}"
+                                    StrokeThickness="{TemplateBinding BorderThickness}" />
+                                <!--  The control sizes them at 0.42 of its width.  -->
+                                <TextBlock
+                                    x:Name="InitialsTextBlock"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center"
+                                    AutomationProperties.AccessibilityView="Raw"
+                                    FontFamily="{TemplateBinding FontFamily}"
+                                    FontSize="40"
+                                    FontWeight="{TemplateBinding FontWeight}"
+                                    Foreground="{TemplateBinding Foreground}"
+                                    IsTextScaleFactorEnabled="False"
+                                    RenderTransformOrigin="0.5,0.5"
+                                    Text="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=TemplateSettings.ActualInitials}"
+                                    TextLineBounds="Tight">
+                                    <TextBlock.RenderTransform>
+                                        <ScaleTransform ScaleX="0.88" ScaleY="0.88" />
+                                    </TextBlock.RenderTransform>
+                                </TextBlock>
+                                <!--  The icons' grid of 24, 0.56 of the picture. There from the start: loaded only once
+                                      a state asked for them, now and then they didn't come (Windows skips, without a
+                                      word, what a state can't reach) and only the ground showed.  -->
+                                <Viewbox>
+                                    <Grid Width="42.86" Height="42.86">
+                                        <Path
+                                            x:Name="PersonShape"
+                                            Width="24"
+                                            Height="24"
+                                            Data="F1 M17.75,14 C19,14,20,15,20,16.25 V17.17 Q19.99,18.05,19.5,18.77 Q17.13,22,12,22 Q6.85,22,4.51,18.76 A2.8,2.8,0,0,1,4.01,17.16 V16.25 C4,15,5,14,6.24,14 Z M12,2 A5,5,0,1,1,12,12 A5,5,0,0,1,12,2"
+                                            Fill="{TemplateBinding Foreground}"
+                                            Visibility="Collapsed" />
+                                        <Path
+                                            x:Name="PeopleShape"
+                                            Width="24"
+                                            Height="24"
+                                            Data="F1 M8,12 A4,4,0,1,0,8,4 A4,4,0,0,0,8,12 M17,12 A3,3,0,1,0,17,6 A3,3,0,0,0,17,12 M4.25,14 C3.01,14,2,15,2,16.25 V16.5 C2,16.5,2,21,8,21 C14,21,14,16.5,14,16.5 V16.25 C14,15.01,13,14,11.75,14 Z M17,19.5 A7,7,0,0,1,14.25,19.04 A5.5,5.5,0,0,0,15,16.55 V16.25 C15,15.38,14.66,14.59,14.1,14 H19.8 C21.02,14,22,14.98,22,16.2 C22,16.2,22,19.5,17,19.5"
+                                            Fill="{TemplateBinding Foreground}"
+                                            Visibility="Collapsed" />
+                                    </Grid>
+                                </Viewbox>
+                                <Ellipse
+                                    x:Name="PersonPictureEllipse"
+                                    Width="{TemplateBinding Width}"
+                                    Height="{TemplateBinding Height}"
+                                    x:DeferLoadStrategy="Lazy"
+                                    FlowDirection="LeftToRight" />
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <!--  Menus open inside the window (ShouldConstrainToRootBounds, so the
+                  hand pointer shows over their items), where the desktop acrylic a
+                  windowed menu gets is never drawn and the default background is
+                  see-through: Fluent's in-app acrylic instead, which is. Submenus
+                  take their menu's presenter style, so they get it too.  -->
+            <Style TargetType="MenuFlyoutPresenter" BasedOn="{StaticResource DefaultMenuFlyoutPresenterStyle}">
+                <Setter Property="Background" Value="{ThemeResource AcrylicInAppFillColorDefaultBrush}" />
+            </Style>
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

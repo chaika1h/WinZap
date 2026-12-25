@@ -1,0 +1,122 @@
+/// English and Turkish UI strings for WinZap Setup & Uninstall.
+#[derive(Clone, Copy)]
+pub struct Strings {
+    pub window_title_install: &'static str,
+    pub window_title_update: &'static str,
+    pub window_title_uninstall: &'static str,
+    pub subtitle_install: &'static str,
+    pub subtitle_update: &'static str,
+    pub subtitle_uninstall: &'static str,
+    pub desktop_shortcut: &'static str,
+    pub desktop_shortcut_desc: &'static str,
+    pub start_with_windows: &'static str,
+    pub start_with_windows_desc: &'static str,
+    pub customize_folder: &'static str,
+    pub browse: &'static str,
+    pub install_btn: &'static str,
+    pub update_btn: &'static str,
+    pub uninstall_btn: &'static str,
+    pub cancel_btn: &'static str,
+    pub launch_btn: &'static str,
+    pub close_btn: &'static str,
+    pub keep_data: &'static str,
+    pub keep_data_desc: &'static str,
+    pub status_closing: &'static str,
+    pub status_extracting: &'static str,
+    pub status_finishing: &'static str,
+    pub status_removing: &'static str,
+    pub done_installed_title: &'static str,
+    pub done_updated_title: &'static str,
+    pub done_uninstalled_title: &'static str,
+    pub done_installed_sub: &'static str,
+    pub done_uninstalled_kept: &'static str,
+    pub done_uninstalled_wiped: &'static str,
+    pub error_title: &'static str,
+    pub error_old_kept: &'static str,
+    pub no_payload_error: &'static str,
+}
+
+const EN: Strings = Strings {
+    window_title_install: "WinZap Setup",
+    window_title_update: "Update WinZap",
+    window_title_uninstall: "Uninstall WinZap",
+    subtitle_install: "Fast, native WhatsApp client for Windows",
+    subtitle_update: "Your chats, media and settings will be preserved",
+    subtitle_uninstall: "Remove WinZap from this PC",
+    desktop_shortcut: "Desktop shortcut",
+    desktop_shortcut_desc: "Place a WinZap icon on your desktop",
+    start_with_windows: "Start with Windows",
+    start_with_windows_desc: "Launch WinZap automatically when you sign in",
+    customize_folder: "Install location",
+    browse: "Browse…",
+    install_btn: "Install",
+    update_btn: "Update",
+    uninstall_btn: "Uninstall",
+    cancel_btn: "Cancel",
+    launch_btn: "Launch WinZap",
+    close_btn: "Close",
+    keep_data: "Keep my chats & settings",
+    keep_data_desc: "Preserve messages, media and linked session for later",
+    status_closing: "Closing running WinZap…",
+    status_extracting: "Installing files…",
+    status_finishing: "Creating shortcuts & registering app…",
+    status_removing: "Removing WinZap…",
+    done_installed_title: "WinZap is ready",
+    done_updated_title: "WinZap has been updated",
+    done_uninstalled_title: "WinZap was removed",
+    done_installed_sub: "You can start chatting right away.",
+    done_uninstalled_kept: "Your chats and settings were kept safely in AppData.",
+    done_uninstalled_wiped: "All app files, chats and local data were deleted.",
+    error_title: "Something went wrong",
+    error_old_kept: "The version you have is still in place.",
+    no_payload_error: "No installation files were found inside this setup executable.",
+};
+
+const TR: Strings = Strings {
+    window_title_install: "WinZap Kurulumu",
+    window_title_update: "WinZap'i Güncelle",
+    window_title_uninstall: "WinZap'i Kaldır",
+    subtitle_install: "Windows için hızlı, yerel WhatsApp istemcisi",
+    subtitle_update: "Sohbetleriniz, medyanız ve ayarlarınız korunur",
+    subtitle_uninstall: "WinZap'i bu bilgisayardan kaldır",
+    desktop_shortcut: "Masaüstü kısayolu",
+    desktop_shortcut_desc: "Masaüstüne WinZap kısayolu ekle",
+    start_with_windows: "Windows ile başlat",
+    start_with_windows_desc: "Oturum açıldığında WinZap'i otomatik başlat",
+    customize_folder: "Kurulum klasörü",
+    browse: "Gözat…",
+    install_btn: "Kur",
+    update_btn: "Güncelle",
+    uninstall_btn: "Kaldır",
+    cancel_btn: "İptal",
+    launch_btn: "WinZap'i Başlat",
+    close_btn: "Kapat",
+    keep_data: "Sohbetlerimi ve ayarları koru",
+    keep_data_desc: "Mesajlar, medya ve bağlı oturum yeniden kurulum için saklanır",
+    status_closing: "Çalışan WinZap kapatılıyor…",
+    status_extracting: "Dosyalar yükleniyor…",
+    status_finishing: "Kısayollar oluşturuluyor…",
+    status_removing: "WinZap kaldırılıyor…",
+    done_installed_title: "WinZap hazır",
+    done_updated_title: "WinZap güncellendi",
+    done_uninstalled_title: "WinZap kaldırıldı",
+    done_installed_sub: "Hemen sohbete başlayabilirsiniz.",
+    done_uninstalled_kept: "Sohbetleriniz ve ayarlarınız AppData klasöründe korundu.",
+    done_uninstalled_wiped: "Tüm uygulama dosyaları, sohbetler ve yerel veriler silindi.",
+    error_title: "Bir sorun oluştu",
+    error_old_kept: "Elinizdeki sürüm yerinde duruyor.",
+    no_payload_error: "Bu kurulum dosyasının içinde kurulum verisi bulunamadı.",
+};
+
+pub fn detect() -> Strings {
+    #[cfg(windows)]
+    {
+        use windows::Win32::Globalization::GetUserDefaultUILanguage;
+        let lang_id = unsafe { GetUserDefaultUILanguage() };
+        // Primary language ID for Turkish is 0x1F (LANG_TURKISH).
+        if (lang_id & 0x03FF) == 0x1F {
+            return TR;
+        }
+    }
+    EN
+}

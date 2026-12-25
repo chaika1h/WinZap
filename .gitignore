@@ -1,0 +1,10 @@
+/core/target/
+/app/bin/
+/app/obj/
+/dist/
+# A ready-made winzap_core.dll, to build the app without Rust.
+/prebuilt/
+.vs/
+*.user
+/installer/Output/
+/installer/target/

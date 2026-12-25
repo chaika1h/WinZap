@@ -1,0 +1,506 @@
+//! The profile and settings page: our name, about and picture, who sees
+//! what of us, and the people we blocked.
+
+use super::people::ContactEntry;
+use super::*;
+
+impl Engine {
+    pub(super) fn set_name(&mut self, name: String) {
+        let name = name.trim().to_owned();
+        let Some(client) = self.client.clone().filter(|_| !name.is_empty()) else {
+            return;
+        };
+        let inputs = self.inputs.clone();
+        tokio::spawn(async move {
+            let input = match client.profile().set_push_name(&name).await {
+                Ok(_) => Input::ProfileSaved("name"),
+                Err(error) => Input::Error(format!("Name not changed: {error}")),
+            };
+            let _ = inputs.send(input);
+        });
+    }
+
+    pub(super) fn set_picture(&mut self, path: Option<String>) {
+        let Some(client) = self.client.clone() else {
+            return self.error("Not connected to WhatsApp");
+        };
+        let me = self.me.clone().unwrap_or_default();
+        // The old picture is looked up again once the new one is in.
+        let _ = self.store.forget_avatar(&me);
+        self.forget_full_picture(&me);
+        let inputs = self.inputs.clone();
+        tokio::spawn(async move {
+            let result = match path {
+                Some(path) => match tokio::task::spawn_blocking(move || std::fs::read(path))
+                    .await
+                    .unwrap_or_else(|error| Err(std::io::Error::other(error)))
+                {
+                    Ok(bytes) => client
+                        .profile()
+                        .set_profile_picture(bytes)
+                        .await
+                        .map(|_| ()),
+                    Err(error) => {
+                        let _ = inputs.send(Input::Error(format!("Picture not read: {error}")));
+                        return;
+                    }
+                },
+                None => client.profile().remove_profile_picture().await.map(|_| ()),
+            };
+            let input = match result {
+                Ok(()) => Input::ProfileSaved("picture"),
+                Err(error) => Input::Error(format!("Picture not changed: {error}")),
+            };
+            let _ = inputs.send(input);
+        });
+    }
+
+    pub(super) fn get_privacy(&self) {
+        let Some(client) = self.client.clone() else {
+            return;
+        };
+        let inputs = self.inputs.clone();
+        tokio::spawn(async move {
+            match client.fetch_privacy_settings().await {
+                Ok(response) => {
+                    let settings = response
+                        .settings
+                        .into_iter()
+                        .map(|setting| {
+                            (
+                                setting.category.as_str().to_owned(),
+                                setting.value.as_str().to_owned(),
+                            )
+                        })
+                        .collect();
+                    let _ = inputs.send(Input::Privacy(settings));
+                }
+                Err(error) => log::info!("privacy settings not read: {error}"),
+            }
+        });
+    }
+
+    pub(super) fn set_privacy(&mut self, category: String, value: String) {
+        use whatsapp_rust::wacore::iq::privacy::{PrivacyCategory, PrivacyValue};
+        let Some(client) = self.client.clone() else {
+            return self.error("Not connected to WhatsApp");
+        };
+        let category = PrivacyCategory::from(category.as_str());
+        let value = PrivacyValue::from(value.as_str());
+        let inputs = self.inputs.clone();
+        tokio::spawn(async move {
+            if let Err(error) = client.set_privacy_setting(category, value).await {
+                let _ = inputs.send(Input::Error(format!("Privacy not changed: {error}")));
+            }
+            // What WhatsApp holds now, whichever way it went.
+            if let Ok(response) = client.fetch_privacy_settings().await {
+                let settings = response
+                    .settings
+                    .into_iter()
+                    .map(|setting| {
+                        (
+                            setting.category.as_str().to_owned(),
+                            setting.value.as_str().to_owned(),
+                        )
+                    })
+                    .collect();
+                let _ = inputs.send(Input::Privacy(settings));
+            }
+        });
+    }
+
+    pub(super) fn send_blocked(&self) {
+        let mut people: Vec<ContactEntry> = self
+            .blocked
+            .iter()
+            .map(|id| ContactEntry {
+                id: id.clone(),
+                name: self.name_of(id),
+            })
+            .collect();
+        people.sort_by_key(|person| person.name.to_lowercase());
+        self.emit.emit(&Event::BlockedPeople { people });
+    }
+
+    pub(super) fn send_storage_stats(&self, freed_bytes: u64, vacuumed: bool) {
+        let db_bytes = db_files_size(&self.dir);
+        let other_bytes = other_cache_size(&self.dir);
+        let entries = self.store.downloaded_media_entries().unwrap_or_default();
+
+        let mut seen_paths = HashSet::new();
+        let mut per_chat: HashMap<String, (u64, u32)> = HashMap::new();
+        let mut chat_names: HashMap<String, String> = HashMap::new();
+        let mut largest: Vec<LargeMediaStat> = Vec::new();
+        let mut media_bytes: u64 = 0;
+        let mut total_files: u32 = 0;
+        let resolve_chat = |chat: &str, cache: &mut HashMap<String, String>| -> String {
+            cache
+                .entry(chat.to_owned())
+                .or_insert_with(|| {
+                    if self.is_me(chat) {
+                        "You".to_owned()
+                    } else {
+                        self.store.chat_name(chat)
+                    }
+                })
+                .clone()
+        };
+
+        let stickers_root = std::fs::canonicalize(self.dir.join("stickers")).ok();
+        let stickers_dir = self.dir.join("stickers");
+        let is_inside_stickers = |candidate: &std::path::Path| -> bool {
+            if let Some(ref root) = stickers_root
+                && let Ok(canon) = std::fs::canonicalize(candidate)
+                && canon.starts_with(root)
+            {
+                return true;
+            }
+            candidate.starts_with(&stickers_dir)
+        };
+
+        for entry in entries {
+            let path = std::path::Path::new(&entry.media_path);
+            // Stickers live in the shared stickers/ cache (counted under other_bytes)
+            // and are intentionally kept when clearing chat media cache.
+            if is_inside_stickers(path) {
+                continue;
+            }
+            let Ok(meta) = std::fs::metadata(path) else {
+                continue;
+            };
+            if !meta.is_file() {
+                continue;
+            }
+            let mut size = meta.len();
+            let wav_sibling = path.with_extension("play.wav");
+            if let Ok(wav_meta) = std::fs::metadata(&wav_sibling)
+                && wav_meta.is_file()
+            {
+                size = size.saturating_add(wav_meta.len());
+            }
+            if seen_paths.insert(entry.media_path.clone()) {
+                media_bytes = media_bytes.saturating_add(size);
+                total_files = total_files.saturating_add(1);
+            }
+            let stat = per_chat.entry(entry.chat.clone()).or_insert((0, 0));
+            stat.0 = stat.0.saturating_add(size);
+            stat.1 = stat.1.saturating_add(1);
+
+            let display_name = if !entry.file_name.is_empty() {
+                entry.file_name
+            } else {
+                path.file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or(&entry.kind)
+                    .to_owned()
+            };
+            let chat_name = resolve_chat(&entry.chat, &mut chat_names);
+            largest.push(LargeMediaStat {
+                chat: entry.chat.clone(),
+                chat_name,
+                id: entry.id,
+                kind: entry.kind,
+                name: display_name,
+                path: entry.media_path,
+                bytes: size,
+                ts: entry.ts,
+            });
+        }
+
+        let mut chats: Vec<ChatStorageStat> = per_chat
+            .into_iter()
+            .map(|(chat, (bytes, files))| ChatStorageStat {
+                name: resolve_chat(&chat, &mut chat_names),
+                chat,
+                bytes,
+                files,
+            })
+            .collect();
+        chats.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.name.cmp(&b.name)));
+
+        largest.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| b.ts.cmp(&a.ts)));
+        largest.truncate(50);
+
+        self.emit.emit(&Event::StorageStats {
+            db_bytes,
+            media_bytes,
+            other_bytes,
+            total_files,
+            freed_bytes,
+            vacuumed,
+            chats,
+            largest,
+        });
+    }
+
+    pub(super) fn clear_media_cache(&mut self, chat: Option<String>, older_than_days: Option<u32>) {
+        let before_ts = older_than_days.map(|days| {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or(0);
+            now.saturating_sub(i64::from(days) * 86_400)
+        });
+        let Ok(data_root) = std::fs::canonicalize(&self.dir) else {
+            self.send_storage_stats(0, false);
+            return;
+        };
+        let stickers_root = std::fs::canonicalize(self.dir.join("stickers")).ok();
+        let stickers_dir = self.dir.join("stickers");
+        let is_inside_stickers = |candidate: &std::path::Path| -> bool {
+            if let Some(ref root) = stickers_root
+                && let Ok(canon) = std::fs::canonicalize(candidate)
+                && canon.starts_with(root)
+            {
+                return true;
+            }
+            candidate.starts_with(&stickers_dir)
+        };
+        let is_inside_data = |candidate: &std::path::Path| -> bool {
+            std::fs::canonicalize(candidate)
+                .map(|canon| canon.starts_with(&data_root))
+                .unwrap_or(false)
+        };
+        let data_dir = self.dir.clone();
+        let is_managed = |candidate: &std::path::Path| -> bool {
+            if is_inside_stickers(candidate) {
+                return false;
+            }
+            if is_inside_data(candidate) {
+                return true;
+            }
+            // If the cached file was already removed manually, still clear stale DB entries
+            // whose recorded path lives under WinZap's data folder (with no `..` segments).
+            !candidate.exists()
+                && candidate.starts_with(&data_dir)
+                && !candidate
+                    .components()
+                    .any(|c| matches!(c, std::path::Component::ParentDir))
+        };
+        let paths = match self
+            .store
+            .clear_media_paths(chat.as_deref(), before_ts, |raw| {
+                is_managed(std::path::Path::new(raw))
+            }) {
+            Ok(paths) => paths,
+            Err(error) => {
+                self.error(&format!("Could not clear media cache: {error}"));
+                return;
+            }
+        };
+        let mut freed: u64 = 0;
+        for raw in paths {
+            let path = std::path::Path::new(&raw);
+            if is_inside_data(path)
+                && let Ok(meta) = std::fs::metadata(path)
+                && std::fs::remove_file(path).is_ok()
+            {
+                freed = freed.saturating_add(meta.len());
+            }
+            let wav_sibling = path.with_extension("play.wav");
+            if is_inside_data(&wav_sibling)
+                && let Ok(meta) = std::fs::metadata(&wav_sibling)
+                && std::fs::remove_file(&wav_sibling).is_ok()
+            {
+                freed = freed.saturating_add(meta.len());
+            }
+        }
+        self.send_storage_stats(freed, false);
+    }
+
+    pub(super) fn vacuum_database(&mut self) {
+        let before = db_files_size(&self.dir);
+        if let Err(error) = self.store.vacuum() {
+            self.error(&format!("Could not compact database: {error}"));
+            return;
+        }
+        let after = db_files_size(&self.dir);
+        self.send_storage_stats(before.saturating_sub(after), true);
+    }
+
+    pub(super) fn export_backup(&mut self, path: String, password: String) {
+        let snapshot = self
+            .store
+            .export_snapshot()
+            .map_err(|e| format!("Could not export archive snapshot: {e}"));
+        let (mut plain, messages, chats) = match snapshot {
+            Ok(data) => data,
+            Err(error) => {
+                self.emit.emit(&Event::BackupResult {
+                    action: "export",
+                    ok: false,
+                    messages: 0,
+                    chats: 0,
+                    error: &error,
+                });
+                return;
+            }
+        };
+        let inputs = self.inputs.clone();
+        tokio::task::spawn_blocking(move || {
+            let outcome = (|| -> Result<(u64, u64), String> {
+                let sealed = crate::backup::seal(&plain, &password);
+                crate::backup::zeroize_vec(&mut plain);
+                let sealed = sealed?;
+                let dest = std::path::Path::new(&path);
+                if let Some(parent) = dest.parent()
+                    && !parent.as_os_str().is_empty()
+                {
+                    std::fs::create_dir_all(parent)
+                        .map_err(|e| format!("Could not create backup folder: {e}"))?;
+                }
+                let partial = dest.with_extension("wzbak.new");
+                std::fs::write(&partial, &sealed)
+                    .map_err(|e| format!("Could not write backup file: {e}"))?;
+                if let Err(err) = std::fs::rename(&partial, dest) {
+                    let _ = std::fs::remove_file(&partial);
+                    return Err(format!("Could not save backup file: {err}"));
+                }
+                Ok((messages, chats))
+            })();
+            let _ = inputs.send(Input::BackupExported(outcome));
+        });
+    }
+
+    pub(super) fn backup_exported(&self, outcome: Result<(u64, u64), String>) {
+        match outcome {
+            Ok((messages, chats)) => self.emit.emit(&Event::BackupResult {
+                action: "export",
+                ok: true,
+                messages,
+                chats,
+                error: "",
+            }),
+            Err(error) => self.emit.emit(&Event::BackupResult {
+                action: "export",
+                ok: false,
+                messages: 0,
+                chats: 0,
+                error: &error,
+            }),
+        }
+    }
+
+    pub(super) fn import_backup(&mut self, path: String, password: String) {
+        let inputs = self.inputs.clone();
+        tokio::task::spawn_blocking(move || {
+            let outcome = (|| -> Result<Vec<u8>, String> {
+                let blob =
+                    std::fs::read(&path).map_err(|e| format!("Could not read backup file: {e}"))?;
+                crate::backup::open(&blob, &password)
+            })();
+            let _ = inputs.send(Input::BackupOpened(outcome));
+        });
+    }
+
+    pub(super) fn backup_opened(&mut self, outcome: Result<Vec<u8>, String>) {
+        let restored = outcome.and_then(|mut plain| {
+            let result = self
+                .store
+                .import_snapshot(&plain)
+                .map_err(|e| format!("Could not restore archive backup: {e}"));
+            crate::backup::zeroize_vec(&mut plain);
+            result
+        });
+        match restored {
+            Ok((messages, chats)) => {
+                self.emit_chats();
+                self.send_storage_stats(0, false);
+                self.emit.emit(&Event::BackupResult {
+                    action: "import",
+                    ok: true,
+                    messages,
+                    chats,
+                    error: "",
+                });
+            }
+            Err(error) => self.emit.emit(&Event::BackupResult {
+                action: "import",
+                ok: false,
+                messages: 0,
+                chats: 0,
+                error: &error,
+            }),
+        }
+    }
+}
+
+/// Removes any plaintext temporary backup files that an older build could have
+/// left behind on disk after a crash.
+pub(super) fn sweep_legacy_backup_temps(dir: &std::path::Path) {
+    for base in ["backup-export.tmp.db", "backup-import.tmp.db"] {
+        for suffix in ["", "-wal", "-shm"] {
+            let path = dir.join(format!("{base}{suffix}"));
+            if path.exists() {
+                let _ = std::fs::remove_file(path);
+            }
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub(super) struct ChatStorageStat {
+    pub chat: String,
+    pub name: String,
+    pub bytes: u64,
+    pub files: u32,
+}
+
+#[derive(Debug, Serialize)]
+pub(super) struct LargeMediaStat {
+    pub chat: String,
+    pub chat_name: String,
+    pub id: String,
+    pub kind: String,
+    pub name: String,
+    pub path: String,
+    pub bytes: u64,
+    pub ts: i64,
+}
+
+fn db_files_size(dir: &std::path::Path) -> u64 {
+    [
+        "archive.db",
+        "archive.db-wal",
+        "archive.db-shm",
+        "session.db",
+        "session.db-wal",
+        "session.db-shm",
+    ]
+    .iter()
+    .filter_map(|name| std::fs::metadata(dir.join(name)).ok())
+    .map(|meta| meta.len())
+    .sum()
+}
+
+fn other_cache_size(dir: &std::path::Path) -> u64 {
+    [
+        "avatars",
+        "speech",
+        "notify-thumbs",
+        "full-pictures",
+        "link-thumbs",
+        "stickers",
+    ]
+    .iter()
+    .map(|name| dir_size(&dir.join(name)))
+    .sum()
+}
+
+fn dir_size(path: &std::path::Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(path) else {
+        return 0;
+    };
+    let mut total: u64 = 0;
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if let Ok(meta) = entry.metadata() {
+            if meta.is_file() {
+                total = total.saturating_add(meta.len());
+            } else if meta.is_dir() {
+                total = total.saturating_add(dir_size(&p));
+            }
+        }
+    }
+    total
+}
