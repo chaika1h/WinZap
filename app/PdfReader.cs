@@ -275,8 +275,11 @@ internal sealed partial class PdfReader(IPdfHost host)
             HorizontalScrollMode = ScrollMode.Auto,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             ZoomMode = ZoomMode.Disabled,
-            // Focused, so the arrows, Page Up and Down, Home and End read on.
+            // Focused, so the arrows, Page Up and Down, Home and End read on;
+            // without WinUI's frame for it, which stood round all the pages
+            // once the search was closed with Esc.
             IsTabStop = true,
+            UseSystemFocusVisuals = false,
         };
         _pdfScroll.ViewChanged += (_, _) =>
         {
