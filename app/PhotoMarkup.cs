@@ -43,19 +43,7 @@ internal static class PhotoMarkup
                 continue;
             }
             double radius = Math.Max(1.5, stroke.ThicknessRatio * longSide * 0.5);
-            if (stroke.Points.Count == 1)
-            {
-                DrawDisc(buf, width, height, stroke.Points[0].X * width, stroke.Points[0].Y * height, radius, stroke.R, stroke.G, stroke.B, stroke.A);
-                continue;
-            }
-            for (int i = 1; i < stroke.Points.Count; i++)
-            {
-                double x0 = stroke.Points[i - 1].X * width;
-                double y0 = stroke.Points[i - 1].Y * height;
-                double x1 = stroke.Points[i].X * width;
-                double y1 = stroke.Points[i].Y * height;
-                DrawSegment(buf, width, height, x0, y0, x1, y1, radius, stroke.R, stroke.G, stroke.B, stroke.A);
-            }
+            DrawStroke(buf, width, height, stroke, radius);
         }
 
         if (crop is MarkupRect c && c.W > 0.02 && c.H > 0.02)
@@ -90,7 +78,9 @@ internal static class PhotoMarkup
             return;
         }
 
-        int block = Math.Clamp(Math.Max(width, height) / 48, 10, 28);
+        // As large a part of the photo at any size: in HD the same number of
+        // pixels would leave more of what is hidden to be read.
+        int block = Math.Max(10, Math.Max(width, height) / 48);
         for (int by = y0; by < y1; by += block)
         {
             int byEnd = Math.Min(by + block, y1);
@@ -135,49 +125,59 @@ internal static class PhotoMarkup
         }
     }
 
-    private static void DrawSegment(
-        byte[] buf, int width, int height,
-        double x0, double y0, double x1, double y1,
-        double radius, byte r, byte g, byte b, byte a)
+    /// <summary>A line in one coat: how much of each pixel it covers is
+    /// worked out for all of it before any colour goes on. Laid on piece by
+    /// piece, the highlighter was darker wherever two pieces met, which is
+    /// all along it.</summary>
+    private static void DrawStroke(byte[] buf, int width, int height, MarkupStroke stroke, double radius)
     {
-        double dx = x1 - x0;
-        double dy = y1 - y0;
-        double lenSq = dx * dx + dy * dy;
-        double pad = radius + 1.0;
+        double pad = radius + 1;
+        int left = Math.Clamp((int)Math.Floor((stroke.Points.Min(point => point.X) * width) - pad), 0, width - 1);
+        int right = Math.Clamp((int)Math.Ceiling((stroke.Points.Max(point => point.X) * width) + pad), 0, width - 1);
+        int top = Math.Clamp((int)Math.Floor((stroke.Points.Min(point => point.Y) * height) - pad), 0, height - 1);
+        int bottom = Math.Clamp((int)Math.Ceiling((stroke.Points.Max(point => point.Y) * height) + pad), 0, height - 1);
+        int wide = right - left + 1;
+        var covered = new byte[wide * (bottom - top + 1)];
 
-        int minX = Math.Clamp((int)Math.Floor(Math.Min(x0, x1) - pad), 0, width - 1);
-        int maxX = Math.Clamp((int)Math.Ceiling(Math.Max(x0, x1) + pad), 0, width - 1);
-        int minY = Math.Clamp((int)Math.Floor(Math.Min(y0, y1) - pad), 0, height - 1);
-        int maxY = Math.Clamp((int)Math.Ceiling(Math.Max(y0, y1) + pad), 0, height - 1);
-
-        for (int y = minY; y <= maxY; y++)
+        for (int i = 0; i < Math.Max(1, stroke.Points.Count - 1); i++)
         {
-            int rowOffset = y * width * 4;
-            for (int x = minX; x <= maxX; x++)
+            MarkupPoint from = stroke.Points[i], to = stroke.Points[Math.Min(i + 1, stroke.Points.Count - 1)];
+            double x0 = from.X * width, y0 = from.Y * height;
+            double dx = (to.X * width) - x0, dy = (to.Y * height) - y0;
+            double lenSq = (dx * dx) + (dy * dy);
+            int minX = Math.Clamp((int)Math.Floor(Math.Min(x0, x0 + dx) - pad), left, right);
+            int maxX = Math.Clamp((int)Math.Ceiling(Math.Max(x0, x0 + dx) + pad), left, right);
+            int minY = Math.Clamp((int)Math.Floor(Math.Min(y0, y0 + dy) - pad), top, bottom);
+            int maxY = Math.Clamp((int)Math.Ceiling(Math.Max(y0, y0 + dy) + pad), top, bottom);
+            for (int y = minY; y <= maxY; y++)
             {
-                double px = x + 0.5;
-                double py = y + 0.5;
-                double t = lenSq > 1e-6 ? Math.Clamp(((px - x0) * dx + (py - y0) * dy) / lenSq, 0.0, 1.0) : 0.0;
-                double cx = x0 + t * dx;
-                double cy = y0 + t * dy;
-                double dist = Math.Sqrt((px - cx) * (px - cx) + (py - cy) * (py - cy));
-                double cov = Math.Clamp(radius + 0.5 - dist, 0.0, 1.0);
-                if (cov <= 0)
+                int row = (y - top) * wide;
+                for (int x = minX; x <= maxX; x++)
                 {
-                    continue;
+                    double px = x + 0.5 - x0, py = y + 0.5 - y0;
+                    double t = lenSq > 1e-6 ? Math.Clamp(((px * dx) + (py * dy)) / lenSq, 0, 1) : 0;
+                    double away = Math.Sqrt(((px - (t * dx)) * (px - (t * dx))) + ((py - (t * dy)) * (py - (t * dy))));
+                    byte here = (byte)(Math.Clamp(radius + 0.5 - away, 0, 1) * 255);
+                    if (here > covered[row + x - left])
+                    {
+                        covered[row + x - left] = here;
+                    }
                 }
-                double alpha = (a / 255.0) * cov;
-                BlendPixel(buf, rowOffset + x * 4, r, g, b, alpha);
             }
         }
-    }
 
-    private static void DrawDisc(
-        byte[] buf, int width, int height,
-        double cx, double cy, double radius,
-        byte r, byte g, byte b, byte a)
-    {
-        DrawSegment(buf, width, height, cx, cy, cx, cy, radius, r, g, b, a);
+        for (int y = top; y <= bottom; y++)
+        {
+            int row = (y - top) * wide;
+            for (int x = left; x <= right; x++)
+            {
+                byte here = covered[row + x - left];
+                if (here > 0)
+                {
+                    BlendPixel(buf, ((y * width) + x) * 4, stroke.R, stroke.G, stroke.B, stroke.A / 255.0 * (here / 255.0));
+                }
+            }
+        }
     }
 
     private static void BlendPixel(byte[] buf, int at, byte r, byte g, byte b, double alpha)
