@@ -102,7 +102,7 @@ public sealed partial class MainWindow
     /// <summary>Calls a group. Its members are asked for first:
     /// with nobody else in it, WhatsApp's notice; else, once asked, everyone
     /// rings (or, past a call's size or when <paramref name="pick"/>, those
-    /// picked).</summary>
+    /// picked). One other person is called as from their own chat.</summary>
     private void StartGroupCall(string group, bool pick = false, bool video = false)
     {
         if (!group.EndsWith("@g.us", StringComparison.Ordinal))
@@ -194,6 +194,13 @@ public sealed partial class MainWindow
         // Video may have been picked only now.
         if ((video && !await VideoCodecOnAsync()) || _callWindow is { Ended: false })
         {
+            return;
+        }
+        // With one other person in it, it is them that WhatsApp calls, as from
+        // their own chat: there it is kept, and there voice can become video.
+        if (members.Count == 1 && members[0].Id.EndsWith("@s.whatsapp.net", StringComparison.Ordinal))
+        {
+            StartPersonCall(members[0].Id, video);
             return;
         }
         CallWindow window = OpenCallWindow(group, "", name, incoming: false, video, group: true);
