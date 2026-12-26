@@ -45,7 +45,7 @@ public sealed partial class MainWindow
     }
 
     /// <summary>A part of a row by its name in the template.</summary>
-    private static FrameworkElement? Named(DependencyObject root, string name)
+    internal static FrameworkElement? Named(DependencyObject root, string name)
     {
         for (int index = 0; index < VisualTreeHelper.GetChildrenCount(root); index++)
         {
@@ -201,7 +201,7 @@ public sealed partial class MainWindow
     private DispatcherTimer _quickRest = null!;
     /// <summary>The row the pointer is on, and the one with the buttons.</summary>
     private ListViewItem? _quickOver;
-    private (Grid Content, StackPanel Tools, FrameworkElement[] Hidden)? _quick;
+    private (Grid Content, StackPanel Tools, FrameworkElement[] Hidden, List<Action> Loose)? _quick;
 
     private void BuildQuick()
     {
@@ -275,6 +275,7 @@ public sealed partial class MainWindow
             tool.IsTabStop = false;
         }
         Grid.SetColumn(tools, 2);
+        List<Action> loose = HoldLines(content, tools, chat);
         // In place of the time and the signs, which come back after.
         FrameworkElement[] hidden = new[] { Named(content, "When"), Named(content, "Marks") }.OfType<FrameworkElement>().ToArray();
         foreach (FrameworkElement part in hidden)
@@ -282,8 +283,78 @@ public sealed partial class MainWindow
             part.Visibility = Visibility.Collapsed;
         }
         content.Children.Add(tools);
-        _quick = (content, tools, hidden);
+        _quick = (content, tools, hidden, loose);
         Motion.FadeIn(tools);
+    }
+
+    /// <summary>A line with words written from right to left stays where it
+    /// is, and goes under the buttons. Given less room, it was cut at its
+    /// words' end, which is on the left, and all that was left of it moved.</summary>
+    /// <returns>What lets go of them again.</returns>
+    private static List<Action> HoldLines(Grid content, StackPanel tools, ChatItem chat)
+    {
+        var loose = new List<Action>();
+        tools.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        foreach ((string name, string words) in new[] { ("NameLine", chat.Name), ("LastLine", chat.LastText), ("DraftLine", chat.DraftText) })
+        {
+            if (!TimeRoom.RightToLeft(words) || Named(content, name) is not TextBlock { Visibility: Visibility.Visible, ActualWidth: > 0 } line)
+            {
+                continue;
+            }
+            double wide = line.ActualWidth;
+            double room = ((FrameworkElement)content.Children[1]).ActualWidth - content.ColumnSpacing - tools.DesiredSize.Width;
+            if (room <= 0 || line.DesiredSize.Width <= room)
+            {
+                continue;
+            }
+            line.Width = wide;
+            line.HorizontalAlignment = HorizontalAlignment.Left;
+            // It fades out before them, where it is cut.
+            object before = line.ReadLocalValue(TextBlock.ForegroundProperty);
+            LinearGradientBrush? fading = line.Foreground is SolidColorBrush ink ? FadingOut(ink, (room - 28) / wide, room / wide) : null;
+            if (fading is not null)
+            {
+                line.Foreground = fading;
+            }
+            loose.Add(() =>
+            {
+                line.ClearValue(FrameworkElement.WidthProperty);
+                line.ClearValue(FrameworkElement.HorizontalAlignmentProperty);
+                // Unless it was given another meanwhile (read, say).
+                if (fading is null || !ReferenceEquals(line.Foreground, fading))
+                {
+                    return;
+                }
+                if (before == DependencyProperty.UnsetValue)
+                {
+                    line.ClearValue(TextBlock.ForegroundProperty);
+                }
+                else
+                {
+                    line.Foreground = (Brush)before;
+                }
+            });
+        }
+        return loose;
+    }
+
+    /// <summary>A colour that is gone from one point of a line to another
+    /// (0 to 1 along it).</summary>
+    private static LinearGradientBrush FadingOut(SolidColorBrush ink, double from, double to)
+    {
+        Windows.UI.Color none = ink.Color;
+        none.A = 0;
+        return new LinearGradientBrush
+        {
+            StartPoint = new Point(0, 0),
+            EndPoint = new Point(1, 0),
+            Opacity = ink.Opacity,
+            GradientStops =
+            {
+                new GradientStop { Color = ink.Color, Offset = Math.Clamp(from, 0, 1) },
+                new GradientStop { Color = none, Offset = Math.Clamp(to, 0, 1) },
+            },
+        };
     }
 
     /// <summary>The row as it was: the pointer left it, the list moved under
@@ -302,6 +373,10 @@ public sealed partial class MainWindow
         foreach (FrameworkElement part in quick.Hidden)
         {
             part.Visibility = Visibility.Visible;
+        }
+        foreach (Action letGo in quick.Loose)
+        {
+            letGo();
         }
     }
 

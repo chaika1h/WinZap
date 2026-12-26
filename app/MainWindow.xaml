@@ -2713,6 +2713,7 @@
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
                                             <TextBlock
+                                                x:Name="NameLine"
                                                 FontSize="15"
                                                 FontWeight="{x:Bind NameWeight, Mode=OneWay}"
                                                 Text="{x:Bind Name, Mode=OneWay}"
@@ -2754,6 +2755,7 @@
                                               our icons (WinZapIcons) on the text's baseline, each part's
                                               gap its glyph's own; an absent part is empty, so it leaves no space.  -->
                                         <TextBlock
+                                            x:Name="LastLine"
                                             FontSize="14"
                                             Foreground="{x:Bind LineBrush, Mode=OneWay}"
                                             MaxLines="1"
