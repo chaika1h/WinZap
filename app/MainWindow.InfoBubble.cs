@@ -79,6 +79,7 @@ public sealed partial class MainWindow
             content.Children.Add(new TextBlock
             {
                 Text = body,
+                TextAlignment = TextAlignment.DetectFromContent,
                 TextWrapping = TextWrapping.Wrap,
                 MaxLines = 6,
                 TextTrimming = TextTrimming.CharacterEllipsis,

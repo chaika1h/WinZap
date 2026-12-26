@@ -484,6 +484,8 @@ public sealed partial class RichBody : DependencyObject
     {
         // One to three emoji alone show big, as WhatsApp's.
         block.FontSize = EmojiOnlySize(text) ?? 15;
+        // Written from right to left (Arabic, Hebrew), its lines start on the right.
+        block.TextAlignment = TextAlignment.DetectFromContent;
         // Where each link is: (start, length, mention id or null for a web address).
         var found = new List<(int Start, int Length, string? Id, string Name)>();
         foreach ((string id, string name) in message.Mentioned)
