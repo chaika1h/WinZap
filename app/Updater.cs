@@ -248,7 +248,10 @@ internal static partial class Updater
         string file = root.GetProperty("file").GetString() ?? "";
         long size = root.GetProperty("size").GetInt64();
         string sha256 = root.GetProperty("sha256").GetString() ?? "";
-        string notes = root.TryGetProperty("notes", out JsonElement n) ? n.GetString() ?? "" : "";
+        // In the app's language where it is told in that, else in English.
+        string notes = root.TryGetProperty("notes_in", out JsonElement others) && others.ValueKind == JsonValueKind.Object
+            && others.TryGetProperty(Strings.Current, out JsonElement ours) && ours.GetString() is { Length: > 0 } told ? told
+            : root.TryGetProperty("notes", out JsonElement n) ? n.GetString() ?? "" : "";
         if (!Version.TryParse(versionText, out Version? version)
             || file.Length == 0 || file != Path.GetFileName(file) || !file.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
             || size <= 0 || sha256.Length != 64)

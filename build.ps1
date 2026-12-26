@@ -18,9 +18,9 @@
 #                          %USERPROFILE%\.winzap-release. Keep a copy of that
 #                          folder somewhere safe: without signing-private.txt
 #                          no update can reach the WinZaps already installed.
-#   .\build.ps1 -Publish [-Notes "What's new"]
-#                          publishes a version, from main as it is on GitHub
-#                          (raise <Version> in app\WinZap.csproj first): puts
+#   .\build.ps1 -Publish  publishes a version, from main as it is on GitHub
+#                          (raise <Version> in app\WinZap.csproj and say what
+#                          is new in docs\releases\<version>.md first): puts
 #                          its tag there, waits while GitHub builds the
 #                          installer (.github\workflows\build.yml), checks that
 #                          it was built from that tag, signs it here and makes
@@ -31,7 +31,7 @@
 #                          version looks here, so once is enough for them.
 param(
     [switch]$Engine, [switch]$Installer, [switch]$ReadyToRun, [switch]$Aot,
-    [switch]$Publish, [switch]$AlsoOld, [string]$Notes = '', [switch]$NewSigningKey)
+    [switch]$Publish, [switch]$AlsoOld, [switch]$NewSigningKey)
 
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
@@ -119,6 +119,17 @@ if ($Publish) {
     }
     $version = $Matches[1].Trim()
     $tag = "v$version"
+    # What is new, in English and in the app's other languages (0.15.0.tr.md).
+    $notesPath = Join-Path (Get-Location) "docs\releases\$version.md"
+    if (-not (Test-Path $notesPath)) { throw "docs\releases\$version.md has to say what is new." }
+    $notesPath = (Get-Item $notesPath).FullName
+    $notes = [IO.File]::ReadAllText($notesPath).Trim()
+    $notesIn = [ordered]@{}
+    foreach ($file in Get-ChildItem (Split-Path $notesPath) -File | Sort-Object Name) {
+        if ($file.Name -match ('^' + [regex]::Escape($version) + '\.([a-z]{2})\.md$')) {
+            $notesIn[$Matches[1]] = [IO.File]::ReadAllText($file.FullName).Trim()
+        }
+    }
     git fetch --quiet origin main
     if ($LASTEXITCODE -ne 0) { throw 'GitHub could not be asked for main.' }
     $main = "$(git rev-parse FETCH_HEAD)".Trim()
@@ -185,23 +196,29 @@ if ($Publish) {
         file = $setup.Name
         size = $setup.Length
         sha256 = (Get-FileHash $setup.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-        notes = $Notes
+        notes = $notes
+        notes_in = $notesIn
     }
-    $manifestBytes = (New-Object System.Text.UTF8Encoding($false)).GetBytes(($manifest | ConvertTo-Json))
+    function Write-Signed([string]$folder) {
+        $bytes = (New-Object System.Text.UTF8Encoding($false)).GetBytes(($manifest | ConvertTo-Json))
+        [IO.File]::WriteAllBytes((Join-Path $folder 'latest.json'), $bytes)
+        [IO.File]::WriteAllText((Join-Path $folder 'latest.json.sig'), (Get-UpdateSignature $bytes))
+    }
+    Write-Signed $stage
     $manifestPath = Join-Path $stage 'latest.json'
     $signaturePath = Join-Path $stage 'latest.json.sig'
-    [IO.File]::WriteAllBytes($manifestPath, $manifestBytes)
-    [IO.File]::WriteAllText($signaturePath, (Get-UpdateSignature $manifestBytes))
-    $notesPath = Join-Path $stage 'notes.md'
-    $releaseNotes = if ($Notes) { $Notes } else { "WinZap $version" }
-    [IO.File]::WriteAllText($notesPath, $releaseNotes, (New-Object System.Text.UTF8Encoding($false)))
 
     gh release upload $tag --repo $releaseRepo --clobber $manifestPath $signaturePath
     if ($LASTEXITCODE -ne 0) { throw 'The signed latest.json could not be uploaded.' }
     # The old repository first: a stop between the two can be run again.
     if ($AlsoOld) {
-        # The same files: the key that signs them is the one those check with.
-        gh release create $tag --repo $oldReleaseRepo --title "WinZap $version" --notes-file $notesPath $setup.FullName $manifestPath $signaturePath
+        # The same installer and the same key. Those WinZaps know of one text
+        # only, shown as it is: all the languages in it, without the marks.
+        $oldStage = (New-Item -ItemType Directory -Force (Join-Path $stage 'old')).FullName
+        $manifest.notes = ((@($notesIn.Values) + $notes) -join "`n`n") -replace '(?m)^#+ ', ''
+        $manifest.Remove('notes_in')
+        Write-Signed $oldStage
+        gh release create $tag --repo $oldReleaseRepo --title "WinZap $version" --notes-file $notesPath $setup.FullName (Join-Path $oldStage 'latest.json') (Join-Path $oldStage 'latest.json.sig')
         if ($LASTEXITCODE -ne 0) { throw "It could not be put in $oldReleaseRepo (is there a $tag there? Then run this without -AlsoOld)." }
         Write-Host "In $oldReleaseRepo too, for the WinZaps that still look there."
     }

@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Media;
 
 namespace WinZap;
@@ -246,6 +247,37 @@ public sealed partial class MainWindow
         _updateButton.Visibility = Visibility.Visible;
     }
 
+    /// <summary>What is new, as docs/releases has it: its headings strong, a
+    /// dot before each thing in a list.</summary>
+    private static TextBlock NotesText(string notes)
+    {
+        var text = new TextBlock
+        {
+            TextWrapping = TextWrapping.Wrap,
+            IsTextSelectionEnabled = true,
+            Foreground = Res<Brush>("TextFillColorSecondaryBrush"),
+        };
+        foreach (string line in notes.Trim().Split('\n').Select(line => line.TrimEnd()))
+        {
+            if (text.Inlines.Count > 0)
+            {
+                text.Inlines.Add(new LineBreak());
+            }
+            bool heading = line.StartsWith('#');
+            var run = new Run
+            {
+                Text = heading ? line.TrimStart('#').Trim() : line.StartsWith("- ", StringComparison.Ordinal) ? "•  " + line[2..] : line,
+            };
+            if (heading)
+            {
+                run.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+                run.Foreground = Res<Brush>("TextFillColorPrimaryBrush");
+            }
+            text.Inlines.Add(run);
+        }
+        return text;
+    }
+
     /// <summary>From the "Update" button: what's new, and the button that
     /// installs it.</summary>
     private void OfferUpdate()
@@ -266,13 +298,7 @@ public sealed partial class MainWindow
             panel.Children.Add(new ScrollViewer
             {
                 MaxHeight = 220,
-                Content = new TextBlock
-                {
-                    Text = update.Notes.Trim(),
-                    TextWrapping = TextWrapping.Wrap,
-                    IsTextSelectionEnabled = true,
-                    Foreground = Res<Brush>("TextFillColorSecondaryBrush"),
-                },
+                Content = NotesText(update.Notes),
             });
         }
         panel.Children.Add(new TextBlock

@@ -35,17 +35,19 @@ WinZap updates itself from [its releases](https://github.com/chaika1h/WinZap/rel
 
 The installer puts the new version in place as a whole or not at all: it unpacks beside the old files, swaps them only when everything is there, and puts the old ones back if one is in use. After a power cut in the middle of the swap, running the installer again (it is in `%LOCALAPPDATA%\WinZap\update`) puts it right. Files the new version no longer has are removed. When an update couldn't be installed, WinZap says so when it opens again, and `crash.log` says why.
 
-Each release holds the installer, `latest.json` (version, file, size, SHA-256, notes) and `latest.json.sig`, an ECDSA P-256 signature of `latest.json`. WinZap takes them from the release GitHub calls the latest (not a draft, nor a pre-release), without an account or a key, and runs only an installer that matches a signed `latest.json`.
+Each release holds the installer, `latest.json` (version, file, size, SHA-256, what is new in each language) and `latest.json.sig`, an ECDSA P-256 signature of `latest.json`. WinZap takes them from the release GitHub calls the latest (not a draft, nor a pre-release), without an account or a key, and runs only an installer that matches a signed `latest.json`.
 
 The key that signs is made once by `build.ps1 -NewSigningKey` and lives outside the repository, in `%USERPROFILE%\.winzap-release`:
 
 - `signing-private.txt` signs. It is never in WinZap, nor in git. **Keep a copy of that folder**: without it, the WinZaps already installed can't take another update.
 - `signing-public.txt` checks. `app/WinZap.csproj` builds it in, and a build without it (anyone else's) has no updater, so its own changes aren't replaced by a release.
 
-To release: raise the version (above), bring everything to `main` on GitHub, and from there
+What is new is written in `docs/releases/<version>.md`, in English: the release's page shows it, and so does WinZap when it offers the update. `<version>.tr.md` beside it says the same in Turkish, for a WinZap in Turkish. Headings (`### New`) and lists (`- …`) only: WinZap shows no other formatting.
+
+To release: raise the version (above), write what is new, bring everything to `main` on GitHub, and from there
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\build.ps1 -Publish -Notes "What's new"
+powershell -ExecutionPolicy Bypass -File .\build.ps1 -Publish
 ```
 
 It gives GitHub the public key (the repository's variable `UPDATE_KEY`), pushes the version's tag and waits for the build. Then it downloads the installer, checks GitHub's proof that it was built from that tag, signs `latest.json` here and makes the release public. GitHub builds, but can't make an update: the key that signs never leaves this PC. Stopped halfway, or after a build that failed and was run again, the same command goes on from there. It needs GitHub CLI (`gh`), signed in.
