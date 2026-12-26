@@ -81,6 +81,7 @@ WinZap links to your phone as WhatsApp Web does, and then works as a Windows app
 - The computer's sound along with a shared screen.
 - Turning a group's voice call into a video call yourself (when others do, yours follows).
 - Checking security codes, and the sticker store.
+- A business's forms, payments, shopping and cards to swipe through: they open on the phone. Its buttons, links, codes and lists work here.
 
 ## Getting started
 
