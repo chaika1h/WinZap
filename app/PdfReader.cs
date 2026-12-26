@@ -275,7 +275,7 @@ internal sealed partial class PdfReader(IPdfHost host)
             HorizontalScrollMode = ScrollMode.Auto,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             ZoomMode = ZoomMode.Disabled,
-            // Focused, so the arrows, Page Up and Down, Home and End read on;
+            // Focused, so that keys come to the reader (PdfReader.Keys.cs);
             // without WinUI's frame for it, which stood round all the pages
             // once the search was closed with Esc.
             IsTabStop = true,
@@ -305,6 +305,7 @@ internal sealed partial class PdfReader(IPdfHost host)
         };
         WatchPdfSelecting();
         _pdfViewer.KeyDown += PdfKeyDown;
+        WatchPdfKeys();
 
         _pdfRing = new ProgressRing
         {
@@ -615,6 +616,7 @@ internal sealed partial class PdfReader(IPdfHost host)
             _pdfToolbar.Visibility = Visibility.Visible;
             Motion.SlideUp(_pdfToolbar, distance: 8, milliseconds: Motion.Normal);
             SizePdfPages(keepPlace: false);
+            StopPdfGlide();
             _pdfScroll.ChangeView(0, 0, null, true);
             _pdfScroll.Focus(FocusState.Programmatic);
             ShowPdfPageNumber();
@@ -880,6 +882,7 @@ internal sealed partial class PdfReader(IPdfHost host)
         }
         if (keepPlace)
         {
+            StopPdfGlide();
             _pdfScroll.UpdateLayout();
             _pdfScroll.ChangeView(
                 Math.Max(0, across * _pdfScroll.ExtentWidth - _pdfScroll.ViewportWidth / 2),
@@ -1729,6 +1732,7 @@ internal sealed partial class PdfReader(IPdfHost host)
         double? across = _pdfScroll.ExtentWidth > _pdfScroll.ViewportWidth
             ? Math.Max(0, x - _pdfScroll.ViewportWidth / 3)
             : null;
+        StopPdfGlide();
         _pdfScroll.ChangeView(across, Math.Max(0, y - _pdfScroll.ViewportHeight * 0.35), null, false);
     }
 }
