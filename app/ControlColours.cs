@@ -7,7 +7,8 @@ namespace WinZap;
 /// WinUI names the colours of its controls' parts ("ComboBoxBackground"), and
 /// each name stands for one of the theme's colours. In a running app those
 /// names keep to the theme WinZap started in: after a switch to dark, a drop-
-/// down list stayed white and a check box's words black. So the names are
+/// down list stayed white and a check box's words black, and after one to
+/// light the left bar's icon under the pointer was white. So the names are
 /// given WinZap's own brushes here (<see cref="Theme"/>), which take the new
 /// theme's colour in place, in every window.
 /// </summary>
@@ -20,118 +21,193 @@ internal static class ControlColours
         ("AccentFillColorDefaultBrush",
             "AccentButtonBackground CheckBoxCheckBackgroundFillChecked CheckBoxCheckBackgroundFillIndeterminate "
             + "CheckBoxCheckBackgroundStrokeChecked CheckBoxCheckBackgroundStrokeIndeterminate "
-            + "ComboBoxItemPillFillBrush RadioButtonOuterEllipseCheckedFill RadioButtonOuterEllipseCheckedStroke "
-            + "SliderThumbBackground SliderTrackValueFill ToggleSwitchFillOn ToggleSwitchStrokeOn"),
+            + "ComboBoxItemPillFillBrush GridViewItemCheckBoxSelectedBrush GridViewItemSelectedBorderBrush "
+            + "ListViewItemCheckBoxSelectedBrush ListViewItemMultiArrangeOverlayTextBackground "
+            + "ListViewItemSelectionIndicatorBrush ListViewItemSelectionIndicatorPointerOverBrush "
+            + "ListViewItemSelectionIndicatorPressedBrush NavigationViewSelectionIndicatorForeground "
+            + "ProgressBarForeground ProgressRingForegroundThemeBrush RadioButtonOuterEllipseCheckedFill "
+            + "RadioButtonOuterEllipseCheckedStroke SliderThumbBackground SliderTrackValueFill "
+            + "ToggleButtonBackgroundChecked ToggleSwitchFillOn ToggleSwitchStrokeOn"),
         ("AccentFillColorDisabledBrush",
             "AccentButtonBackgroundDisabled CheckBoxCheckBackgroundFillCheckedDisabled "
-            + "CheckBoxCheckBackgroundFillIndeterminateDisabled RadioButtonOuterEllipseCheckedFillDisabled "
-            + "RadioButtonOuterEllipseCheckedStrokeDisabled SliderThumbBackgroundDisabled SliderTrackValueFillDisabled "
-            + "ToggleSwitchFillOnDisabled ToggleSwitchStrokeOnDisabled"),
+            + "CheckBoxCheckBackgroundFillIndeterminateDisabled GridViewItemCheckBoxSelectedDisabledBrush "
+            + "GridViewItemSelectedDisabledBorderBrush ListViewItemCheckBoxSelectedDisabledBrush "
+            + "ListViewItemSelectionIndicatorDisabledBrush RadioButtonOuterEllipseCheckedFillDisabled "
+            + "RadioButtonOuterEllipseCheckedStrokeDisabled SliderThumbBackgroundDisabled "
+            + "SliderTrackValueFillDisabled ToggleButtonBackgroundCheckedDisabled ToggleSwitchFillOnDisabled "
+            + "ToggleSwitchStrokeOnDisabled"),
         ("AccentFillColorSecondaryBrush",
             "AccentButtonBackgroundPointerOver CheckBoxCheckBackgroundFillCheckedPointerOver "
             + "CheckBoxCheckBackgroundFillIndeterminatePointerOver CheckBoxCheckBackgroundStrokeCheckedPointerOver "
-            + "CheckBoxCheckBackgroundStrokeIndeterminatePointerOver RadioButtonOuterEllipseCheckedFillPointerOver "
-            + "RadioButtonOuterEllipseCheckedStrokePointerOver SliderThumbBackgroundPointerOver "
-            + "SliderTrackValueFillPointerOver ToggleSwitchFillOnPointerOver ToggleSwitchStrokeOnPointerOver"),
+            + "CheckBoxCheckBackgroundStrokeIndeterminatePointerOver GridViewItemCheckBoxSelectedPointerOverBrush "
+            + "GridViewItemSelectedPointerOverBorderBrush ListViewItemCheckBoxSelectedPointerOverBrush "
+            + "RadioButtonOuterEllipseCheckedFillPointerOver RadioButtonOuterEllipseCheckedStrokePointerOver "
+            + "SliderThumbBackgroundPointerOver SliderTrackValueFillPointerOver "
+            + "ToggleButtonBackgroundCheckedPointerOver ToggleSwitchFillOnPointerOver "
+            + "ToggleSwitchStrokeOnPointerOver"),
         ("AccentFillColorTertiaryBrush",
             "AccentButtonBackgroundPressed CheckBoxCheckBackgroundFillCheckedPressed "
             + "CheckBoxCheckBackgroundFillIndeterminatePressed CheckBoxCheckBackgroundStrokeCheckedPressed "
-            + "CheckBoxCheckBackgroundStrokeIndeterminatePressed RadioButtonOuterEllipseCheckedFillPressed "
-            + "RadioButtonOuterEllipseCheckedStrokePressed SliderThumbBackgroundPressed SliderTrackValueFillPressed "
+            + "CheckBoxCheckBackgroundStrokeIndeterminatePressed GridViewItemCheckBoxSelectedPressedBrush "
+            + "GridViewItemSelectedPressedBorderBrush ListViewItemCheckBoxSelectedPressedBrush "
+            + "RadioButtonOuterEllipseCheckedFillPressed RadioButtonOuterEllipseCheckedStrokePressed "
+            + "SliderThumbBackgroundPressed SliderTrackValueFillPressed ToggleButtonBackgroundCheckedPressed "
             + "ToggleSwitchFillOnPressed ToggleSwitchStrokeOnPressed"),
         ("AccentTextFillColorDisabledBrush", "HyperlinkButtonForegroundDisabled"),
         ("AccentTextFillColorPrimaryBrush", "HyperlinkButtonForeground"),
         ("AccentTextFillColorSecondaryBrush", "HyperlinkButtonForegroundPointerOver"),
         ("AccentTextFillColorTertiaryBrush", "HyperlinkButtonForegroundPressed"),
         ("AcrylicInAppFillColorDefaultBrush", "ComboBoxDropDownBackground"),
+        ("CircleElevationBorderBrush",
+            "RadioButtonCheckGlyphStroke RadioButtonCheckGlyphStrokeDisabled "
+            + "RadioButtonCheckGlyphStrokePointerOver RadioButtonCheckGlyphStrokePressed ToggleSwitchKnobStrokeOn"),
         ("ControlAltFillColorDisabledBrush",
             "CheckBoxCheckBackgroundFillUncheckedDisabled RadioButtonOuterEllipseFillDisabled "
             + "ToggleSwitchFillOffDisabled"),
         ("ControlAltFillColorQuarternaryBrush",
             "CheckBoxCheckBackgroundFillUncheckedPressed ComboBoxFocusedDropDownBackgroundPointerPressed "
             + "RadioButtonOuterEllipseFillPressed ToggleSwitchFillOffPressed"),
-        ("ControlAltFillColorSecondaryBrush", "CheckBoxCheckBackgroundFillUnchecked RadioButtonOuterEllipseFill ToggleSwitchFillOff"),
+        ("ControlAltFillColorSecondaryBrush",
+            "CheckBoxCheckBackgroundFillUnchecked ListViewItemCheckBoxBrush ListViewItemCheckBoxDisabledBrush "
+            + "ListViewItemCheckBoxPointerOverBrush ListViewItemCheckBoxPressedBrush RadioButtonOuterEllipseFill "
+            + "ToggleSwitchFillOff"),
         ("ControlAltFillColorTertiaryBrush",
             "CheckBoxCheckBackgroundFillUncheckedPointerOver RadioButtonOuterEllipseFillPointerOver "
             + "ToggleSwitchFillOffPointerOver"),
-        ("ControlFillColorDefaultBrush", "ButtonBackground ComboBoxBackground ComboBoxBackgroundFocused"),
-        ("ControlFillColorDisabledBrush", "ButtonBackgroundDisabled ComboBoxBackgroundDisabled"),
-        ("ControlFillColorInputActiveBrush", "SliderInlineTickBarFill"),
-        ("ControlFillColorSecondaryBrush", "ButtonBackgroundPointerOver ComboBoxBackgroundPointerOver"),
-        ("ControlFillColorTertiaryBrush", "ButtonBackgroundPressed ComboBoxBackgroundPressed"),
-        ("ControlSolidFillColorDefaultBrush", "SliderOuterThumbBackground"),
-        ("CircleElevationBorderBrush",
-            "RadioButtonCheckGlyphStroke RadioButtonCheckGlyphStrokeDisabled RadioButtonCheckGlyphStrokePointerOver "
-            + "RadioButtonCheckGlyphStrokePressed ToggleSwitchKnobStrokeOn"),
         ("ControlElevationBorderBrush",
             "ButtonBorderBrush ButtonBorderBrushPointerOver ComboBoxBorderBrush ComboBoxBorderBrushPointerOver "
-            + "SliderThumbBorderBrush"),
+            + "SliderThumbBorderBrush ToggleButtonBorderBrush ToggleButtonBorderBrushIndeterminate "
+            + "ToggleButtonBorderBrushIndeterminatePointerOver ToggleButtonBorderBrushPointerOver"),
+        ("ControlFillColorDefaultBrush",
+            "ButtonBackground ComboBoxBackground ComboBoxBackgroundFocused TextControlBackground "
+            + "ToggleButtonBackground ToggleButtonBackgroundIndeterminate"),
+        ("ControlFillColorDisabledBrush",
+            "ButtonBackgroundDisabled ComboBoxBackgroundDisabled NavigationViewButtonBackgroundDisabled "
+            + "TextControlBackgroundDisabled ToggleButtonBackgroundDisabled "
+            + "ToggleButtonBackgroundIndeterminateDisabled"),
+        ("ControlFillColorInputActiveBrush", "SliderInlineTickBarFill TextControlBackgroundFocused"),
+        ("ControlFillColorSecondaryBrush",
+            "ButtonBackgroundPointerOver ComboBoxBackgroundPointerOver TextControlBackgroundPointerOver "
+            + "ToggleButtonBackgroundIndeterminatePointerOver ToggleButtonBackgroundPointerOver"),
+        ("ControlFillColorTertiaryBrush",
+            "ButtonBackgroundPressed ComboBoxBackgroundPressed ToggleButtonBackgroundIndeterminatePressed "
+            + "ToggleButtonBackgroundPressed"),
+        ("ControlSolidFillColorDefaultBrush", "GridViewItemSelectedInnerBorderBrush SliderOuterThumbBackground"),
         ("ControlStrokeColorDefaultBrush",
-            "ButtonBorderBrushDisabled ButtonBorderBrushPressed ComboBoxBorderBrushDisabled ComboBoxBorderBrushPressed"),
-        ("ControlStrongFillColorDefaultBrush", "SliderTickBarFill SliderTrackFill SliderTrackFillPointerOver SliderTrackFillPressed"),
-        ("ControlStrongFillColorDisabledBrush", "SliderTickBarFillDisabled SliderTrackFillDisabled"),
+            "ButtonBorderBrushDisabled ButtonBorderBrushPressed ComboBoxBorderBrushDisabled "
+            + "ComboBoxBorderBrushPressed ProgressBarBorderBrush TextControlBorderBrushDisabled "
+            + "ToggleButtonBorderBrushDisabled ToggleButtonBorderBrushIndeterminateDisabled "
+            + "ToggleButtonBorderBrushIndeterminatePressed ToggleButtonBorderBrushPressed"),
+        ("ControlStrongFillColorDefaultBrush",
+            "ScrollBarButtonArrowForeground ScrollBarPanningThumbBackground ScrollBarThumbBackground "
+            + "SliderTickBarFill SliderTrackFill SliderTrackFillPointerOver SliderTrackFillPressed"),
+        ("ControlStrongFillColorDisabledBrush",
+            "ScrollBarButtonArrowForegroundDisabled ScrollBarPanningThumbBackgroundDisabled "
+            + "ScrollBarThumbFillDisabled SliderTickBarFillDisabled SliderTrackFillDisabled"),
         ("ControlStrongStrokeColorDefaultBrush",
             "CheckBoxCheckBackgroundStrokeUnchecked CheckBoxCheckBackgroundStrokeUncheckedPointerOver "
-            + "RadioButtonOuterEllipseStroke RadioButtonOuterEllipseStrokePointerOver ToggleSwitchStrokeOff "
-            + "ToggleSwitchStrokeOffPointerOver ToggleSwitchStrokeOffPressed"),
+            + "GridViewItemCheckBoxBorderBrush GridViewItemCheckBoxPointerOverBorderBrush "
+            + "ListViewItemCheckBoxBorderBrush ListViewItemCheckBoxPointerOverBorderBrush "
+            + "ListViewItemCheckBoxPressedBorderBrush RadioButtonOuterEllipseStroke "
+            + "RadioButtonOuterEllipseStrokePointerOver ToggleSwitchStrokeOff ToggleSwitchStrokeOffPointerOver "
+            + "ToggleSwitchStrokeOffPressed"),
         ("ControlStrongStrokeColorDisabledBrush",
             "CheckBoxCheckBackgroundStrokeCheckedDisabled CheckBoxCheckBackgroundStrokeIndeterminateDisabled "
             + "CheckBoxCheckBackgroundStrokeUncheckedDisabled CheckBoxCheckBackgroundStrokeUncheckedPressed "
-            + "RadioButtonOuterEllipseStrokeDisabled RadioButtonOuterEllipseStrokePressed ToggleSwitchStrokeOffDisabled"),
-        ("FocusStrokeColorOuterBrush", "ComboBoxBackgroundBorderBrushFocused"),
-        ("SubtleFillColorDisabledBrush", "ComboBoxItemBackgroundDisabled ComboBoxItemBorderBrushDisabled HyperlinkButtonBackgroundDisabled"),
+            + "GridViewItemCheckBoxDisabledBorderBrush GridViewItemCheckBoxPressedBorderBrush "
+            + "ListViewItemCheckBoxDisabledBorderBrush RadioButtonOuterEllipseStrokeDisabled "
+            + "RadioButtonOuterEllipseStrokePressed ToggleSwitchStrokeOffDisabled"),
+        ("DividerStrokeColorDefaultBrush", "NavigationViewItemSeparatorForeground"),
+        ("FocusStrokeColorOuterBrush",
+            "ComboBoxBackgroundBorderBrushFocused GridViewItemFocusBorderBrush "
+            + "GridViewItemFocusVisualPrimaryBrush ListViewItemFocusBorderBrush ListViewItemFocusVisualPrimaryBrush"),
+        ("SubtleFillColorDisabledBrush",
+            "ComboBoxItemBackgroundDisabled ComboBoxItemBorderBrushDisabled HyperlinkButtonBackgroundDisabled"),
         ("SubtleFillColorSecondaryBrush",
-            "ComboBoxDropDownBackgroundPointerOver ComboBoxItemBackgroundPointerOver ComboBoxItemBackgroundSelected "
-            + "ComboBoxItemBackgroundSelectedDisabled ComboBoxItemBackgroundSelectedPressed "
-            + "ComboBoxItemBorderBrushPointerOver ComboBoxItemBorderBrushSelected "
-            + "ComboBoxItemBorderBrushSelectedDisabled ComboBoxItemBorderBrushSelectedPressed "
-            + "HyperlinkButtonBackgroundPointerOver"),
+            "ComboBoxDropDownBackgroundPointerOver ComboBoxItemBackgroundPointerOver "
+            + "ComboBoxItemBackgroundSelected ComboBoxItemBackgroundSelectedDisabled "
+            + "ComboBoxItemBackgroundSelectedPressed ComboBoxItemBorderBrushPointerOver "
+            + "ComboBoxItemBorderBrushSelected ComboBoxItemBorderBrushSelectedDisabled "
+            + "ComboBoxItemBorderBrushSelectedPressed GridViewItemBackgroundPointerOver "
+            + "GridViewItemBackgroundSelectedDisabled GridViewItemBackgroundSelectedPressed "
+            + "HyperlinkButtonBackgroundPointerOver ListViewItemBackgroundPointerOver "
+            + "ListViewItemBackgroundSelected ListViewItemBackgroundSelectedDisabled "
+            + "ListViewItemBackgroundSelectedPressed NavigationViewButtonBackgroundPointerOver "
+            + "NavigationViewItemBackgroundPointerOver NavigationViewItemBackgroundSelected "
+            + "NavigationViewItemBackgroundSelectedPressed TextControlButtonBackgroundPointerOver"),
         ("SubtleFillColorTertiaryBrush",
             "ComboBoxDropDownBackgroundPointerPressed ComboBoxItemBackgroundPressed "
             + "ComboBoxItemBackgroundSelectedPointerOver ComboBoxItemBackgroundSelectedUnfocused "
             + "ComboBoxItemBorderBrushPressed ComboBoxItemBorderBrushSelectedPointerOver "
-            + "HyperlinkButtonBackgroundPressed"),
+            + "GridViewItemBackgroundPressed GridViewItemBackgroundSelected "
+            + "GridViewItemBackgroundSelectedPointerOver HyperlinkButtonBackgroundPressed "
+            + "ListViewItemBackgroundPressed ListViewItemBackgroundSelectedPointerOver ListViewItemBorderBackground "
+            + "NavigationViewButtonBackgroundPressed NavigationViewItemBackgroundPressed "
+            + "NavigationViewItemBackgroundSelectedPointerOver TextControlButtonBackgroundPressed"),
         ("SurfaceStrokeColorFlyoutBrush", "ComboBoxDropDownBorderBrush"),
         ("TextFillColorDisabledBrush",
             "ButtonForegroundDisabled CheckBoxForegroundCheckedDisabled CheckBoxForegroundIndeterminateDisabled "
-            + "CheckBoxForegroundUncheckedDisabled ComboBoxDropDownGlyphForegroundDisabled ComboBoxForegroundDisabled "
-            + "ComboBoxHeaderForegroundDisabled ComboBoxItemForegroundDisabled ComboBoxItemForegroundSelectedDisabled "
-            + "ComboBoxPlaceHolderForegroundDisabled RadioButtonForegroundDisabled RadioButtonsHeaderForegroundDisabled "
-            + "SliderHeaderForegroundDisabled ToggleSwitchContentForegroundDisabled "
+            + "CheckBoxForegroundUncheckedDisabled ComboBoxDropDownGlyphForegroundDisabled "
+            + "ComboBoxForegroundDisabled ComboBoxHeaderForegroundDisabled ComboBoxItemForegroundDisabled "
+            + "ComboBoxItemForegroundSelectedDisabled ComboBoxPlaceHolderForegroundDisabled "
+            + "NavigationViewButtonForegroundDisabled RadioButtonForegroundDisabled "
+            + "RadioButtonsHeaderForegroundDisabled SliderHeaderForegroundDisabled ToggleButtonForegroundDisabled "
+            + "ToggleButtonForegroundIndeterminateDisabled ToggleSwitchContentForegroundDisabled "
             + "ToggleSwitchHeaderForegroundDisabled ToggleSwitchKnobFillOffDisabled"),
         ("TextFillColorPrimaryBrush",
             "ButtonForeground ButtonForegroundPointerOver CheckBoxForegroundChecked "
-            + "CheckBoxForegroundCheckedPointerOver CheckBoxForegroundCheckedPressed CheckBoxForegroundIndeterminate "
-            + "CheckBoxForegroundIndeterminatePointerOver CheckBoxForegroundIndeterminatePressed "
-            + "CheckBoxForegroundUnchecked CheckBoxForegroundUncheckedPointerOver CheckBoxForegroundUncheckedPressed "
-            + "ComboBoxDropDownForeground ComboBoxForeground ComboBoxForegroundFocused ComboBoxForegroundFocusedPressed "
+            + "CheckBoxForegroundCheckedPointerOver CheckBoxForegroundCheckedPressed "
+            + "CheckBoxForegroundIndeterminate CheckBoxForegroundIndeterminatePointerOver "
+            + "CheckBoxForegroundIndeterminatePressed CheckBoxForegroundUnchecked "
+            + "CheckBoxForegroundUncheckedPointerOver CheckBoxForegroundUncheckedPressed ComboBoxDropDownForeground "
+            + "ComboBoxForeground ComboBoxForegroundFocused ComboBoxForegroundFocusedPressed "
             + "ComboBoxForegroundPointerOver ComboBoxHeaderForeground ComboBoxItemForeground "
             + "ComboBoxItemForegroundPointerOver ComboBoxItemForegroundSelected "
-            + "ComboBoxItemForegroundSelectedPointerOver ComboBoxItemForegroundSelectedUnfocused RadioButtonForeground "
+            + "ComboBoxItemForegroundSelectedPointerOver ComboBoxItemForegroundSelectedUnfocused "
+            + "GridViewItemFocusSecondaryBorderBrush GridViewItemForeground GridViewItemForegroundSelected "
+            + "ListViewItemFocusSecondaryBorderBrush ListViewItemForeground ListViewItemForegroundPointerOver "
+            + "ListViewItemForegroundPressed ListViewItemForegroundSelected "
+            + "ListViewItemForegroundSelectedPointerOver ListViewItemForegroundSelectedPressed "
+            + "NavigationViewButtonForegroundPointerOver NavigationViewItemForeground "
+            + "NavigationViewItemForegroundPointerOver NavigationViewItemForegroundSelected "
+            + "NavigationViewItemForegroundSelectedPointerOver RadioButtonForeground "
             + "RadioButtonForegroundPointerOver RadioButtonForegroundPressed RadioButtonsHeaderForeground "
-            + "SliderHeaderForeground ToggleSwitchContentForeground ToggleSwitchHeaderForeground"),
+            + "SliderHeaderForeground TextControlForeground TextControlForegroundFocused "
+            + "TextControlForegroundPointerOver ToggleButtonForeground ToggleButtonForegroundIndeterminate "
+            + "ToggleButtonForegroundIndeterminatePointerOver ToggleButtonForegroundPointerOver "
+            + "ToggleSwitchContentForeground ToggleSwitchHeaderForeground"),
         ("TextFillColorSecondaryBrush",
             "ButtonForegroundPressed ComboBoxDropDownGlyphForeground ComboBoxDropDownGlyphForegroundFocused "
             + "ComboBoxEditableDropDownGlyphForeground ComboBoxForegroundPressed ComboBoxItemForegroundPressed "
-            + "ComboBoxItemForegroundSelectedPressed ComboBoxPlaceHolderForeground ComboBoxPlaceHolderForegroundFocused "
-            + "ComboBoxPlaceHolderForegroundFocusedPressed ComboBoxPlaceHolderForegroundPointerOver "
-            + "ToggleSwitchKnobFillOff ToggleSwitchKnobFillOffPointerOver ToggleSwitchKnobFillOffPressed"),
-        ("TextFillColorTertiaryBrush", "ComboBoxPlaceHolderForegroundPressed"),
+            + "ComboBoxItemForegroundSelectedPressed ComboBoxPlaceHolderForeground "
+            + "ComboBoxPlaceHolderForegroundFocused ComboBoxPlaceHolderForegroundFocusedPressed "
+            + "ComboBoxPlaceHolderForegroundPointerOver GridViewItemForegroundPointerOver "
+            + "NavigationViewButtonForegroundPressed NavigationViewItemForegroundPressed "
+            + "NavigationViewItemForegroundSelectedPressed NavigationViewItemHeaderForeground "
+            + "ScrollBarButtonArrowForegroundPointerOver ScrollBarButtonArrowForegroundPressed "
+            + "TextControlButtonForeground TextControlButtonForegroundPointerOver "
+            + "ToggleButtonForegroundIndeterminatePressed ToggleButtonForegroundPressed ToggleSwitchKnobFillOff "
+            + "ToggleSwitchKnobFillOffPointerOver ToggleSwitchKnobFillOffPressed"),
+        ("TextFillColorTertiaryBrush", "ComboBoxPlaceHolderForegroundPressed TextControlButtonForegroundPressed"),
         ("TextOnAccentFillColorDisabledBrush",
             "AccentButtonForegroundDisabled CheckBoxCheckGlyphForegroundCheckedDisabled "
             + "CheckBoxCheckGlyphForegroundIndeterminateDisabled CheckBoxCheckGlyphForegroundUncheckedDisabled "
-            + "ToggleSwitchKnobFillOnDisabled"),
+            + "GridViewItemCheckDisabledBrush ListViewItemCheckDisabledBrush ToggleSwitchKnobFillOnDisabled"),
         ("TextOnAccentFillColorPrimaryBrush",
             "AccentButtonForeground AccentButtonForegroundPointerOver CheckBoxCheckGlyphForegroundChecked "
             + "CheckBoxCheckGlyphForegroundCheckedPointerOver CheckBoxCheckGlyphForegroundIndeterminate "
             + "CheckBoxCheckGlyphForegroundIndeterminatePointerOver CheckBoxCheckGlyphForegroundUnchecked "
             + "CheckBoxCheckGlyphForegroundUncheckedPointerOver CheckBoxCheckGlyphForegroundUncheckedPressed "
-            + "RadioButtonCheckGlyphFill RadioButtonCheckGlyphFillDisabled RadioButtonCheckGlyphFillPointerOver "
-            + "RadioButtonCheckGlyphFillPressed ToggleSwitchKnobFillOn ToggleSwitchKnobFillOnPointerOver "
+            + "GridViewItemCheckBrush GridViewItemDragForeground ListViewItemCheckBrush ListViewItemDragForeground "
+            + "ListViewItemMultiArrangeOverlayTextBorder RadioButtonCheckGlyphFill "
+            + "RadioButtonCheckGlyphFillDisabled RadioButtonCheckGlyphFillPointerOver "
+            + "RadioButtonCheckGlyphFillPressed ToggleButtonForegroundChecked "
+            + "ToggleButtonForegroundCheckedPointerOver ToggleSwitchKnobFillOn ToggleSwitchKnobFillOnPointerOver "
             + "ToggleSwitchKnobFillOnPressed"),
         ("TextOnAccentFillColorSecondaryBrush",
             "AccentButtonForegroundPressed CheckBoxCheckGlyphForegroundCheckedPressed "
-            + "CheckBoxCheckGlyphForegroundIndeterminatePressed"),
+            + "CheckBoxCheckGlyphForegroundIndeterminatePressed GridViewItemCheckPressedBrush "
+            + "ListViewItemCheckPressedBrush ToggleButtonForegroundCheckedPressed"),
     ];
 
     /// <summary>The colours they stand for.</summary>
