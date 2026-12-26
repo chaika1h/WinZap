@@ -243,13 +243,12 @@ public sealed partial class MainWindow
                 ? person with { Off = true, Under = Strings.T("Already a member") }
                 : person);
             // A number not in the contacts can be added too.
-            string digits = new(query.Where(char.IsAsciiDigit).ToArray());
-            if (digits.Length >= 7 && !rows.Any(row => row.Id.StartsWith(digits, StringComparison.Ordinal)))
+            if (Phone.Typed(query) && Phone.International(query) is { Length: >= NumberAsk.Shortest } digits
+                && digits + "@s.whatsapp.net" is var typed && !rows.Any(row => row.Id == typed))
             {
-                string typed = digits + "@s.whatsapp.net";
                 rows.Insert(0, already.Contains(typed)
-                    ? new PersonRow(typed, "+" + digits, Off: true, Under: Strings.T("Already a member"))
-                    : new PersonRow(typed, "+" + digits));
+                    ? new PersonRow(typed, Phone.Format(typed), Off: true, Under: Strings.T("Already a member"))
+                    : new PersonRow(typed, Phone.Format(typed)));
             }
             return rows;
         }

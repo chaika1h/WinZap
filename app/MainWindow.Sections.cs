@@ -891,7 +891,7 @@ public sealed partial class MainWindow
         switch (type)
         {
             case "me":
-                _me = json.GetProperty("id").GetString() ?? "";
+                _me = Phone.Own = json.GetProperty("id").GetString() ?? "";
                 // Our name at once (a call link's organizer), before the
                 // profile is ever opened.
                 if (_meName is not null && _meName.Text.Length == 0
@@ -1751,7 +1751,7 @@ public sealed partial class MainWindow
         string id = json.GetProperty("id").GetString() ?? "";
         if (id.Length > 0)
         {
-            _me = id;
+            _me = Phone.Own = id;
         }
         _meName.Text = json.GetProperty("name").GetString() ?? "";
         _mePhone = id.Length > 0 ? Phone.Format(id) : "";

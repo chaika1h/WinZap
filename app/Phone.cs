@@ -9,6 +9,31 @@ internal static partial class Phone
 {
     private static readonly PhoneNumberUtil Util = PhoneNumberUtil.GetInstance();
 
+    private static string _own = "";
+    /// <summary>Our country, its code ("90"), and what is dialled before a
+    /// number inside it ("0" in most, "8" in Russia, nothing in Italy).</summary>
+    private static string? _region;
+    private static string _code = "", _trunk = "";
+
+    /// <summary>Our own number or id: a number typed without a country code
+    /// is one of our country. Empty until it is known.</summary>
+    public static string Own
+    {
+        get => _own;
+        set
+        {
+            if (value == _own)
+            {
+                return;
+            }
+            _own = value;
+            int? country = Country(value);
+            _region = country is int code ? Util.GetRegionCodeForCountryCode(code) : null;
+            _code = country?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "";
+            _trunk = _region is null ? "" : Util.GetNddPrefixForRegion(_region, true) ?? "";
+        }
+    }
+
     /// <summary>A number ("+905551234567", or an id "905551234567@s.whatsapp.net")
     /// spaced out; anything that isn't one comes back as it was.</summary>
     public static string Format(string number)
@@ -36,9 +61,8 @@ internal static partial class Phone
     /// <summary>A number typed as people type them ("0555 123 45 67",
     /// "+90 555…", "0090…") as WhatsApp needs it: country code and number,
     /// digits only. Without a "+", it is read as a number of our own
-    /// country (from <paramref name="own"/>, our number or id). Null when it
-    /// can't be a phone number.</summary>
-    public static string? International(string typed, string own)
+    /// country (<see cref="Own"/>). Null when it can't be a phone number.</summary>
+    public static string? International(string typed)
     {
         string text = typed.Trim();
         if (text.StartsWith("00", StringComparison.Ordinal))
@@ -50,11 +74,11 @@ internal static partial class Phone
             string? region = null;
             if (!text.StartsWith('+'))
             {
-                if (Country(own) is not int country)
+                if (_region is null)
                 {
                     return null;
                 }
-                region = Util.GetRegionCodeForCountryCode(country);
+                region = _region;
             }
             PhoneNumber number = Util.Parse(text, region);
             if (!Util.IsPossibleNumber(number))
@@ -89,12 +113,43 @@ internal static partial class Phone
 
     /// <summary>What a number typed without a country code gets put before it
     /// ("+90"), from ours; "" when ours isn't known.</summary>
-    public static string OwnCode(string own) => Country(own) is int country ? $"+{country}" : "";
+    public static string OwnCode => _code.Length > 0 ? "+" + _code : "";
 
     /// <summary>Only what numbers are written with, and some digits of one
     /// already: a number being typed, not a name.</summary>
-    public static bool Typed(string text) =>
-        text.Count(char.IsAsciiDigit) >= 3 && text.All(sign => char.IsAsciiDigit(sign) || sign is '+' or ' ' or '-' or '(' or ')' or '.' or '\u00A0');
+    public static bool Typed(string text) => text.Count(char.IsAsciiDigit) >= 3 && Begun(text);
+
+    /// <summary>The same from its first digit.</summary>
+    public static bool Begun(string text) => text.Any(char.IsAsciiDigit) && text.All(sign => char.IsAsciiDigit(sign) || sign is '+' or ' ' or '-' or '(' or ')' or '.' or '\u00A0');
+
+    /// <summary>Whether somebody's number (an id, or "+90555…") is one of those
+    /// that what was typed stands for: as it begins, with its country code or,
+    /// in our own country, without it ("555…", "0555…"); or any three digits
+    /// or more in it. False when what was typed isn't a number.</summary>
+    public static bool Holds(string number, string typed)
+    {
+        if (!Typed(typed) || (number.Contains('@') && !number.EndsWith("@s.whatsapp.net", StringComparison.Ordinal)))
+        {
+            return false;
+        }
+        string whole = number.Split('@')[0].TrimStart('+');
+        string digits = new(typed.Where(char.IsAsciiDigit).ToArray());
+        bool abroad = typed.TrimStart().StartsWith('+');
+        if (!abroad && digits.StartsWith("00", StringComparison.Ordinal))
+        {
+            digits = digits[2..];
+            abroad = true;
+        }
+        if (abroad)
+        {
+            return digits.Length > 0 && whole.StartsWith(digits, StringComparison.Ordinal);
+        }
+        return whole.Contains(digits, StringComparison.Ordinal)
+            || AtHome(digits)
+            || (_trunk.Length > 0 && digits.Length > _trunk.Length && digits.StartsWith(_trunk, StringComparison.Ordinal) && AtHome(digits[_trunk.Length..]));
+
+        bool AtHome(string rest) => _code.Length > 0 && whole.StartsWith(_code + rest, StringComparison.Ordinal);
+    }
 
     /// <summary>A notice's numbers ("Ada added +905551234567") spaced out; a
     /// group's name, which is the rest of a notice that tells it, stays as

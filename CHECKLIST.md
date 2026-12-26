@@ -11,6 +11,7 @@ Run through this 2-minute check on Windows before installing or tagging a releas
 ## 2. Chats, Scroll & Animations
 - [ ] Switch quickly across 4–5 chats (DMs + large groups): no stale messages, no scroll jump, smooth header subtitle transitions.
 - [ ] Fast scroll up through history: sticky Acrylic date pill tracks dates smoothly and fades out on rest; jump-to-bottom (`↓`) button appears and snaps back cleanly.
+- [ ] New chat, and the search over the chat list: the first digits of a number find the people who have it, written as at home (`555`, `0555`) or with the country code (`+90 555`). All of it, saved or not, says whose it is on WhatsApp, with buttons to write, call and save; a wrong one says it isn't there.
 - [ ] A short chat whose start is here (a new contact's) opens without "Loading older messages from your phone…"; in a long one, the note shows only once scrolled up to the top.
 - [ ] Open/close Chat Info pane and drill into Media / Docs / Links: smooth slide/drill transitions, `Esc` / back arrow navigates back properly.
 

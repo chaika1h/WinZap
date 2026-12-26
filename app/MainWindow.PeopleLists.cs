@@ -147,17 +147,10 @@ public sealed partial class MainWindow
     private static readonly StringComparer NameOrder =
         StringComparer.Create(System.Globalization.CultureInfo.CurrentCulture, ignoreCase: true);
 
-    /// <summary>What the search box finds: a part of a name, or a number from
-    /// its start.</summary>
-    private static bool Found(string query, string id, string name)
-    {
-        if (query.Length == 0 || name.Contains(query, StringComparison.CurrentCultureIgnoreCase))
-        {
-            return true;
-        }
-        string digits = new(query.Where(char.IsAsciiDigit).ToArray());
-        return digits.Length > 0 && id.StartsWith(digits, StringComparison.Ordinal);
-    }
+    /// <summary>What the search box finds: a part of a name, or of a number.</summary>
+    private static bool Found(string query, string id, string name) => query.Length == 0
+        || name.Contains(query, StringComparison.CurrentCultureIgnoreCase)
+        || Phone.Holds(id, query);
 
     /// <summary>The address book by name, but for us and those in
     /// <paramref name="without"/>.</summary>

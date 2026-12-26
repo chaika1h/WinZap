@@ -245,12 +245,12 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>As WhatsApp's New chat: a search over the contacts (or a
-    /// number or username to message), and over them New group, a number to
-    /// write to and New contact.</summary>
+    /// <summary>As WhatsApp's New chat: a search over the contacts, or for
+    /// anybody by their number or username, and under it New group, New
+    /// contact and New community.</summary>
     private void ShowNewChat(FrameworkElement anchor)
     {
-        const string Name = "username", Number = "number", Save = "save number";
+        const string Name = "username";
         const double Side = 16;
         var flyout = new Flyout { Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft, FlyoutPresenterStyle = PanelSurface(8, 0) };
         var search = new TextBox { PlaceholderText = Strings.T("Search name or number") };
@@ -258,7 +258,6 @@ public sealed partial class MainWindow
         object faces = OwnListFaces();
         var list = new PeopleList(ShowListFace, many: false);
         string Query() => search.Text.Trim();
-        string Digits() => new(search.Text.Where(char.IsAsciiDigit).ToArray());
         list.Clicked += row =>
         {
             flyout.Hide();
@@ -267,12 +266,6 @@ public sealed partial class MainWindow
                 case Name:
                     _usernameAsked = Query().TrimStart('@');
                     Engine.FindUsername(_usernameAsked);
-                    break;
-                case Number:
-                    StartUnsavedNumberChat(Digits(), null);
-                    break;
-                case Save:
-                    _ = AddContactAsync("+" + Digits());
                     break;
                 default:
                     OpenChatById(row.Id, row.Name);
@@ -293,8 +286,14 @@ public sealed partial class MainWindow
         Grid deeds = InfoPieces.Tiles(new FrameworkElement[]
         {
             Deed(FluentIcons.PeopleAdd, Strings.T("New group"), NewGroupAsync),
-            Deed(FluentIcons.Chat, Strings.T("To a number"), MessageNumberAsync),
             Deed(FluentIcons.PersonAdd, Strings.T("New contact"), () => AddContactAsync()),
+            Deed(FluentIcons.PeopleCommunityAdd, Strings.T("New community"), () =>
+            {
+                // In its section: its page opens there once it is made.
+                Select("communities");
+                ShowNewCommunity();
+                return Task.CompletedTask;
+            }),
         });
         deeds.Margin = new Thickness(Side, 6, Side, 4);
 
@@ -304,9 +303,35 @@ public sealed partial class MainWindow
         nobody.VerticalAlignment = VerticalAlignment.Top;
         nobody.HorizontalAlignment = HorizontalAlignment.Center;
         nobody.Margin = new Thickness(30, 56, 30, 0);
+        // Whose a number is, once all of it is typed, over those it is in;
+        // until then only what it lacks, when it is in nobody's.
+        var whose = new Grid { Margin = new Thickness(Side, 6, Side, 6) };
+        NumberAsk number = null!;
+        string look = "";
+        void ShowWhose(bool shown)
+        {
+            whose.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+            string now = shown ? NumberLook(number) : "";
+            if (now == look)
+            {
+                return;
+            }
+            look = now;
+            whose.Children.Clear();
+            if (shown)
+            {
+                whose.Children.Add(NumberAnswer(number, act =>
+                {
+                    flyout.Hide();
+                    act();
+                }));
+            }
+        }
         void Fill()
         {
-            string query = Query(), digits = Digits();
+            string query = Query();
+            bool digits = Phone.Begun(query);
+            number.Type(digits ? query : "", tell: false);
             var rows = new List<PersonRow>();
             // A username, as WhatsApp's search finds people by theirs.
             string handle = query.TrimStart('@');
@@ -314,21 +339,24 @@ public sealed partial class MainWindow
             {
                 rows.Add(new PersonRow(Name, Strings.F($"Message @{handle}"), Icon: FluentIcons.Chat));
             }
-            if (digits.Length >= 7 && query.All(c => char.IsAsciiDigit(c) || c is '+' or ' ' or '-' or '(' or ')'))
-            {
-                rows.Add(new PersonRow(Number, Strings.F($"Message +{digits}"), Icon: FluentIcons.Chat));
-                rows.Add(new PersonRow(Save, Strings.F($"Add +{digits} to contacts"), Icon: FluentIcons.PersonAdd));
-            }
-            rows.AddRange(PeopleRows(query));
+            rows.AddRange(PeopleRows(query).Where(row => number.Is != NumberIs.Found || row.Id != number.Id));
+            ShowWhose(digits && (number.Is != NumberIs.Unfinished || rows.Count == 0));
             deeds.Visibility = query.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-            nobody.Text = rows.Count > 0 ? "" : query.Length > 0 ? Strings.F($"“{query}” wasn't found") : Strings.T("Nobody here yet");
+            nobody.Text = rows.Count > 0 || digits ? "" : query.Length > 0 ? Strings.F($"“{query}” wasn't found") : Strings.T("Nobody here yet");
             list.Show(rows, ready: query.Length > 0);
         }
+        number = NewNumberAsk(Fill);
         search.TextChanged += (_, _) => Fill();
         search.PreviewKeyDown += (_, args) =>
         {
             switch (args.Key)
             {
+                case Windows.System.VirtualKey.Enter when number.Is == NumberIs.Found:
+                    string id = number.Id, name = NumberName(id);
+                    args.Handled = true;
+                    flyout.Hide();
+                    OpenChatById(id, name);
+                    break;
                 case Windows.System.VirtualKey.Down:
                     list.Step(+1);
                     args.Handled = true;
@@ -351,6 +379,7 @@ public sealed partial class MainWindow
             {
                 _contactsArrived = null;
             }
+            DropNumberAsk(number);
             LetGoOfListFaces(faces);
         };
         Fill();
@@ -371,35 +400,16 @@ public sealed partial class MainWindow
                 new RowDefinition { Height = GridLength.Auto },
                 new RowDefinition { Height = new GridLength(1, GridUnitType.Star) },
             },
-            Children = { title, field, deeds, list.View, nobody },
+            Children = { title, field, deeds, whose, list.View, nobody },
         };
         Grid.SetRow(field, 1);
         Grid.SetRow(deeds, 2);
+        Grid.SetRow(whose, 2);
         Grid.SetRow(list.View, 3);
         Grid.SetRow(nobody, 3);
         flyout.Content = content;
         flyout.Opened += (_, _) => search.Focus(FocusState.Programmatic);
         flyout.ShowAt(anchor);
-    }
-
-    /// <summary>Opens a chat with any WhatsApp phone number (without saving it as a contact),
-    /// optionally prefilling the composer with <paramref name="initialText"/>.</summary>
-    private void StartUnsavedNumberChat(string digits, string? initialText)
-    {
-        if (digits.Length < 7)
-        {
-            return;
-        }
-        string jid = digits + "@s.whatsapp.net";
-        if (_allChats.FirstOrDefault(chat => chat.Id == jid) is ChatItem known)
-        {
-            OpenChatById(known.Id, known.Name);
-            StartWith(initialText);
-            return;
-        }
-        _linkText = string.IsNullOrWhiteSpace(initialText) ? null : initialText;
-        _numberAsked = "+" + digits;
-        Engine.CheckNumber("+" + digits);
     }
 
     // --- new group -------------------------------------------------------------

@@ -60,6 +60,9 @@ public sealed partial class MainWindow
                 break;
             case VirtualKey.Enter when _searchResults.Visibility == Visibility.Visible && _foundRows.Open():
                 break;
+            case VirtualKey.Enter when _searchNumber.Is == NumberIs.Found:
+                OpenChatById(_searchNumber.Id, NumberName(_searchNumber.Id));
+                break;
             case VirtualKey.Enter:
                 RunSearch();
                 break;
@@ -166,16 +169,8 @@ public sealed partial class MainWindow
         return spans.Count > 0 ? spans : null;
     }
 
-    /// <summary>A number typed: the contacts and chats whose number holds it.</summary>
-    private static bool NumberMatch(string id, string query)
-    {
-        string digits = new(query.Where(char.IsAsciiDigit).ToArray());
-        return digits.Length >= 3 && digits.Length == query.Count(c => !" +()-".Contains(c))
-            && id.Split('@')[0].Contains(digits, StringComparison.Ordinal);
-    }
-
-    private bool PersonMatches(string id, string name, string query) =>
-        NameMatch(name, query) is not null || (id.EndsWith("@s.whatsapp.net", StringComparison.Ordinal) && NumberMatch(id, query));
+    private static bool PersonMatches(string id, string name, string query) =>
+        NameMatch(name, query) is not null || Phone.Holds(id, query);
 
     /// <summary>The people a query finds (chats and contacts), for the groups
     /// shared with them.</summary>

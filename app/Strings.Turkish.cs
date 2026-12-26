@@ -20,7 +20,6 @@ internal static partial class Strings
         ["About"] = "Hakkımda",
         ["Account"] = "Hesap",
         ["Activities"] = "Etkinlikler",
-        ["Add +{0} to contacts"] = "+{0} numarasını kişilere ekle",
         ["Add a caption"] = "Açıklama ekle",
         ["Add a member tag"] = "Üye etiketi ekle",
         ["Add chats to Favorites from their menu, to find them here quickly."] = "Sohbetleri burada hızlıca bulmak için menülerinden Favorilere ekleyin.",
@@ -1130,7 +1129,6 @@ internal static partial class Strings
         // Sticker save (PNG/WebP), quick unsaved number, custom wallpapers
         ["PNG image"] = "PNG görseli",
         ["WebP image"] = "WebP görseli",
-        ["Message +{0}"] = "+{0} numarasına mesaj gönder",
         ["Could not load wallpaper image: {0}"] = "Duvar kağıdı görseli yüklenemedi: {0}",
 
         // Unlimited local pinned chats & internal Do Not Disturb mode

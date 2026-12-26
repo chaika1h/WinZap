@@ -7,8 +7,8 @@ using AutomationProperties = Microsoft.UI.Xaml.Automation.AutomationProperties;
 namespace WinZap;
 
 /// <summary>
-/// A phone number typed: in the calls' search box, to write to it, or to save
-/// it as a contact. While it is typed what it lacks is said, and once it is
+/// A phone number typed: in a search box, to write to it, or to save it as a
+/// contact. While it is typed what it lacks is said, and once it is
 /// whole, whose it is on WhatsApp.
 /// </summary>
 public sealed partial class MainWindow
@@ -19,7 +19,7 @@ public sealed partial class MainWindow
     private NumberAsk NewNumberAsk(Action changed)
     {
         // A locked chat isn't told of: it is asked about as anybody's.
-        var ask = new NumberAsk(() => _me, () => _online, id => _allChats.Any(chat => chat.Id == id) && !HiddenChat(id), changed);
+        var ask = new NumberAsk(() => _online, id => _allChats.Any(chat => chat.Id == id) && !HiddenChat(id), changed);
         _numberAsks.Add(ask);
         return ask;
     }
@@ -82,7 +82,7 @@ public sealed partial class MainWindow
         NumberIs.Asked => Strings.T("Looking on WhatsApp…"),
         NumberIs.Nobody => Strings.F($"{Phone.Format("+" + number.Digits)} isn't on WhatsApp."),
         NumberIs.Offline => Strings.T("Not connected. Try again once WinZap is online."),
-        _ when Phone.OwnCode(_me) is { Length: > 0 } code => Strings.F($"Type the whole number. Without a country code, {code} is put before it."),
+        _ when Phone.OwnCode is { Length: > 0 } code => Strings.F($"Type the whole number. Without a country code, {code} is put before it."),
         _ => Strings.T("Type the whole number, with its country code."),
     };
 

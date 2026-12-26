@@ -21,13 +21,14 @@ internal enum NumberIs
 /// wherever a number is written: the calls' search box, writing to a number,
 /// and a new contact.
 /// </summary>
-/// <param name="own">Our own number, for its country.</param>
 /// <param name="online">Whether there is a connection to ask over.</param>
 /// <param name="known">Whether an id is somebody we have a chat with.</param>
 /// <param name="changed">Told each time something else is known.</param>
-internal sealed class NumberAsk(Func<string> own, Func<bool> online, Func<string, bool> known, Action changed)
+internal sealed class NumberAsk(Func<bool> online, Func<string, bool> known, Action changed)
 {
-    private const int RestMs = 500, Shortest = 8;
+    private const int RestMs = 500;
+    /// <summary>The fewest digits a whole number has, its country's with them.</summary>
+    public const int Shortest = 8;
     private DispatcherTimer? _rest;
 
     public NumberIs Is { get; private set; }
@@ -43,7 +44,7 @@ internal sealed class NumberAsk(Func<string> own, Func<bool> online, Func<string
     /// when whoever types looks at it next anyway.</param>
     public void Type(string text, bool tell = true)
     {
-        string digits = Phone.International(text, own()) is { Length: >= Shortest } whole ? whole : "";
+        string digits = Phone.International(text) is { Length: >= Shortest } whole ? whole : "";
         if (digits != Digits)
         {
             Take(digits, tell);

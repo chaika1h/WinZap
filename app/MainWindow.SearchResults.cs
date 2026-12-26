@@ -64,8 +64,18 @@ public sealed partial class MainWindow
     private bool _searchAskAgain;
     private DispatcherTimer _searchingSign = null!;
 
+    /// <summary>Whose the number in the box is, when it is one.</summary>
+    private NumberAsk _searchNumber = null!;
+
     private void BuildSearchResults()
     {
+        _searchNumber = NewNumberAsk(() =>
+        {
+            if (SearchQuery is { Length: > 0 } query)
+            {
+                ShowFound(query);
+            }
+        });
         // The results take the chat list's place while there is a query.
         _foundPictures = new FoundPictures(this, "found");
         _foundRows = new RowList(marks: true, bare: true);
@@ -124,6 +134,7 @@ public sealed partial class MainWindow
         }
         HideRecentSearches();
         AskContactsOnce();
+        _searchNumber.Type(Phone.Typed(query) ? query : "", tell: false);
         ShowFound(query);
         _searchTimer.Start();
     }
@@ -246,6 +257,7 @@ public sealed partial class MainWindow
     {
         _searchTimer.Stop();
         _searchingSign.Stop();
+        _searchNumber.Forget();
         _searchAskAgain = false;
         _foundFor = null;
         _foundMessages = [];
@@ -351,6 +363,12 @@ public sealed partial class MainWindow
             .OrderBy(contact => contact.Name, NameOrder)
             .Take(30)
             .ToList();
+        // A whole number that none of them has: whose it is.
+        if (_searchNumber.Is != NumberIs.Unfinished && _searchNumber.Digits + "@s.whatsapp.net" is var typed
+            && !listed.Contains(typed) && !contacts.Any(contact => contact.Id == typed))
+        {
+            NumberRow(rows, query, _searchNumber);
+        }
         if (chats.Count + contacts.Count > 0)
         {
             rows.Add(FoundHeading("Chats and contacts"));

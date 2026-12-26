@@ -507,11 +507,10 @@ public sealed partial class MainWindow
             return null;
         }
         string trimmed = who.Trim();
-        string digits = new(who.Where(char.IsAsciiDigit).ToArray());
         List<(string Id, string Name, string Number)> people = members
             .Where(member => trimmed.Length == 0
                 || NameMatch(member.Name.TrimStart('~'), trimmed) is not null
-                || (digits.Length >= 3 && member.Number.Contains(digits, StringComparison.Ordinal)))
+                || Phone.Holds(member.Number, trimmed))
             .ToList();
         // @all first: everyone in the group is mentioned.
         if (EveryoneMatches(trimmed))
