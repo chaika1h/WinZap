@@ -45,7 +45,7 @@ public sealed partial class MainWindow
     }
 
     /// <summary>A part of a row by its name in the template.</summary>
-    internal static FrameworkElement? Named(DependencyObject root, string name)
+    private static FrameworkElement? Named(DependencyObject root, string name)
     {
         for (int index = 0; index < VisualTreeHelper.GetChildrenCount(root); index++)
         {

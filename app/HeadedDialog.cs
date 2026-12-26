@@ -2,7 +2,6 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
 
 namespace WinZap;
 
@@ -35,34 +34,33 @@ internal static class HeadedDialog
         return dialog;
     }
 
-    /// <summary>A main button that can't be pressed yet is drawn as if it
-    /// could be for its first frame, which a long list being filled makes
-    /// last: it is seen from when it is as it is.</summary>
-    private static void SettleButton(ContentDialog dialog)
+    /// <summary>A main button that can't be pressed yet takes the accent
+    /// colour once it can: WinUI draws the first frame of it as if it could
+    /// already, which a long list being filled makes last.</summary>
+    private static void AccentOnceReady(ContentDialog dialog)
     {
-        if (dialog.IsPrimaryButtonEnabled || dialog.PrimaryButtonText.Length == 0
-            || MainWindow.Named(dialog, "PrimaryButton") is not Button button)
+        ContentDialogButton main = dialog.DefaultButton;
+        if (main is not (ContentDialogButton.Primary or ContentDialogButton.Secondary))
         {
             return;
         }
-        button.Opacity = 0;
-        button.Loaded += Settle;
-        void Settle(object sender, RoutedEventArgs args)
+        bool Can() => main == ContentDialogButton.Primary ? dialog.IsPrimaryButtonEnabled : dialog.IsSecondaryButtonEnabled;
+        if (Can())
         {
-            button.Loaded -= Settle;
-            int frames = 0;
-            void Frame(object? from, object now)
-            {
-                if (++frames < 2)
-                {
-                    return;
-                }
-                CompositionTarget.Rendering -= Frame;
-                button.Opacity = 1;
-                Motion.FadeIn(button);
-            }
-            CompositionTarget.Rendering += Frame;
+            return;
         }
+        dialog.DefaultButton = ContentDialogButton.None;
+        DependencyProperty enabled = main == ContentDialogButton.Primary
+            ? ContentDialog.IsPrimaryButtonEnabledProperty : ContentDialog.IsSecondaryButtonEnabledProperty;
+        long watch = 0;
+        watch = dialog.RegisterPropertyChangedCallback(enabled, (_, _) =>
+        {
+            if (Can())
+            {
+                dialog.UnregisterPropertyChangedCallback(enabled, watch);
+                dialog.DefaultButton = main;
+            }
+        });
     }
 
     /// <summary>Shows a dialog, as every one of ours comes and goes: not with
@@ -88,6 +86,7 @@ internal static class HeadedDialog
             }
         }
         dialog.Closing += Going;
+        AccentOnceReady(dialog);
         try
         {
             Windows.Foundation.IAsyncOperation<ContentDialogResult> asked = dialog.ShowAsync();
@@ -97,7 +96,6 @@ internal static class HeadedDialog
                 veil.Come();
             }
             Motion.DialogComes(dialog);
-            SettleButton(dialog);
             return await asked;
         }
         finally
