@@ -14,6 +14,7 @@
   <a href="#getting-started">Getting started</a> ·
   <a href="#privacy">Privacy</a> ·
   <a href="#building">Building</a> ·
+  <a href="#contributing">Contributing</a> ·
   <a href="#thanks">Thanks</a> ·
   <a href="#license">License</a>
 </p>
@@ -136,8 +137,6 @@ The engine's tests run on any system:
 cargo test --locked --manifest-path core/Cargo.toml
 ```
 
-How versions, updates and licenses are kept is in [docs/RELEASING.md](docs/RELEASING.md). What to know before changing the code is in [AGENTS.md](AGENTS.md), written for coding agents but as good for people.
-
 ### Checking the installer
 
 The installers in the releases are built by [GitHub Actions](.github/workflows/build.yml), and GitHub vouches for the commit each was built from. With [its CLI](https://cli.github.com):
@@ -154,6 +153,17 @@ gh attestation verify WinZap-Setup-0.15.0.exe --repo chaika1h/WinZap
 | [`core`](core) | The engine: Rust, built as `winzap_core.dll`. JSON commands go in, events come out (`src/lib.rs`, `src/engine.rs`); the archive is in `src/store.rs`, what speaks WhatsApp in `src/engine` |
 | [`installer`](installer) | The installer: Rust, one small program |
 | [`tools`](tools) | What draws the logo, makes the icon and emoji fonts and gathers the licenses |
+
+## Contributing
+
+Found something wrong? [Open an issue](https://github.com/chaika1h/WinZap/issues): what you did, what happened, what you expected, and the versions of WinZap and Windows. If it crashed, add the end of `crash.log` or `engine-crash.log` (**Settings › About WinZap › Open the data folder**).
+
+> [!WARNING]
+> Issues are public. Cover names, numbers, photos and messages in screenshots, and read a log before you paste it.
+
+Want to change something? For anything larger than a fix, open an issue first, so we can talk about it. Pull requests go to the `in-testing` branch, where work is tried before it reaches `main`. Run the engine's tests, and try what you changed on Windows, in light and dark.
+
+[AGENTS.md](AGENTS.md) says what the code keeps to, for people as much as for coding agents, [CHECKLIST.md](CHECKLIST.md) how each part should behave, and [docs/RELEASING.md](docs/RELEASING.md) how versions, updates and licenses are kept.
 
 ## Thanks
 
