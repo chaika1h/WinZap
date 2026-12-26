@@ -63,6 +63,44 @@ public sealed partial class GifPlayer : DependencyObject
     /// <summary>GIFs in view that found every player taken.</summary>
     private static readonly HashSet<Panel> Waiting = new();
 
+    /// <summary>A GIF scrolled out of view keeps its player this long, to go on
+    /// at once should it come back. No longer: each has threads, decoders and
+    /// some 15 MB of its own.</summary>
+    private static readonly TimeSpan UnseenFor = TimeSpan.FromSeconds(8);
+    private static DispatcherTimer? s_unseen;
+
+    /// <summary>How many have a player now.</summary>
+    public static int Open => Active.Count;
+
+    /// <summary>Every player let go of: the chat is closed. A GIF that comes
+    /// into view again gets another.</summary>
+    public static void LetGo()
+    {
+        Waiting.Clear();
+        foreach (Playing state in Active.ToList())
+        {
+            Release(state);
+        }
+    }
+
+    private static void LetGoUnseenSoon()
+    {
+        if (s_unseen is null)
+        {
+            s_unseen = new DispatcherTimer { Interval = UnseenFor };
+            s_unseen.Tick += (_, _) =>
+            {
+                s_unseen.Stop();
+                foreach (Playing state in Active.Where(state => !InView(state.Host)).ToList())
+                {
+                    Release(state);
+                }
+            };
+        }
+        s_unseen.Stop();
+        s_unseen.Start();
+    }
+
     /// <summary>Pause all chat GIF playback while nobody sees the chat (the
     /// window unfocused, minimized or in the tray, another section or a
     /// viewer over it) so Media Foundation and Win2D sit completely idle.</summary>
@@ -132,6 +170,7 @@ public sealed partial class GifPlayer : DependencyObject
             if (!InView(host))
             {
                 GiveTurn(host);
+                LetGoUnseenSoon();
             }
         }
         else if (InView(host))

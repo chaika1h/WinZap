@@ -6,6 +6,7 @@ Run through this 2-minute check on Windows before installing or tagging a releas
 - [ ] Cold launch restores previous window state cleanly (maximized opens maximized with no windowed-to-maximized jump or white flash).
 - [ ] Close button hides to system tray (when tray mode is enabled); clicking tray icon or double-clicking restores smoothly with Fluent entrance motion and zero white flash.
 - [ ] After a long scroll through photos and half a minute in the tray, the last "out of sight" line of `memory.log` (in the data folder; only numbers) is not far over one from just after WinZap was started. Opened again, the chat, its wallpaper and its pictures are all there.
+- [ ] GIFs in a chat: up to four in view play; one scrolled out of view and back within some seconds goes on, later it starts again from its preview. Closing the chat (`Esc`), or the tray, leaves none open ("GIFs 0", "rows 0" in `memory.log`), and back in the chat they play.
 - [ ] Tray right-click menu matches the active language (English / Turkish) and **Quit** exits cleanly.
 - [ ] **Start with Windows** + **Start in the system tray** toggles persist across restart.
 
