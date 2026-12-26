@@ -169,8 +169,15 @@ public sealed class Settings
     /// settings' sound set to None).</summary>
     public List<string> SilentChats { get; set; } = new();
 
-    /// <summary>Chats whose voice messages are transcribed as they come.</summary>
+    /// <summary>Where voice messages are transcribed as they come: "" in the
+    /// chats chosen for it, "people" in personal chats, "all" in every one.</summary>
+    public string TranscribeIn { get; set; } = "";
+
+    /// <summary>Chats they are transcribed in whatever that says.</summary>
     public List<string> TranscribedChats { get; set; } = new();
+
+    /// <summary>And those they aren't in.</summary>
+    public List<string> UntranscribedChats { get; set; } = new();
 
     /// <summary>Communities whose groups are folded away in their list.</summary>
     public List<string> FoldedCommunities { get; set; } = new();

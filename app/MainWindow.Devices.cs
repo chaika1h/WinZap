@@ -112,9 +112,17 @@ public sealed partial class MainWindow
 
         page.Card("videocalls", VideoCodecRows(page));
 
-        List<FrameworkElement> languages = VoiceTranscriber.Packs.Select(TranscriptionRow).ToList();
+        List<FrameworkElement> languages = VoiceTranscriber.Packs.Select(pack => TranscriptionRow(page, pack)).ToList();
         page.Place("transcribe", languages[0]);
-        languages.Add(SettingsPage.Foot(Strings.T("Done on this computer, the sound is sent nowhere. To have a chat's voice messages turned into text as they come, turn it on in the chat's menu.")));
+        IReadOnlyList<(string Key, string Name)> where = new[]
+        {
+            ("", Strings.T("In chosen chats")), ("people", Strings.T("In personal chats")), ("all", Strings.T("In every chat")),
+        };
+        languages.Insert(0, page.Pick("autotext", () => where, () => _settings.TranscribeIn, TranscribeIn,
+            under: () => _settings.TranscribeIn.Length > 0 && !VoiceTranscriber.IsReady
+                ? Strings.T("It needs one of the languages below.")
+                : SettingsIndex.Of("autotext").Under));
+        languages.Add(SettingsPage.Foot(Strings.T("Done on this computer, the sound is sent nowhere. Where many voice messages come, it can keep the processor busy.")));
         page.Card("transcribe", languages.ToArray());
     }
 
@@ -273,7 +281,7 @@ public sealed partial class MainWindow
 
     /// <summary>A language voice messages are turned into text in: how large
     /// it is or how its download goes, and the button for it.</summary>
-    private FrameworkElement TranscriptionRow(VoiceTranscriber.Pack pack)
+    private FrameworkElement TranscriptionRow(SettingsPage page, VoiceTranscriber.Pack pack)
     {
         Button button = null!;
         SettingRow row = null!;
@@ -315,7 +323,15 @@ public sealed partial class MainWindow
         }
         button = SettingsPage.Word("", Do);
         row = new SettingRow(pack.Name, "", button);
-        Refresh();
+        // Downloaded, too, as transcribing by itself is turned on; while its
+        // own button is at it, the row says how that goes.
+        page.Follow(() =>
+        {
+            if (button.IsEnabled)
+            {
+                Refresh();
+            }
+        });
         return row.View;
     }
 }

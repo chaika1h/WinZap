@@ -112,7 +112,11 @@ internal static class SettingsIndex
                 new("speaker", Strings.T("Speakers"), "", Strings.T("headphones")),
             ]),
             new("videocalls", Strings.T("Video calls"), [new("codec", MainWindow.VideoCodecCredit, Strings.T("Makes and reads the picture, comes from Cisco (450 KB). When off, calls have voice only."), "codec")]),
-            new("transcribe", Strings.T("Voice messages as text"), [new("transcribe", Strings.T("Languages voice messages are turned into text in"), "", Strings.T("transcription"))]),
+            new("transcribe", Strings.T("Voice messages as text"),
+            [
+                new("autotext", Strings.T("Turn into text as they come"), Strings.T("A chat's own menu turns it on or off for that chat."), Strings.T("transcription")),
+                new("transcribe", Strings.T("Languages voice messages are turned into text in"), "", Strings.T("transcription")),
+            ]),
         ]),
         new(Privacy, Strings.T("Privacy"), FluentIcons.Lock,
         [
