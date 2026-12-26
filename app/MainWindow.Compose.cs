@@ -119,7 +119,7 @@ public sealed partial class MainWindow
                 SourceFile = file,
                 Path = file.Path,
                 FileName = file.Name,
-                MimeType = string.IsNullOrEmpty(file.ContentType) ? "audio/mpeg" : file.ContentType,
+                MimeType = DocumentMimeType(file.Name, file.ContentType),
                 Duration = seconds,
                 FileSize = (long)(await file.GetBasicPropertiesAsync()).Size,
             });
