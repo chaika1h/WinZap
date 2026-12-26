@@ -369,23 +369,6 @@ internal static class VideoEditor
         return (long)Math.Max(1024, Math.Round(Math.Min(proportional, capped)));
     }
 
-    public static string FormatTimePrecise(double seconds)
-    {
-        if (seconds < 0)
-        {
-            seconds = 0;
-        }
-        int totalTenths = (int)Math.Round(seconds * 10);
-        int tenths = totalTenths % 10;
-        int whole = totalTenths / 10;
-        int secs = whole % 60;
-        int mins = (whole / 60) % 60;
-        int hours = whole / 3600;
-        return hours > 0
-            ? $"{hours}:{mins:00}:{secs:00}.{tenths}"
-            : $"{mins}:{secs:00}.{tenths}";
-    }
-
     private static uint BitrateCap(uint width, uint height, bool asGif)
     {
         if (asGif)

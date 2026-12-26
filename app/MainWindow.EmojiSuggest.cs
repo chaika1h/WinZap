@@ -42,8 +42,6 @@ public sealed partial class MainWindow
     /// <summary>The people picked into the message being written: the name
     /// shown after "@", and who it is.</summary>
     private readonly List<(string Label, string Id)> _composeMentions = new();
-    /// <summary>Re-runs the media send caption's "@" mention popup when group members arrive.</summary>
-    private Action? _mediaMentionRefresh;
 
     private void BuildEmojiSuggestions()
     {
@@ -486,7 +484,7 @@ public sealed partial class MainWindow
         if (_open?.Id == chat)
         {
             UpdateEmojiSuggestions();
-            _mediaMentionRefresh?.Invoke();
+            _sendScreen?.SuggestMentions();
         }
     }
 

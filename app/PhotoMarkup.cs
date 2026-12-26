@@ -4,7 +4,11 @@ internal readonly record struct MarkupPoint(double X, double Y);
 
 internal sealed record MarkupStroke(List<MarkupPoint> Points, byte R, byte G, byte B, byte A, double ThicknessRatio);
 
-internal readonly record struct MarkupRect(double X, double Y, double W, double H);
+internal readonly record struct MarkupRect(double X, double Y, double W, double H)
+{
+    /// <summary>All of the photo.</summary>
+    public static MarkupRect Whole => new(0, 0, 1, 1);
+}
 
 /// <summary>
 /// Pure-C# BGRA8 pixel baking for Quick Photo Markup in the attach tray:
@@ -195,20 +199,5 @@ internal static class PhotoMarkup
         buf[at + 1] = (byte)Math.Clamp(Math.Round(g * alpha + buf[at + 1] * inv), 0, 255);
         buf[at + 2] = (byte)Math.Clamp(Math.Round(r * alpha + buf[at + 2] * inv), 0, 255);
         buf[at + 3] = 255;
-    }
-
-    /// <summary>Computes the rendered rectangle of an image using <c>Stretch.Uniform</c>
-    /// inside a host container of size (<paramref name="hostW"/>, <paramref name="hostH"/>).</summary>
-    public static (double Left, double Top, double Width, double Height) FittedImageRect(
-        double hostW, double hostH, int imgW, int imgH)
-    {
-        if (hostW <= 0 || hostH <= 0 || imgW <= 0 || imgH <= 0)
-        {
-            return (0, 0, Math.Max(1, hostW), Math.Max(1, hostH));
-        }
-        double scale = Math.Min(hostW / imgW, hostH / imgH);
-        double w = imgW * scale;
-        double h = imgH * scale;
-        return ((hostW - w) * 0.5, (hostH - h) * 0.5, w, h);
     }
 }

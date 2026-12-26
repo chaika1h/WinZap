@@ -86,6 +86,26 @@ internal static class Cursors
         return element;
     }
 
+    /// <summary>One of Windows' own pointers, over what is taken hold of in
+    /// more ways than one (a crop's frame: its corners, its sides, all of it).</summary>
+    public static void Set(UIElement element, InputSystemCursorShape shape)
+    {
+        try
+        {
+            if (!Shapes.TryGetValue(shape, out InputCursor? cursor))
+            {
+                Shapes[shape] = cursor = InputSystemCursor.Create(shape);
+            }
+            Property?.SetValue(element, cursor);
+        }
+        catch (Exception)
+        {
+            // Only the pointer's look.
+        }
+    }
+
+    private static readonly Dictionary<InputSystemCursorShape, InputCursor> Shapes = new();
+
     /// <summary>Marks an element that reacts to clicks: sets the hand cursor
     /// directly on it so it works immediately inside ScrollViewers, side panes,
     /// and flyouts, and also marks it for the window's pointer tracker.</summary>

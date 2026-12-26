@@ -95,7 +95,7 @@ public sealed partial class MainWindow
         && !_quickSwitchOpen
         && !_sendToPickerOpen
         && !_panelOpen
-        && _mediaTrayOverlay is null
+        && _sendScreen is null
         && _stickerFor is null
         && _mediaWindow is not { IsOpen: true }
         && _nav is { Visibility: Visibility.Visible }

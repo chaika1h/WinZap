@@ -318,21 +318,7 @@ public sealed partial class MainWindow
             }
         }
         // The text box itself without its own frame: the field is the frame.
-        foreach (string key in new[]
-        {
-            "TextControlBackground", "TextControlBackgroundPointerOver", "TextControlBackgroundFocused",
-            "TextControlBorderBrush", "TextControlBorderBrushPointerOver", "TextControlBorderBrushFocused",
-        })
-        {
-            Composer.Resources[key] = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
-        }
-        Composer.Resources["TextControlBorderThemeThicknessFocused"] = new Thickness(0);
-        Composer.BorderThickness = new Thickness(0);
-        Composer.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
-        Composer.MinHeight = 34;
-        Composer.Padding = new Thickness(4, 6, 10, 6);
-        Composer.VerticalContentAlignment = VerticalAlignment.Center;
-        Composer.VerticalAlignment = VerticalAlignment.Center;
+        WithoutFrame(Composer);
         // Send and the microphone: round, as WhatsApp's, in the chat's own
         // colour (its chat theme's), not the app's.
         foreach (Button round in new[] { SendButton, _micButton })
@@ -344,7 +330,6 @@ public sealed partial class MainWindow
             round.VerticalAlignment = VerticalAlignment.Center;
             InChatColour(round);
         }
-        Composer.SelectionHighlightColor = ChatAccent.Selection;
     }
 
     /// <summary>An accent button in the open chat's colour (its chat

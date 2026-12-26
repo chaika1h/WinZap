@@ -87,22 +87,22 @@ public sealed partial class MainWindow
     private SendDialog NewSendDialog(string title, FrameworkElement body, ChatItem chat, Func<string> lacks, bool footed = true) =>
         new(Content.XamlRoot, title, body, (CallAvatar(chat.Id, chat.Name, 20), chat.Name), lacks, footed: footed);
 
-    /// <summary>Audio files, sent as audio (not voice messages).</summary>
+    /// <summary>Audio files, sent as audio (not voice messages), after
+    /// they could be listened to.</summary>
     private async Task PickAudioAsync()
     {
         if (_open is null)
         {
             return;
         }
-        ChatItem chat = _open;
         var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.MusicLibrary };
         WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
         foreach (string type in AudioTypes)
         {
             picker.FileTypeFilter.Add(type);
         }
-        IReadOnlyList<StorageFile> files = await picker.PickMultipleFilesAsync();
-        foreach (StorageFile file in files ?? [])
+        var drafts = new List<MediaDraft>();
+        foreach (StorageFile file in await picker.PickMultipleFilesAsync())
         {
             uint seconds = 0;
             try
@@ -113,23 +113,18 @@ public sealed partial class MainWindow
             catch (Exception)
             {
             }
-            Engine.SendMedia(new JsonObject
+            drafts.Add(new MediaDraft
             {
-                ["cmd"] = "send_media",
-                ["chat"] = chat.Id,
-                ["kind"] = "audio",
-                ["path"] = file.Path,
-                ["mimetype"] = string.IsNullOrEmpty(file.ContentType) ? "audio/mpeg" : file.ContentType,
-                ["file_name"] = file.Name,
-                ["duration"] = seconds,
-                ["ptt"] = false,
-                ["reply_to"] = ReplyId(),
+                Kind = "audio",
+                SourceFile = file,
+                Path = file.Path,
+                FileName = file.Name,
+                MimeType = string.IsNullOrEmpty(file.ContentType) ? "audio/mpeg" : file.ContentType,
+                Duration = seconds,
+                FileSize = (long)(await file.GetBasicPropertiesAsync()).Size,
             });
         }
-        if (files?.Count > 0)
-        {
-            CancelReply();
-        }
+        await ConfirmMediaBatchAsync(drafts, asPhotos: null);
     }
 
     // --- contact cards -----------------------------------------------------------
