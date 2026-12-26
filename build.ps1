@@ -18,11 +18,14 @@
 #                          %USERPROFILE%\.winzap-release. Keep a copy of that
 #                          folder somewhere safe: without signing-private.txt
 #                          no update can reach the WinZaps already installed.
-#   .\build.ps1 -Aot -Publish [-Notes "What's new"]
-#                          builds the installer (as -Installer) and publishes
-#                          it there as a release, signed, for every WinZap to
-#                          find: from main, as it is on GitHub. Raise <Version>
-#                          in app\WinZap.csproj first.
+#   .\build.ps1 -Publish [-Notes "What's new"]
+#                          publishes a version, from main as it is on GitHub
+#                          (raise <Version> in app\WinZap.csproj first): puts
+#                          its tag there, waits while GitHub builds the
+#                          installer (.github\workflows\build.yml), checks that
+#                          it was built from that tag, signs it here and makes
+#                          the release public, for every WinZap to find.
+#                          Stopped halfway, the same again goes on from there.
 #   ... -Publish -AlsoOld  puts it in chaika1h/WinZap-releases too, the private
 #                          repository where the WinZaps up to 0.14.0 look. This
 #                          version looks here, so once is enough for them.
@@ -86,19 +89,17 @@ if ($NewSigningKey) {
     return
 }
 
-# Before a long build, all that publishing needs: the key, GitHub's gh, signed
-# in, and the source as everyone can read it.
 if ($Publish) {
-    $Installer = $true
     foreach ($needed in $signingPrivate, $signingPublic) {
         if (-not (Test-Path $needed)) {
             throw "Publishing needs $needed (see -NewSigningKey at the top of build.ps1)."
         }
     }
+    $publicKey = [IO.File]::ReadAllText($signingPublic).Trim()
     $check = Get-UpdateSigningKey $false
     try {
         $point = $check.ExportParameters($false).Q
-        if ([Convert]::ToBase64String([byte[]]($point.X + $point.Y)) -ne [IO.File]::ReadAllText($signingPublic).Trim()) {
+        if ([Convert]::ToBase64String([byte[]]($point.X + $point.Y)) -ne $publicKey) {
             throw "$signingPublic is not the public half of $signingPrivate."
         }
     } finally {
@@ -109,22 +110,105 @@ if ($Publish) {
     }
     $publisher = gh api user --jq .login
     if ($LASTEXITCODE -ne 0) { throw 'GitHub CLI is not signed in: gh auth login.' }
-    # What is given out is what the source says: main, as it is on GitHub.
-    $changes = @(git status --porcelain)
-    if ($changes.Count -gt 0) { throw "These are not committed: $($changes -join ', ')" }
-    git fetch --quiet origin main
-    if ($LASTEXITCODE -ne 0) { throw 'GitHub could not be asked for main.' }
-    $releaseCommit = "$(git rev-parse HEAD)".Trim()
-    if ($releaseCommit -ne "$(git rev-parse FETCH_HEAD)".Trim()) {
-        throw 'Publishing is done from main as it is on GitHub: git checkout main, then git pull.'
-    }
-    if ((gh api "repos/$releaseRepo" --jq .private) -eq 'true') {
-        Write-Warning "$releaseRepo is private: no WinZap can find what is published there until it is public."
-    }
     if ($AlsoOld -and (gh api "repos/$oldReleaseRepo" --jq .permissions.push) -ne 'true') {
         throw "$publisher can't publish to $oldReleaseRepo."
     }
-    Write-Host "Will publish to $releaseRepo as $publisher."
+
+    if ((Get-Content 'app\WinZap.csproj' -Raw) -notmatch '<Version>([^<]+)</Version>') {
+        throw 'app\WinZap.csproj has no <Version>.'
+    }
+    $version = $Matches[1].Trim()
+    $tag = "v$version"
+    git fetch --quiet origin main
+    if ($LASTEXITCODE -ne 0) { throw 'GitHub could not be asked for main.' }
+    $main = "$(git rev-parse FETCH_HEAD)".Trim()
+    # The commit of the tag, when it is on GitHub already: of one that is
+    # signed or has a message, the second line has it.
+    $there = @(git ls-remote origin "refs/tags/$tag" "refs/tags/$tag^{}")
+    if ($there.Count -gt 0) {
+        $commit = ($there[-1] -split '\s')[0]
+        Write-Host "$tag is on GitHub already: going on from there."
+    } else {
+        $changes = @(git status --porcelain)
+        if ($changes.Count -gt 0) { throw "These are not committed: $($changes -join ', ')" }
+        $commit = "$(git rev-parse HEAD)".Trim()
+        if ($commit -ne $main) {
+            throw 'Publishing is done from main as it is on GitHub: git checkout main, then git pull.'
+        }
+        # What the installer checks updates with, for GitHub to build it in.
+        gh variable set UPDATE_KEY --repo $releaseRepo --body $publicKey
+        if ($LASTEXITCODE -ne 0) { throw 'The public key could not be given to GitHub.' }
+        if (-not (git tag --list $tag)) {
+            git tag -m "WinZap $version" $tag
+            if ($LASTEXITCODE -ne 0) { throw "The tag $tag could not be made." }
+        }
+        if ("$(git rev-parse "$tag^{commit}")".Trim() -ne $commit) {
+            throw "There is a $tag here that is another commit: git tag -d $tag, then again."
+        }
+        git push origin "refs/tags/$tag"
+        if ($LASTEXITCODE -ne 0) { throw "The tag $tag could not be pushed." }
+    }
+    git merge-base --is-ancestor $commit $main
+    if ($LASTEXITCODE -ne 0) { throw "$tag on GitHub is not a commit of main." }
+
+    $told = $false
+    while ($true) {
+        $status, $conclusion, $page = "$(gh run list --repo $releaseRepo --workflow build.yml --event push --commit $commit --branch $tag --limit 1 --json 'status,conclusion,url' --jq '.[] | [.status, .conclusion, .url] | @tsv')" -split "`t"
+        if ($status -eq 'completed') { break }
+        if ($page -and -not $told) {
+            Write-Host "GitHub is building it: $page"
+            Write-Host 'You can stop this and run it again later.'
+            $told = $true
+        }
+        Start-Sleep -Seconds 20
+    }
+    if ($conclusion -ne 'success') { throw "GitHub did not build it ($conclusion): $page" }
+    if ((gh release view $tag --repo $releaseRepo --json isDraft --jq .isDraft) -ne 'true') {
+        throw "WinZap $version is out already. Raise <Version> in app\WinZap.csproj."
+    }
+
+    $stage = 'installer\Output\publish'
+    if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+    $stage = (New-Item -ItemType Directory -Force $stage).FullName
+    gh release download $tag --repo $releaseRepo --pattern "WinZap-Setup-$version.exe" --dir $stage
+    if ($LASTEXITCODE -ne 0) { throw 'The installer could not be downloaded.' }
+    $setup = Get-Item (Join-Path $stage "WinZap-Setup-$version.exe")
+    # What is signed here is what GitHub built from that very commit, not
+    # something put in its place since.
+    gh attestation verify $setup.FullName --repo $releaseRepo --signer-workflow "$releaseRepo/.github/workflows/build.yml" --source-ref "refs/tags/$tag" --source-digest $commit --deny-self-hosted-runners
+    if ($LASTEXITCODE -ne 0) { throw "GitHub's proof doesn't fit the installer: it is not signed, and not published." }
+
+    # latest.json names the installer and its checksum, and is signed:
+    # WinZap runs only an installer that matches a signed latest.json.
+    $manifest = [ordered]@{
+        version = $version
+        file = $setup.Name
+        size = $setup.Length
+        sha256 = (Get-FileHash $setup.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+        notes = $Notes
+    }
+    $manifestBytes = (New-Object System.Text.UTF8Encoding($false)).GetBytes(($manifest | ConvertTo-Json))
+    $manifestPath = Join-Path $stage 'latest.json'
+    $signaturePath = Join-Path $stage 'latest.json.sig'
+    [IO.File]::WriteAllBytes($manifestPath, $manifestBytes)
+    [IO.File]::WriteAllText($signaturePath, (Get-UpdateSignature $manifestBytes))
+    $notesPath = Join-Path $stage 'notes.md'
+    $releaseNotes = if ($Notes) { $Notes } else { "WinZap $version" }
+    [IO.File]::WriteAllText($notesPath, $releaseNotes, (New-Object System.Text.UTF8Encoding($false)))
+
+    gh release upload $tag --repo $releaseRepo --clobber $manifestPath $signaturePath
+    if ($LASTEXITCODE -ne 0) { throw 'The signed latest.json could not be uploaded.' }
+    # The old repository first: a stop between the two can be run again.
+    if ($AlsoOld) {
+        # The same files: the key that signs them is the one those check with.
+        gh release create $tag --repo $oldReleaseRepo --title "WinZap $version" --notes-file $notesPath $setup.FullName $manifestPath $signaturePath
+        if ($LASTEXITCODE -ne 0) { throw "It could not be put in $oldReleaseRepo (is there a $tag there? Then run this without -AlsoOld)." }
+        Write-Host "In $oldReleaseRepo too, for the WinZaps that still look there."
+    }
+    gh release edit $tag --repo $releaseRepo --draft=false --latest --notes-file $notesPath
+    if ($LASTEXITCODE -ne 0) { throw 'The release could not be made public. Run this again.' }
+    Write-Host "Published. Every WinZap with the updater finds $version within a few hours, or at once from Settings, About WinZap, Check for updates."
+    return
 }
 
 # Compilers write where they were run into what they make (Rust and C for their
@@ -310,45 +394,6 @@ if ($Installer) {
     $setup = Get-Item $setupPath
     Write-Host ''
     Write-Host "Done. The installer is $($setup.FullName)"
-
-    if ($Publish) {
-        # latest.json names the installer and its checksum, and is signed:
-        # WinZap runs only an installer that matches a signed latest.json.
-        $stage = Join-Path $outDir 'publish'
-        if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
-        New-Item -ItemType Directory -Force $stage | Out-Null
-        $manifest = [ordered]@{
-            version = $version
-            file = $setup.Name
-            size = $setup.Length
-            sha256 = (Get-FileHash $setup.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-            notes = $Notes
-        }
-        $manifestBytes = (New-Object System.Text.UTF8Encoding($false)).GetBytes(($manifest | ConvertTo-Json))
-        $manifestPath = Join-Path $stage 'latest.json'
-        $signaturePath = Join-Path $stage 'latest.json.sig'
-        [IO.File]::WriteAllBytes($manifestPath, $manifestBytes)
-        [IO.File]::WriteAllText($signaturePath, (Get-UpdateSignature $manifestBytes))
-        $notesPath = Join-Path $stage 'notes.md'
-        $releaseNotes = if ($Notes) { $Notes } else { "WinZap $version" }
-        [IO.File]::WriteAllText($notesPath, $releaseNotes, (New-Object System.Text.UTF8Encoding($false)))
-
-        Write-Host ''
-        Write-Host "Publishing WinZap $version to $releaseRepo..."
-        gh release create "v$version" --repo $releaseRepo --target $releaseCommit --title "WinZap $version" --notes-file $notesPath $setup.FullName $manifestPath $signaturePath
-        if ($LASTEXITCODE -ne 0) {
-            throw "Publishing failed (is there a v$version release already? Raise <Version> in app\WinZap.csproj)."
-        }
-        if ($AlsoOld) {
-            # The same files: the key that signs them is the one those check with.
-            gh release create "v$version" --repo $oldReleaseRepo --title "WinZap $version" --notes-file $notesPath $setup.FullName $manifestPath $signaturePath
-            if ($LASTEXITCODE -ne 0) {
-                throw "It is in $releaseRepo, but not in ${oldReleaseRepo}: make a v$version release there by hand, with $($setup.FullName) and the two latest.json files of $stage."
-            }
-            Write-Host "In $oldReleaseRepo too, for the WinZaps that still look there."
-        }
-        Write-Host "Published. Every WinZap with the updater finds $version within a few hours, or at once from Settings, About WinZap, Check for updates."
-    }
     return
 }
 Write-Host ''

@@ -85,7 +85,7 @@ WinZap links to your phone as WhatsApp Web does, and then works as a Windows app
 
 You need Windows 10 (version 1809 or later) or Windows 11, 64-bit (x64), and WhatsApp on your phone.
 
-1. Download `WinZap-Setup` from the [latest release](https://github.com/chaika1h/WinZap/releases/latest) and run it, or [build it yourself](#building). The installer isn't signed with a certificate, so Windows may say that it protected your PC: **More info › Run anyway**.
+1. Download `WinZap-Setup` from the [latest release](https://github.com/chaika1h/WinZap/releases/latest) and run it, or [build it yourself](#building). The installer isn't signed with a certificate, so Windows may say that it protected your PC: **More info › Run anyway**. GitHub builds it from the code here, which [can be checked](#checking-the-installer).
 2. On your phone, open WhatsApp and go to **Settings › Linked devices › Link a device**.
 3. Scan the code WinZap shows. Your chats appear within moments, and go on filling in for a while: keep WhatsApp open on the phone until they are there.
 
@@ -137,6 +137,14 @@ cargo test --locked --manifest-path core/Cargo.toml
 ```
 
 How versions, updates and licenses are kept is in [docs/RELEASING.md](docs/RELEASING.md).
+
+### Checking the installer
+
+The installers in the releases are built by [GitHub Actions](.github/workflows/build.yml), and GitHub vouches for the commit each was built from. With [its CLI](https://cli.github.com):
+
+```powershell
+gh attestation verify WinZap-Setup-0.15.0.exe --repo chaika1h/WinZap
+```
 
 ### Where things are
 

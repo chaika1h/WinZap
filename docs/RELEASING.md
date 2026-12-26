@@ -24,7 +24,10 @@ cargo test --locked --manifest-path core/Cargo.toml -- --ignored ciscos_own
 
 ## GitHub Actions
 
-`.github/workflows/build.yml` runs the engine's tests and builds a `WinZap-windows-x64` artifact, but only when it is run by hand: builds are made locally.
+`.github/workflows/build.yml` runs the tests and builds the installer on GitHub's machines:
+
+- For a version's tag (`v0.15.0`), which `build.ps1 -Publish` pushes. The installer goes into a draft release, with [GitHub's proof](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations) of the commit and the workflow it was built from.
+- By hand (**Actions › Build › Run workflow**), to try a branch. The installer is an artifact of the run, kept for a week, and has no updater.
 
 ## Updates
 
@@ -42,9 +45,9 @@ The key that signs is made once by `build.ps1 -NewSigningKey` and lives outside 
 To release: raise the version (above), bring everything to `main` on GitHub, and from there
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\build.ps1 -Aot -Engine -Publish -Notes "What's new"
+powershell -ExecutionPolicy Bypass -File .\build.ps1 -Publish -Notes "What's new"
 ```
 
-which builds the installer, signs it and publishes it with GitHub CLI (`gh`, signed in), with a tag on that commit. It stops when something isn't committed or `main` on GitHub is another commit. The name of your user folder, which compilers write into what they make, is taken out of every build.
+It gives GitHub the public key (the repository's variable `UPDATE_KEY`), pushes the version's tag and waits for the build. Then it downloads the installer, checks GitHub's proof that it was built from that tag, signs `latest.json` here and makes the release public. GitHub builds, but can't make an update: the key that signs never leaves this PC. Stopped halfway, or after a build that failed and was run again, the same command goes on from there. It needs GitHub CLI (`gh`), signed in.
 
 Up to 0.14.0, WinZap looked in a private repository, `chaika1h/WinZap-releases`, with a token built in. With `-AlsoOld` a version is put there too: those WinZaps take it as any other, and look here from then on. That repository and its token are needed until the last of them has moved.

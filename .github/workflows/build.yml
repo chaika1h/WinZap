@@ -1,46 +1,108 @@
 name: Build
 
-# Builds the engine and the app on Windows and uploads a folder that runs as
-# it is (Actions run page -> Artifacts -> WinZap-windows-x64). Run by hand
-# only (Actions -> Build -> Run workflow): builds are made locally.
+# Builds WinZap's installer on GitHub's machines, from the code everyone can
+# read, and runs the tests.
+#
+# - A version's tag (v0.15.0, pushed by build.ps1 -Publish): the installer goes
+#   into a draft release, with GitHub's proof of what it was built from.
+#   build.ps1 checks that proof, signs the update on the PC of whoever
+#   publishes and makes the release public: the key that signs is never here.
+# - By hand (Actions -> Build -> Run workflow): the installer is an artifact of
+#   the run. It has no updater, like anyone else's build.
 on:
+  push:
+    tags: ['v*']
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# A newer push to the same branch replaces a build still running: only the
-# newest one is worth waiting for.
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  build:
-    runs-on: windows-latest
-    timeout-minutes: 60
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # Nobody debugs these: less to compile and to keep on the disk.
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      # rust-toolchain.toml pins the compiler.
-      - run: rustup show
-      # Most of a build is compiling the WhatsApp library and its
-      # dependencies, which only change with Cargo.lock: kept between runs.
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@v6
         with:
-          workspaces: core -> target
-      - name: Engine tests
+          persist-credentials: false
+      - name: Sound library
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+      # rust-toolchain.toml says which compiler, and rustup fetches it.
+      - name: Engine
         run: cargo test --locked --manifest-path core/Cargo.toml
+      - name: Installer
+        run: cargo test --locked --manifest-path installer/Cargo.toml
+
+  installer:
+    name: Installer
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: The version's own tag and key
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          UPDATE_KEY: ${{ vars.UPDATE_KEY }}
+        run: |
+          $version = ([xml](Get-Content app/WinZap.csproj -Raw)).SelectSingleNode('//Version').InnerText
+          if ($env:GITHUB_REF_NAME -ne "v$version") { throw "The tag is $env:GITHUB_REF_NAME, but app/WinZap.csproj says $version." }
+          if (-not $env:UPDATE_KEY) { throw 'The variable UPDATE_KEY is not set: this WinZap could not update itself.' }
+          $folder = New-Item -ItemType Directory -Force "$env:USERPROFILE\.winzap-release"
+          Set-Content "$folder\signing-public.txt" $env:UPDATE_KEY -NoNewline
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
       - name: Build
         shell: pwsh
-        run: ./build.ps1 -Engine
+        run: ./build.ps1 -Engine -Aot -Installer
       - uses: actions/upload-artifact@v4
         with:
-          name: WinZap-windows-x64
-          path: dist
+          name: installer
+          path: installer/Output/WinZap-Setup-*.exe
           if-no-files-found: error
-          # Each build is about 95 MB: it is only kept long enough to download it.
-          retention-days: 3
+          retention-days: 7
+
+  draft:
+    name: Draft release
+    if: github.ref_type == 'tag'
+    needs: [test, installer]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Only here, where nothing that was downloaded to build with runs.
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: installer
+      - name: Proof of what it was built from
+        uses: actions/attest@v4
+        with:
+          subject-path: WinZap-Setup-*.exe
+      - name: Draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # Run again, it puts the new installer in the draft, but never
+          # touches a release that is out.
+          draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft || true)
+          case "$draft" in
+            true) gh release upload "$GITHUB_REF_NAME" WinZap-Setup-*.exe --clobber ;;
+            false) echo "$GITHUB_REF_NAME is out already."; exit 1 ;;
+            *) gh release create "$GITHUB_REF_NAME" WinZap-Setup-*.exe --draft --verify-tag --title "WinZap ${GITHUB_REF_NAME#v}" --notes "Waiting for its signature." ;;
+          esac
