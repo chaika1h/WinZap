@@ -394,11 +394,12 @@ public sealed partial class MainWindow
     private Border SampleNotification(SettingsPage page)
     {
         string name = Strings.T("Alice");
-        TextBlock said = InfoPieces.Words("", 13.5, second: true);
+        TextBlock from = InfoPieces.Words("", 14, strong: true), said = InfoPieces.Words("", 13.5, second: true);
+        PersonPicture face = Faces.Make("sample", name, 40, null);
+        FrameworkElement ours = Logo.Emblem(40);
         TextBlock now = InfoPieces.Words(Strings.T("now"), 12, second: true);
         Grid top = InfoPieces.TwoEnds(7, SettingsPage.Side(7, Logo.Emblem(14), InfoPieces.Words("WinZap", 12, second: true)), now);
-        Grid who = InfoPieces.Columns(12, (Faces.Make("sample", name, 40, null), false),
-            (new StackPanel { Children = { InfoPieces.Words(name, 14, strong: true), said } }, true));
+        Grid who = InfoPieces.Columns(12, (new Grid { Children = { face, ours } }, false), (new StackPanel { Children = { from, said } }, true));
         who.Padding = new Thickness(0);
         var card = new Border
         {
@@ -413,7 +414,12 @@ public sealed partial class MainWindow
         };
         page.Follow(() =>
         {
-            said.Text = _settings.NotificationPreview ? Strings.T("I sent the route for tomorrow, talk tonight") : Strings.T("New message");
+            // Without its words nothing says who it is from, either.
+            bool whole = _settings.NotificationPreview;
+            from.Text = whole ? name : "WinZap";
+            said.Text = whole ? Strings.T("I sent the route for tomorrow, talk tonight") : Strings.T("New message");
+            face.Visibility = whole ? Visibility.Visible : Visibility.Collapsed;
+            ours.Visibility = whole ? Visibility.Collapsed : Visibility.Visible;
             // None of them come.
             card.Opacity = _settings.NotificationBanner == "never" ? 0.4 : 1;
         });

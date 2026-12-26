@@ -1612,7 +1612,7 @@ internal static partial class Strings
         ["WhatsApp's terms and privacy policy"] = "WhatsApp koşulları ve gizlilik ilkesi",
         ["When I'm online"] = "Çevrimiçi olduğum",
         ["When off, Enter starts a new line."] = "Kapalıyken Enter alt satıra geçer.",
-        ["When off, only who wrote is shown."] = "Kapalıyken yalnızca yeni mesaj geldiği görünür.",
+        ["When off, only that a message came is shown."] = "Kapalıyken yalnızca yeni mesaj geldiği görünür, kimden olduğu da gizlenir.",
         ["When off, the site of a link you share is never asked for anything."] = "Kapalıyken paylaştığınız bağlantının sitesine hiç bağlanılmaz.",
         ["When off, you don't see others' either. In groups they are always sent."] = "Kapatırsanız siz de göremezsiniz. Gruplarda her zaman gönderilir.",
         ["When you move to a new computer or install Windows again."] = "Yeni bilgisayara geçerken ya da Windows'u yeniden kurunca.",

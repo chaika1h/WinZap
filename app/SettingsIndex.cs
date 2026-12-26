@@ -93,7 +93,7 @@ internal static class SettingsIndex
             [
                 new("when", Strings.T("Show notifications"), "", Strings.T("banner")),
                 new("badge", Strings.T("Unread count on the taskbar"), "", Strings.T("badge")),
-                new("preview", Strings.T("Show the message's words"), Strings.T("When off, only who wrote is shown."), Strings.T("preview")),
+                new("preview", Strings.T("Show the message's words"), Strings.T("When off, only that a message came is shown."), Strings.T("preview")),
                 new("onphone", Strings.T("Quiet while I'm on my phone"), Strings.T("What you read on your phone isn't told of here.")),
             ]),
             new("what", Strings.T("What to notify of"), [new("what", Strings.T("People's and groups' notifications"), "", Strings.T("message group reaction sound"))]),
