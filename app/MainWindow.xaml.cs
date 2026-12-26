@@ -2254,8 +2254,16 @@ public sealed partial class MainWindow : Window
             Flash(target);
             return;
         }
-        // Going to a message: the list stays on it, not on the end.
+        // Going to a message: the list stays on it, not on the end, and
+        // whatever still moved it lets go.
         _stickToEnd = false;
+        StopWheelScroll();
+        StopAutoScroll();
+        StopEndGlide();
+        // Moved by the reader on the way there: it is theirs. Put in the
+        // middle again regardless, the list was pulled from under the wheel.
+        int took = _readerTook;
+        bool Taken() => _readerTook != took || _autoScrolling;
         if (!near)
         {
             HideMessages(generation);
@@ -2295,13 +2303,22 @@ public sealed partial class MainWindow : Window
                 {
                     return;
                 }
+                // A touchpad's scroll is only told of as a manipulation, which
+                // the glide itself can be too: asked once that has had its time.
+                if (pass > 0 && (Taken() || _manipulating))
+                {
+                    break;
+                }
                 bool animate = near && pass == 0;
                 shown.StartBringIntoView(new BringIntoViewOptions
                 {
                     VerticalAlignmentRatio = 0.5,
                     AnimationDesired = animate,
                 });
-                await Task.Delay(animate ? 350 : 40);
+                for (int waited = 0; waited < (animate ? 350 : 40) && !(animate && Taken()); waited += 40)
+                {
+                    await Task.Delay(40);
+                }
                 double? top = TopOf(shown);
                 if (top is double now && before is double then && Math.Abs(now - then) < 1)
                 {
@@ -2318,7 +2335,7 @@ public sealed partial class MainWindow : Window
                 Flash(target);
             }
         }
-        _jumpSettleUntil = DateTime.UtcNow.AddSeconds(1);
+        _jumpSettleUntil = Taken() ? DateTime.UtcNow : DateTime.UtcNow.AddSeconds(1);
     }
 
     /// <summary>Opens a chat with unread messages right at the top of the unread

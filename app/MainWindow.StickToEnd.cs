@@ -65,6 +65,10 @@ public sealed partial class MainWindow
     /// <summary>The last wheel turn or release over the list.</summary>
     private DateTime _readerMovedAt;
 
+    /// <summary>Counts the wheel's turns, keys and presses that move the list:
+    /// a jump on its way sees by it that the reader took over.</summary>
+    private int _readerTook;
+
     /// <summary>The reader is moving the list: what it shows is theirs.</summary>
     private bool ReaderScrolling =>
         _thumbHeld || _manipulating || _autoScrolling || _wheelAnimating || _endGlide || (DateTime.UtcNow - _readerMovedAt).TotalMilliseconds < 600;
@@ -102,6 +106,7 @@ public sealed partial class MainWindow
         {
             CloseHeldFlyout();
             StopEndGlide();
+            _readerTook++;
             _readerMovedAt = DateTime.UtcNow;
         }), true);
         // Page Up, the arrows, Home and End with the list focused.
@@ -109,6 +114,7 @@ public sealed partial class MainWindow
         {
             StopWheelScroll();
             StopEndGlide();
+            _readerTook++;
             _readerMovedAt = DateTime.UtcNow;
         }), true);
         scroll.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, args) =>
@@ -116,8 +122,13 @@ public sealed partial class MainWindow
             // The reader's hand on the list (a touch, the scrollbar) takes
             // it from the down button's glide.
             StopEndGlide();
+            if (args.Pointer.PointerDeviceType == PointerDeviceType.Touch)
+            {
+                _readerTook++;
+            }
             if (InScrollBar(args.OriginalSource as DependencyObject, scroll))
             {
+                _readerTook++;
                 StopWheelScroll();
                 _thumbHeld = true;
                 _readerMovedAt = DateTime.UtcNow;
