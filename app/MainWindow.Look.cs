@@ -501,7 +501,7 @@ public sealed partial class MainWindow
         _previewPicturePath = "";
         _previewInk = null;
         Brush? ink = Res<Brush>("TextFillColorPrimaryBrush"), ink2 = Res<Brush>("TextFillColorSecondaryBrush");
-        _previewOwn = Bubble(Strings.T("It is, I'll send it in a moment"), "18:41", _previewText, _previewSubtle, mine: true);
+        _previewOwn = Bubble(Strings.T("It is, I'll send it in a moment"), new TimeOnly(18, 41).ToString("t"), _previewText, _previewSubtle, mine: true);
         var bubbles = new StackPanel
         {
             Spacing = 7,
@@ -509,9 +509,9 @@ public sealed partial class MainWindow
             Margin = new Thickness(22, 0, 22, 0),
             Children =
             {
-                Bubble(Strings.T("Is the route for tomorrow ready?"), "18:40", ink, ink2, mine: false),
+                Bubble(Strings.T("Is the route for tomorrow ready?"), new TimeOnly(18, 40).ToString("t"), ink, ink2, mine: false),
                 _previewOwn,
-                Bubble(Strings.T("Great, see you in the morning"), "18:42", ink, ink2, mine: false),
+                Bubble(Strings.T("Great, see you in the morning"), new TimeOnly(18, 42).ToString("t"), ink, ink2, mine: false),
             },
         };
         PaintPreview(animate: false);

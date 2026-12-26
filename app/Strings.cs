@@ -44,13 +44,19 @@ internal static partial class Strings
     /// in the place this is read from.</summary>
     public static string SystemLanguage { get; } = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
 
+    /// <summary>How Windows writes dates and times (its regional format,
+    /// with what was changed in it), read before a language takes its place.</summary>
+    private static readonly DateTimeFormatInfo s_windowsDates = CultureInfo.CurrentCulture.DateTimeFormat;
+
     /// <summary>The language in use, set once at start.</summary>
     public static string Current { get; private set; } = "en";
 
     private static Dictionary<string, string>? _table;
 
-    /// <summary>Puts a language to use ("" for Windows' own). Dates and
-    /// numbers follow it when it isn't Windows' own.</summary>
+    /// <summary>Puts a language to use ("" for Windows' own). The names of
+    /// days and months, and numbers, follow it when it isn't Windows' own;
+    /// the clock, short dates and the week's first day stay as Windows has
+    /// them.</summary>
     public static void Use(string code)
     {
         string wanted = code.Length > 0 ? code : SystemLanguage;
@@ -58,7 +64,20 @@ internal static partial class Strings
         _table = TableOf(Current);
         if (code.Length > 0 && CultureInfo.CurrentUICulture.TwoLetterISOLanguageName != Current)
         {
-            var culture = CultureInfo.GetCultureInfo(Current == "tr" ? "tr-TR" : "en-US");
+            var culture = (CultureInfo)CultureInfo.GetCultureInfo(Current == "tr" ? "tr-TR" : "en-US").Clone();
+            // Dates of another calendar can't be written by this one's.
+            if (s_windowsDates.Calendar is GregorianCalendar)
+            {
+                DateTimeFormatInfo dates = culture.DateTimeFormat;
+                dates.ShortDatePattern = s_windowsDates.ShortDatePattern;
+                dates.DateSeparator = s_windowsDates.DateSeparator;
+                dates.FirstDayOfWeek = s_windowsDates.FirstDayOfWeek;
+                dates.ShortTimePattern = s_windowsDates.ShortTimePattern;
+                dates.LongTimePattern = s_windowsDates.LongTimePattern;
+                dates.TimeSeparator = s_windowsDates.TimeSeparator;
+                dates.AMDesignator = s_windowsDates.AMDesignator;
+                dates.PMDesignator = s_windowsDates.PMDesignator;
+            }
             CultureInfo.DefaultThreadCurrentCulture = culture;
             CultureInfo.DefaultThreadCurrentUICulture = culture;
             CultureInfo.CurrentCulture = culture;
