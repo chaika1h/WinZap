@@ -39,8 +39,10 @@ internal static partial class Strings
 
     private static bool Known(string code) => Languages.Any(language => language.Code == code && code.Length > 0);
 
-    /// <summary>Windows' language, as a two-letter code.</summary>
-    public static string SystemLanguage => CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
+    /// <summary>Windows' language, as a two-letter code. Read once, as WinZap
+    /// starts: with another language chosen, <see cref="Use"/> puts that one
+    /// in the place this is read from.</summary>
+    public static string SystemLanguage { get; } = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
 
     /// <summary>The language in use, set once at start.</summary>
     public static string Current { get; private set; } = "en";
