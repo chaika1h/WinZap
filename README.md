@@ -24,6 +24,30 @@
 
 WinZap links to your phone as WhatsApp Web does, and then works as a Windows app should: compiled to machine code (.NET Native AOT), drawn by WinUI 3, with an engine in Rust that speaks WhatsApp's protocol and keeps your messages in an encrypted archive on your PC. It uses neither WebView2 nor Electron.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/chat-dark.webp">
+  <img src="docs/screenshots/chat-light.webp" alt="A group chat in WinZap, with a photo, a voice message, replies and reactions, beside the list of chats">
+</picture>
+
+<table>
+  <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/send-dark.webp">
+        <img src="docs/screenshots/send-light.webp" alt="A photo about to be sent, with the tools to crop it and draw on it">
+      </picture>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/settings-dark.webp">
+        <img src="docs/screenshots/settings-light.webp" alt="The Appearance page of the settings: theme, color and chat themes">
+      </picture>
+    </td>
+  </tr>
+</table>
+
+<p align="center"><sub>The people and chats in the pictures are invented.</sub></p>
+
 ## Features
 
 ### Chats
