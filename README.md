@@ -182,3 +182,5 @@ Many smaller Rust crates are in the engine too. All that comes with WinZap, and 
 ## License
 
 WinZap's own code is under the [MIT License](LICENSE).
+
+WinZap is not affiliated with, endorsed by or sponsored by WhatsApp or Meta. WhatsApp is a trademark of WhatsApp LLC; its name is used here only to say what WinZap works with.
