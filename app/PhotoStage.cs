@@ -277,7 +277,7 @@ internal sealed class PhotoStage
                 there = new MarkupRect(1 - there.Y - there.H, there.X, there.H, there.W);
             }
             (byte[] pixels, int wide, int high) = await Task.Run(() =>
-                PhotoMarkup.Bake(photo.Pixels, photo.Width, photo.Height, Array.Empty<MarkupStroke>(), [there], there));
+                PhotoMarkup.Bake(photo.Pixels, photo.Width, photo.Height, Array.Empty<MarkupStroke>(), new[] { there }, there));
             if (!ReferenceEquals(of, _picture.Source) || rotation != _rotation || !_edits.Blurs.Contains(place))
             {
                 return;

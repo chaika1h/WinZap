@@ -92,7 +92,7 @@ public sealed partial class MainWindow
                 _sizeTools.Add(tool);
                 draw.Add(tool);
             }
-            draw.AddRange([null, _undoLine, DoneButton()]);
+            draw.AddRange(new object?[] { null, _undoLine, DoneButton() });
             _drawTools = _bar.Add(draw);
 
             var crop = new List<object?>();
@@ -104,7 +104,7 @@ public sealed partial class MainWindow
                 crop.Add(tool);
             }
             _wholeAgain = new SendTool(FluentIcons.Reset, "", Strings.T("Reset"), () => Undo());
-            crop.AddRange([null, RotateTool(), _wholeAgain, DoneButton()]);
+            crop.AddRange(new object?[] { null, RotateTool(), _wholeAgain, DoneButton() });
             _cropTools = _bar.Add(crop);
 
             TextBlock hint = InfoPieces.Words(Strings.T("Drag over what to hide"), 13, second: true);

@@ -33,9 +33,9 @@ internal sealed record PhotoEdits(
 
     public bool Any => Strokes.Count > 0 || Blurs.Count > 0 || Cropped;
 
-    public PhotoEdits Drawn(MarkupStroke stroke) => this with { Strokes = [.. Strokes, stroke] };
+    public PhotoEdits Drawn(MarkupStroke stroke) => this with { Strokes = (MarkupStroke[])[.. Strokes, stroke] };
 
-    public PhotoEdits Hidden(MarkupRect place) => this with { Blurs = [.. Blurs, place] };
+    public PhotoEdits Hidden(MarkupRect place) => this with { Blurs = (MarkupRect[])[.. Blurs, place] };
 
     public PhotoEdits WithoutLastStroke() => this with { Strokes = Strokes.Take(Strokes.Count - 1).ToArray() };
 
