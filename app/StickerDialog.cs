@@ -159,7 +159,7 @@ internal sealed class StickerDialog
         _root.Changed += Resized;
         try
         {
-            ContentDialogResult result = await _dialog.ShowAsync();
+            ContentDialogResult result = await HeadedDialog.AskAsync(_dialog);
             return result == ContentDialogResult.Primary && _source is StickerSource source
                 ? new StickerWanted(source, _stage.Crop, _trim.Start, _trim.End, _loud && source.Sound)
                 : null;

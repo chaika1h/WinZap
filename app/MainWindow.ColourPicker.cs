@@ -292,7 +292,7 @@ public sealed partial class MainWindow
             XamlRoot = Root.XamlRoot,
             RequestedTheme = Theme.Current,
         };
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+        if (await HeadedDialog.AskAsync(dialog) != ContentDialogResult.Primary)
         {
             return null;
         }

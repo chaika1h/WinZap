@@ -257,7 +257,7 @@ public sealed partial class MainWindow
             DefaultButton = ContentDialogButton.Primary,
         };
 
-        ContentDialogResult result = await dialog.ShowAsync();
+        ContentDialogResult result = await HeadedDialog.AskAsync(dialog);
         if (removeExisting && existing is not null)
         {
             _settings.Reminders.Remove(existing);
@@ -396,7 +396,7 @@ public sealed partial class MainWindow
             CloseButtonText = Strings.T("Close"),
             DefaultButton = ContentDialogButton.Close,
         };
-        await dialog.ShowAsync();
+        await HeadedDialog.AskAsync(dialog);
     }
 
     private static string ReminderSnippet(MessageItem message)

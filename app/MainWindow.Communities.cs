@@ -1053,7 +1053,7 @@ public sealed partial class MainWindow
             CloseButtonText = Strings.T("Cancel"),
             DefaultButton = ContentDialogButton.Close,
         };
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        if (await HeadedDialog.AskAsync(dialog) == ContentDialogResult.Primary)
         {
             Engine.ExitCommunity(community);
         }
@@ -1127,7 +1127,7 @@ public sealed partial class MainWindow
             CloseButtonText = Strings.T("Cancel"),
             DefaultButton = ContentDialogButton.Primary,
         };
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+        if (await HeadedDialog.AskAsync(dialog) != ContentDialogResult.Primary)
         {
             return false;
         }

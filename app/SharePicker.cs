@@ -101,7 +101,7 @@ internal sealed class SharePicker
         _scroll.Loaded += (_, _) => _follows ??= FollowAsync();
         try
         {
-            ContentDialogResult result = await _dialog.ShowAsync();
+            ContentDialogResult result = await HeadedDialog.AskAsync(_dialog);
             return _shared || result == ContentDialogResult.Primary ? _picked?.Source : null;
         }
         finally

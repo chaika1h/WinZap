@@ -46,7 +46,7 @@ public sealed partial class MainWindow
             CloseButtonText = Strings.T("Cancel"),
             DefaultButton = ContentDialogButton.Primary,
         };
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary && key.Text.Trim().Length > 0)
+        if (await HeadedDialog.AskAsync(dialog) == ContentDialogResult.Primary && key.Text.Trim().Length > 0)
         {
             Engine.FindUsername(username, key.Text.Trim());
         }

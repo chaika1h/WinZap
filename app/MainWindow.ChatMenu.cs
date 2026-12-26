@@ -175,7 +175,7 @@ public sealed partial class MainWindow
             CloseButtonText = Strings.T("Cancel"),
             DefaultButton = ContentDialogButton.Close,
         };
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        if (await HeadedDialog.AskAsync(dialog) == ContentDialogResult.Primary)
         {
             Engine.Block(chat.Id, true);
         }
@@ -193,7 +193,7 @@ public sealed partial class MainWindow
             CloseButtonText = Strings.T("Cancel"),
             DefaultButton = ContentDialogButton.Close,
         };
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        if (await HeadedDialog.AskAsync(dialog) == ContentDialogResult.Primary)
         {
             if (_open?.Id == chat.Id)
             {
@@ -296,7 +296,7 @@ public sealed partial class MainWindow
             CloseButtonText = Strings.T("Cancel"),
             DefaultButton = ContentDialogButton.Close,
         };
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        if (await HeadedDialog.AskAsync(dialog) == ContentDialogResult.Primary)
         {
             Engine.ClearChat(chat.Id, keep.IsChecked == true);
             MessageItem.ClearVerifiedFileCache();
@@ -315,7 +315,7 @@ public sealed partial class MainWindow
             CloseButtonText = Strings.T("Cancel"),
             DefaultButton = ContentDialogButton.Close,
         };
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        if (await HeadedDialog.AskAsync(dialog) == ContentDialogResult.Primary)
         {
             Engine.LeaveGroup(chat.Id);
         }

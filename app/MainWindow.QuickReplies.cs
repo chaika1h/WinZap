@@ -118,7 +118,7 @@ public sealed partial class MainWindow
             _settings.Save();
         };
 
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        if (await HeadedDialog.AskAsync(dialog) == ContentDialogResult.Primary)
         {
             SettingsChanged();
         }

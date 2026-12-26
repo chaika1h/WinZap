@@ -271,7 +271,7 @@ public sealed partial class MainWindow
         {
             Engine.GetPrivacy();
         }
-        ContentDialogResult result = await dialog.ShowAsync();
+        ContentDialogResult result = await HeadedDialog.AskAsync(dialog);
         if (result == ContentDialogResult.Primary)
         {
             long seconds = AboutDurations[Math.Max(0, duration.SelectedIndex)].Seconds;

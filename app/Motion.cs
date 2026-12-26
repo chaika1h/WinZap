@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
+using Microsoft.UI.Xaml.Shapes;
 
 namespace WinZap;
 
@@ -149,6 +150,38 @@ internal static class Motion
                 }
             }
         }
+    }
+
+    /// <summary>A dialog on its way out: what darkens the window behind it
+    /// stays gone once it has faded. WinUI has it in a popup of its own, which
+    /// it closes only after it has heard that the dialog left; the fade was
+    /// let go of by then, and now and then the window went dark again for a
+    /// frame in between.</summary>
+    /// <returns>Puts it back, for a dialog that is shown again.</returns>
+    public static Action? VeilGoes(ContentDialog dialog)
+    {
+        if (dialog.XamlRoot is not { } root
+            || VisualTreeHelper.GetOpenPopupsForXamlRoot(root).Select(popup => popup.Child).OfType<Rectangle>().FirstOrDefault() is not { } veil)
+        {
+            return null;
+        }
+        int frames = 0;
+        void Frame(object? sender, object args)
+        {
+            // The first comes before its fade has begun; under that, what it
+            // is by itself doesn't show.
+            if (++frames >= 2)
+            {
+                CompositionTarget.Rendering -= Frame;
+                veil.Opacity = 0;
+            }
+        }
+        CompositionTarget.Rendering += Frame;
+        return () =>
+        {
+            CompositionTarget.Rendering -= Frame;
+            veil.Opacity = 1;
+        };
     }
 
     /// <summary>Where <paramref name="from"/> lies as seen from a card, as a

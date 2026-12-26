@@ -236,9 +236,7 @@ internal sealed class PeopleWindow
         _root.Changed += Resized;
         try
         {
-            Windows.Foundation.IAsyncOperation<ContentDialogResult> asked = _dialog.ShowAsync();
-            Motion.DialogComes(_dialog);
-            ContentDialogResult result = await asked;
+            ContentDialogResult result = await HeadedDialog.AskAsync(_dialog);
             if (!_ask.Many)
             {
                 return _picked is null ? null : new PeopleAnswer(new[] { _picked }, false);

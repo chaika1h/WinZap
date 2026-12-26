@@ -154,7 +154,7 @@ public sealed partial class MainWindow
         pass.PasswordChanged += (_, _) => Validate();
         again.PasswordChanged += (_, _) => Validate();
 
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+        if (await HeadedDialog.AskAsync(dialog) != ContentDialogResult.Primary)
         {
             return null;
         }

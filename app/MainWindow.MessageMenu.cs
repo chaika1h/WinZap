@@ -606,7 +606,7 @@ public sealed partial class MainWindow
             CloseButtonText = Strings.T("Cancel"),
             DefaultButton = ContentDialogButton.Primary,
         };
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        if (await HeadedDialog.AskAsync(dialog) == ContentDialogResult.Primary)
         {
             // Always: the engine's mark for a pin with no end.
             uint days = choices.SelectedIndex switch { 0 => 1, 2 => uint.MaxValue, _ => 7 };
@@ -641,7 +641,7 @@ public sealed partial class MainWindow
             CloseButtonText = Strings.T("Cancel"),
             DefaultButton = ContentDialogButton.Close,
         };
-        ContentDialogResult result = await dialog.ShowAsync();
+        ContentDialogResult result = await HeadedDialog.AskAsync(dialog);
         bool forEveryone = everyone && result == ContentDialogResult.Primary;
         bool forMe = everyone ? result == ContentDialogResult.Secondary : result == ContentDialogResult.Primary;
         if (!forEveryone && !forMe)

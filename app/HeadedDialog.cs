@@ -34,11 +34,29 @@ internal static class HeadedDialog
         return dialog;
     }
 
-    /// <summary>Shows it, as all our dialogs come.</summary>
+    /// <summary>Shows a dialog, as every one of ours comes and goes: not with
+    /// its own ShowAsync.</summary>
     public static async Task<ContentDialogResult> AskAsync(ContentDialog dialog)
     {
-        Windows.Foundation.IAsyncOperation<ContentDialogResult> asked = dialog.ShowAsync();
-        Motion.DialogComes(dialog);
-        return await asked;
+        Action? back = null;
+        void Going(ContentDialog sender, ContentDialogClosingEventArgs args)
+        {
+            if (!args.Cancel)
+            {
+                back = Motion.VeilGoes(dialog);
+            }
+        }
+        dialog.Closing += Going;
+        try
+        {
+            Windows.Foundation.IAsyncOperation<ContentDialogResult> asked = dialog.ShowAsync();
+            Motion.DialogComes(dialog);
+            return await asked;
+        }
+        finally
+        {
+            dialog.Closing -= Going;
+            back?.Invoke();
+        }
     }
 }

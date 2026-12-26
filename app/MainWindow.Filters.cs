@@ -229,7 +229,7 @@ public sealed partial class MainWindow
         };
         bool New() => name.Text.Trim() is { Length: > 0 } text && text != before;
         name.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = New();
-        return await dialog.ShowAsync() == ContentDialogResult.Primary && New() ? name.Text.Trim() : null;
+        return await HeadedDialog.AskAsync(dialog) == ContentDialogResult.Primary && New() ? name.Text.Trim() : null;
     }
 
     private async Task DeleteListAsync(string id, string name)
@@ -244,7 +244,7 @@ public sealed partial class MainWindow
             CloseButtonText = Strings.T("Cancel"),
             DefaultButton = ContentDialogButton.Close,
         };
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        if (await HeadedDialog.AskAsync(dialog) == ContentDialogResult.Primary)
         {
             Engine.DeleteList(id);
         }

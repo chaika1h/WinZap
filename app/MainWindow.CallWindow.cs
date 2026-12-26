@@ -186,7 +186,7 @@ public sealed partial class MainWindow
                 CloseButtonText = Strings.T("Cancel"),
                 DefaultButton = ContentDialogButton.Primary,
             };
-            if (await ask.ShowAsync() != ContentDialogResult.Primary)
+            if (await HeadedDialog.AskAsync(ask) != ContentDialogResult.Primary)
             {
                 return;
             }

@@ -80,7 +80,7 @@ public sealed partial class MainWindow
         {
             dialog.SecondaryButtonText = Strings.T("Security code");
         }
-        if (await dialog.ShowAsync() == ContentDialogResult.Secondary)
+        if (await HeadedDialog.AskAsync(dialog) == ContentDialogResult.Secondary)
         {
             ShowSecurityCode(chat, _allChats.FirstOrDefault(item => item.Id == chat)?.Name ?? Phone.Name(chat));
         }

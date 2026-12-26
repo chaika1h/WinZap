@@ -161,7 +161,7 @@ public sealed partial class MainWindow
             CloseButtonText = Strings.T("Cancel"),
             DefaultButton = ContentDialogButton.Close,
         };
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        if (await HeadedDialog.AskAsync(dialog) == ContentDialogResult.Primary)
         {
             Engine.GroupMember(group, jid, "remove");
         }
@@ -313,7 +313,7 @@ public sealed partial class MainWindow
             tagLine.Text = text.Length > 0 ? text : Strings.T("Member tag appears here");
             dialog.IsPrimaryButtonEnabled = text.Length > 0 && text != label;
         };
-        ContentDialogResult result = await dialog.ShowAsync();
+        ContentDialogResult result = await HeadedDialog.AskAsync(dialog);
         if (remove)
         {
             Engine.SetMemberLabel(group, "");
@@ -412,7 +412,7 @@ public sealed partial class MainWindow
             box.Focus(FocusState.Programmatic);
             box.SelectAll();
         };
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        if (await HeadedDialog.AskAsync(dialog) == ContentDialogResult.Primary)
         {
             Engine.SetGroupText(group, what, box.Text.Trim());
         }
@@ -666,7 +666,7 @@ public sealed partial class MainWindow
             CloseButtonText = Strings.T("Cancel"),
             DefaultButton = ContentDialogButton.Close,
         };
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        if (await HeadedDialog.AskAsync(dialog) == ContentDialogResult.Primary)
         {
             if (_inviteLink is not null)
             {

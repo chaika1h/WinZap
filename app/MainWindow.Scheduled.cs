@@ -332,7 +332,7 @@ public sealed partial class MainWindow
         };
         textBox.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = textBox.Text.Trim().Length > 0;
 
-        ContentDialogResult result = await dialog.ShowAsync();
+        ContentDialogResult result = await HeadedDialog.AskAsync(dialog);
         if (result == ContentDialogResult.Primary)
         {
             DateTime local = custom.At();
@@ -508,7 +508,7 @@ public sealed partial class MainWindow
             CloseButtonText = Strings.T("Close"),
             DefaultButton = ContentDialogButton.Close,
         };
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary && targetChat is not null)
+        if (await HeadedDialog.AskAsync(dialog) == ContentDialogResult.Primary && targetChat is not null)
         {
             await ShowScheduleMessageDialogAsync(targetChat);
         }

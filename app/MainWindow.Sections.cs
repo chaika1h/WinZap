@@ -880,7 +880,7 @@ public sealed partial class MainWindow
             CloseButtonText = Strings.T("Cancel"),
             DefaultButton = ContentDialogButton.Close,
         };
-        return await ask.ShowAsync() == ContentDialogResult.Primary;
+        return await HeadedDialog.AskAsync(ask) == ContentDialogResult.Primary;
     }
 
     // --- events from the engine ------------------------------------------------

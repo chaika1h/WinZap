@@ -121,7 +121,7 @@ public sealed partial class MainWindow
         audioCheck.Checked += (_, _) => SyncPrimary();
         audioCheck.Unchecked += (_, _) => SyncPrimary();
 
-        if (await optionsDialog.ShowAsync() != ContentDialogResult.Primary)
+        if (await HeadedDialog.AskAsync(optionsDialog) != ContentDialogResult.Primary)
         {
             return;
         }
@@ -178,7 +178,7 @@ public sealed partial class MainWindow
         };
         progressDialog.CloseButtonClick += (_, _) => cts.Cancel();
 
-        Task<ContentDialogResult> dialogTask = progressDialog.ShowAsync().AsTask();
+        Task<ContentDialogResult> dialogTask = HeadedDialog.AskAsync(progressDialog);
         int exported = 0;
         int skipped = 0;
         string destRoot = folder.Path;

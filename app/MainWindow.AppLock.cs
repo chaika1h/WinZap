@@ -339,7 +339,7 @@ public sealed partial class MainWindow
         first.PasswordChanged += (_, _) => Check();
         second.PasswordChanged += (_, _) => Check();
         Check();
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+        if (await HeadedDialog.AskAsync(dialog) != ContentDialogResult.Primary)
         {
             return false;
         }
@@ -382,7 +382,7 @@ public sealed partial class MainWindow
                 args.Cancel = true;
             }
         };
-        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+        return await HeadedDialog.AskAsync(dialog) == ContentDialogResult.Primary;
     }
 
     private static string HashPassword(string password)
