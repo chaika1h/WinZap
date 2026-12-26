@@ -188,6 +188,7 @@ public sealed partial class MainWindow
         if (!deep)
         {
             GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, blocking: false);
+            _ = Task.Run(() => MemoryUse.Note("in use"));
             return;
         }
         // Twice: what WinUI holds for a .NET object goes once that has been
@@ -212,5 +213,6 @@ public sealed partial class MainWindow
         {
             Efficiency.EmptyWorkingSet();
         }
+        _ = Task.Run(() => MemoryUse.Note("out of sight"));
     }
 }
