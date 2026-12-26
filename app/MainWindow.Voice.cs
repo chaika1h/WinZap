@@ -894,24 +894,26 @@ public sealed partial class MainWindow
     private async Task<bool> StartCaptureSegmentAsync()
     {
         _capture = new MediaCapture();
-        var setup = new MediaCaptureInitializationSettings
-        {
-            StreamingCaptureMode = StreamingCaptureMode.Audio,
-        };
-        if (_settings.Microphone.Length > 0)
-        {
-            setup.AudioDeviceId = _settings.Microphone;
-        }
-        await _capture.InitializeAsync(setup);
         string seg = Path.Combine(Path.GetTempPath(), $"WinZap seg {Guid.NewGuid():N}.wav");
-        File.WriteAllBytes(seg, []);
-        StorageFile file = await StorageFile.GetFileFromPathAsync(seg);
-        MediaEncodingProfile profile = MediaEncodingProfile.CreateWav(AudioEncodingQuality.Medium);
-        profile.Audio = AudioEncodingProperties.CreatePcm(48000, 1, 16);
-        await _capture.StartRecordToStorageFileAsync(profile, file);
+        await RecordToAsync(_capture, _settings.Microphone, seg);
         _recordCurrentSegment = seg;
         _recordSegments.Add(seg);
         return true;
+    }
+
+    /// <summary>A microphone (Windows' own choice, if empty) into a file.</summary>
+    internal static async Task RecordToAsync(MediaCapture capture, string microphone, string path)
+    {
+        var setup = new MediaCaptureInitializationSettings { StreamingCaptureMode = StreamingCaptureMode.Audio };
+        if (microphone.Length > 0)
+        {
+            setup.AudioDeviceId = microphone;
+        }
+        await capture.InitializeAsync(setup);
+        File.WriteAllBytes(path, []);
+        MediaEncodingProfile profile = MediaEncodingProfile.CreateWav(AudioEncodingQuality.Medium);
+        profile.Audio = AudioEncodingProperties.CreatePcm(48000, 1, 16);
+        await capture.StartRecordToStorageFileAsync(profile, await StorageFile.GetFileFromPathAsync(path));
     }
 
     private async Task StopCaptureSegmentAsync()
@@ -1049,7 +1051,7 @@ public sealed partial class MainWindow
 
     /// <summary>Reads the latest 16-bit PCM samples from the active WAV file
     /// without locking it: their loudness (RMS), 0 when there are none.</summary>
-    private static double SampleWavTailLoudness(string path)
+    internal static double SampleWavTailLoudness(string path)
     {
         try
         {

@@ -10,7 +10,7 @@ using Windows.UI.ViewManagement;
 namespace WinZap;
 
 /// <summary>
-/// Light, dark or Windows' own (Settings > Chats > Theme, as WhatsApp's),
+/// Light, dark or Windows' own (Settings > Appearance),
 /// followed while WinZap runs, PowerToys' Light Switch included: everything
 /// on screen changes with it, the title bar's buttons too, through a quick
 /// fade from the old look to the new.
@@ -28,6 +28,7 @@ public sealed partial class MainWindow
         ElementTheme first = WantedTheme();
         Theme.Current = first;
         Root.RequestedTheme = first;
+        ControlColours.Follow();
         // Windows switched between light and dark (by hand, on a schedule,
         // or by PowerToys).
         _uiSettings.ColorValuesChanged += (_, _) => DispatcherQueue.TryEnqueue(() =>
@@ -406,44 +407,4 @@ public sealed partial class MainWindow
 
     /// <summary>The minimize, maximize and close buttons in the theme's colours.</summary>
     private void TitleBarFor(ElementTheme theme) => Theme.TitleBar(AppWindow, theme);
-
-    // --- Settings > Chats > Theme -----------------------------------------------
-
-    private static string ThemeLabel(string theme) => theme switch
-    {
-        "light" => Strings.T("Light"),
-        "dark" => Strings.T("Dark"),
-        _ => Strings.T("System default"),
-    };
-
-    /// <summary>WhatsApp's Theme box: Light, Dark or System default.</summary>
-    private async Task ChooseThemeAsync()
-    {
-        var choices = new RadioButtons();
-        (string Value, string Label)[] options = [("light", Strings.T("Light")), ("dark", Strings.T("Dark")), ("system", Strings.T("System default"))];
-        foreach ((string _, string label) in options)
-        {
-            choices.Items.Add(label);
-        }
-        string current = _settings.Theme is "light" or "dark" ? _settings.Theme : "system";
-        choices.SelectedIndex = Array.FindIndex(options, option => option.Value == current);
-        var dialog = new ContentDialog
-        {
-            XamlRoot = Content.XamlRoot,
-            RequestedTheme = Theme.Current,
-            Title = Strings.T("Theme"),
-            Content = choices,
-            PrimaryButtonText = Strings.T("OK"),
-            CloseButtonText = Strings.T("Cancel"),
-            DefaultButton = ContentDialogButton.Primary,
-        };
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary || choices.SelectedIndex < 0)
-        {
-            return;
-        }
-        _settings.Theme = options[choices.SelectedIndex].Value;
-        _settings.Save();
-        RefreshChatsPage();
-        await SwitchThemeAsync(WantedTheme(), animate: true);
-    }
 }

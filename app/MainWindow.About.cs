@@ -17,11 +17,6 @@ public sealed partial class MainWindow
     /// <summary>When the about ends, in seconds since 1970; 0 when it stays.</summary>
     private long _aboutUntil;
 
-    /// <summary>The Profile page's About row, while the page is open.</summary>
-    private TextBlock? _aboutRowText;
-    private TextBlock? _aboutRowEmoji;
-    private TextBlock? _aboutRowUntil;
-
     private const int AboutMax = 139;
 
     /// <summary>WhatsApp's ready-made abouts.</summary>
@@ -52,65 +47,6 @@ public sealed partial class MainWindow
         "🏋️", "⚽", "🎮", "🍕", "☕", "✈️", "🚗", "🌴", "🌙", "⏰",
         "🟢", "🔴", "🟡", "🔕", "📵", "🤫", "🎂", "🎓", "🏖️", "🌟",
     ];
-
-    /// <summary>The About row on the Profile page: the emoji (a smiley when
-    /// there is none), the text, a pencil, and how long it lasts.</summary>
-    private FrameworkElement AboutRow()
-    {
-        var panel = new StackPanel { Spacing = 4 };
-        var row = new Grid { ColumnSpacing = 12, MinHeight = 40, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        _aboutRowEmoji = new TextBlock { FontSize = 20, VerticalAlignment = VerticalAlignment.Center };
-        row.Children.Add(_aboutRowEmoji);
-        _aboutRowText = new TextBlock { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
-        Grid.SetColumn(_aboutRowText, 1);
-        row.Children.Add(_aboutRowText);
-        Button edit = IconButton("", Strings.T("Edit"), () => _ = EditAboutAsync(), 16);
-        Grid.SetColumn(edit, 2);
-        row.Children.Add(edit);
-        Cursors.Clickable(row);
-        row.Tapped += (_, args) =>
-        {
-            if (args.OriginalSource is not Button)
-            {
-                _ = EditAboutAsync();
-            }
-        };
-        panel.Children.Add(row);
-        _aboutRowUntil = new TextBlock
-        {
-            Style = Res<Style>("CaptionTextBlockStyle"),
-            Foreground = Res<Brush>("TextFillColorSecondaryBrush"),
-        };
-        panel.Children.Add(_aboutRowUntil);
-        AboutChanged();
-        return panel;
-    }
-
-    /// <summary>Our about changed (or arrived): the Settings card and Profile page follow.</summary>
-    private void AboutChanged()
-    {
-        if (_meAbout is not null)
-        {
-            _meAbout.Text = _aboutEmoji.Length > 0 ? $"{_aboutEmoji} {_aboutText}".Trim() : _aboutText;
-            _meAbout.Visibility = _meAbout.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        }
-        if (_aboutRowText is null || _aboutRowEmoji is null || _aboutRowUntil is null)
-        {
-            return;
-        }
-        bool empty = _aboutText.Length == 0 && _aboutEmoji.Length == 0;
-        _aboutRowEmoji.Text = _aboutEmoji.Length > 0 ? _aboutEmoji : "☺";
-        _aboutRowEmoji.Opacity = _aboutEmoji.Length > 0 ? 1 : 0.6;
-        _aboutRowText.Text = empty ? Strings.T("What's happening?") : _aboutText;
-        _aboutRowText.Opacity = _aboutText.Length > 0 ? 1 : 0.6;
-        _aboutRowUntil.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
-        _aboutRowUntil.Text = _aboutUntil > 0
-            ? Strings.T("Ends") + ": " + EndsText(DateTimeOffset.FromUnixTimeSeconds(_aboutUntil).LocalDateTime)
-            : Strings.T("Until I change it");
-    }
 
     private static string EndsText(DateTime when) =>
         when.Date == DateTime.Today ? when.ToString("t")
@@ -329,7 +265,7 @@ public sealed partial class MainWindow
         privacy.Click += (_, _) =>
         {
             dialog.Hide();
-            OpenSettingsPage(Strings.T("Privacy"), BuildPrivacySection);
+            OpenSettings(SettingsIndex.Privacy, "aboutseen");
         };
         if (_privacy.Count == 0)
         {
@@ -343,7 +279,7 @@ public sealed partial class MainWindow
             _aboutText = box.Text.Trim();
             _aboutEmoji = emoji;
             _aboutUntil = seconds > 0 ? DateTimeOffset.UtcNow.ToUnixTimeSeconds() + seconds : 0;
-            AboutChanged();
+            SettingsChanged();
         }
         else if (result == ContentDialogResult.Secondary)
         {
@@ -351,7 +287,7 @@ public sealed partial class MainWindow
             _aboutText = "";
             _aboutEmoji = "";
             _aboutUntil = 0;
-            AboutChanged();
+            SettingsChanged();
         }
     }
 }

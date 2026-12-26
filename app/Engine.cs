@@ -574,7 +574,8 @@ internal static unsafe class Engine
 
     /// <summary>Removes downloaded media files on disk (for one chat or all, optionally older than N days)
     /// while keeping message records intact.</summary>
-    public static void ClearMediaCache(string? chat = null, uint? olderThanDays = null)
+    /// <param name="id">One message's file alone.</param>
+    public static void ClearMediaCache(string? chat = null, uint? olderThanDays = null, string? id = null)
     {
         var obj = new JsonObject { ["cmd"] = "clear_media_cache" };
         if (chat is not null)
@@ -584,6 +585,10 @@ internal static unsafe class Engine
         if (olderThanDays is uint days)
         {
             obj["older_than_days"] = days;
+        }
+        if (id is not null)
+        {
+            obj["id"] = id;
         }
         Send(obj);
     }

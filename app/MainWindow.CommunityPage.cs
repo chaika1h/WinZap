@@ -89,14 +89,9 @@ public sealed partial class MainWindow
         };
         var header = new Grid { Height = InfoHeaderHeight, Children = { _communityPageTitle, _communityPageBack, more, line } };
 
-        var body = new StackPanel { MaxWidth = CommunityWidth, Margin = new Thickness(24, 4, 24, 28) };
+        var body = new StackPanel { Margin = new Thickness(24, 4, 24, 28) };
         _communityPageRows = new KeptRows(body);
-        _communityPageScroll = new ScrollViewer
-        {
-            Content = body,
-            HorizontalScrollMode = ScrollMode.Disabled,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-        };
+        _communityPageScroll = MiddleColumn(body, CommunityWidth);
         _communityPageScroll.ViewChanged += (_, _) =>
         {
             double at = _communityPageScroll.VerticalOffset;
@@ -403,7 +398,7 @@ public sealed partial class MainWindow
             tiles.Add(Tile(FluentIcons.PersonAdd, Strings.T("Invite members"), () =>
             {
                 ShowCommunityInfo(community);
-                ShowInvitePage(community, CommunityName(community));
+                ShowInvitePage(community, CommunityName(community), community: true);
             }).View);
         }
         tiles.Add(Tile(FluentIcons.Info, Strings.T("Info"), () =>
@@ -539,6 +534,10 @@ public sealed partial class MainWindow
         public void Show(List<JsonElement> groups)
         {
             _groups = groups;
+            foreach (string gone in _made.Keys.Except(groups.Select(group => Text(group, "id"))).ToList())
+            {
+                _made.Remove(gone);
+            }
             _count.Text = groups.Count.ToString(System.Globalization.CultureInfo.CurrentCulture);
             // Kept while it is written in, though they became fewer.
             _field.Visibility = groups.Count > First + 1 || _search.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -588,12 +587,17 @@ public sealed partial class MainWindow
             uint members = MembersOf(group);
             return new ListRow(id, $"{name}\n{members}\n{_app.PictureStamp(id)}", () =>
             {
-                bool open = _made.TryGetValue(id, out JoinRow? before) && before.IsOpen;
+                JoinRow? before = _made.GetValueOrDefault(id);
                 var row = new JoinRow(_app, Community, id, name, members, opens: Opens);
                 _made[id] = row;
-                if (open)
+                if (before is { IsOpen: true })
                 {
                     row.OpenAtOnce();
+                }
+                else if (before is { Waits: true })
+                {
+                    // Clicked, and its answer is still to come: to this one.
+                    row.Wait();
                 }
                 return row.View;
             }, name: name);
@@ -655,6 +659,9 @@ public sealed partial class MainWindow
 
         public bool IsOpen => _fold.IsOpen;
 
+        /// <summary>It was clicked, and opens once there is something in it.</summary>
+        public bool Waits => _waiting;
+
         public JoinRow(MainWindow app, string community, string id, string name, uint members, Action<JoinRow> opens)
         {
             _app = app;
@@ -706,10 +713,15 @@ public sealed partial class MainWindow
                 return;
             }
             // Opened once there is something in it: as high as it will be.
+            Wait();
+            Engine.CommunityGroupPreview(_community, _id);
+        }
+
+        public void Wait()
+        {
             _waiting = true;
             _ring.IsActive = true;
             _chevron.Visibility = Visibility.Collapsed;
-            Engine.CommunityGroupPreview(_community, _id);
         }
 
         /// <summary>Made anew while it was open, for something else on it.</summary>
@@ -782,19 +794,10 @@ public sealed partial class MainWindow
             _join = new Button { Style = Res<Style>("AccentButtonStyle"), MinWidth = 108, VerticalAlignment = VerticalAlignment.Center };
             _join.Click += (_, _) => _app.JoinGroup(_community, _id);
             _waits = InfoPieces.Words(Strings.T("Its admins will answer"), 12.5, second: true);
-            var foot = new Grid
-            {
-                ColumnSpacing = 12,
-                ColumnDefinitions =
-                {
-                    new ColumnDefinition { Width = GridLength.Auto },
-                    new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
-                    new ColumnDefinition { Width = GridLength.Auto },
-                },
-                Children = { _join, _waits },
-            };
-            Grid.SetColumn(_join, 2);
-            Grid.SetColumn(_waits, 2);
+            // One beside the other: with no faces, the month begins where the
+            // words over it do.
+            var who = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, VerticalAlignment = VerticalAlignment.Center };
+            Grid foot = InfoPieces.TwoEnds(12, who, new Grid { Children = { _join, _waits } });
             if (!failed)
             {
                 List<FrameworkElement> faces = preview.GetProperty("faces").EnumerateArray()
@@ -804,15 +807,13 @@ public sealed partial class MainWindow
                     .ToList();
                 if (faces.Count > 0)
                 {
-                    foot.Children.Add(InfoPieces.Few(faces, 24));
+                    who.Children.Add(InfoPieces.Few(faces, 24));
                 }
                 long created = preview.GetProperty("created").GetInt64();
                 if (created > 0)
                 {
                     string month = Format.InMonth(created);
-                    TextBlock since = InfoPieces.Words(Strings.F($"Created in {month}"), 12.5, second: true);
-                    Grid.SetColumn(since, 1);
-                    foot.Children.Add(since);
+                    who.Children.Add(InfoPieces.Words(Strings.F($"Created in {month}"), 12.5, second: true));
                 }
             }
             _inside.Children.Add(foot);
@@ -903,10 +904,9 @@ public sealed partial class MainWindow
             _groupAsked = null;
             _communityJoin?.Say();
         }
-        if (_newCommunityPending is not null && (why == offline || why.StartsWith("Couldn't create the community", StringComparison.Ordinal)))
+        if (_newCommunity?.Asked is not null && (why == offline || why.StartsWith("Couldn't create the community", StringComparison.Ordinal)))
         {
-            _newCommunityPending = null;
-            _newCommunity?.Failed(Strings.T(why == offline ? offline : "Couldn't create the community"));
+            _newCommunity.Failed(Strings.T(why == offline ? offline : "Couldn't create the community"));
         }
     }
 }

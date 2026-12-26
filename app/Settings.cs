@@ -37,7 +37,7 @@ public sealed class Settings
     /// WhatsApp's media auto-download; off, they download when opened.</summary>
     public bool AutoDownloadPhotos { get; set; } = true;
 
-    /// <summary>Settings > Chats > Media auto-download, past photos (voice
+    /// <summary>Settings > Chats > Download by themselves, past photos (voice
     /// messages always come by themselves).</summary>
     public bool AutoDownloadAudio { get; set; } = true;
     public bool AutoDownloadVideos { get; set; } = true;
@@ -66,7 +66,7 @@ public sealed class Settings
     public int WallpaperDim { get; set; }
     public bool Doodles { get; set; }
 
-    /// <summary>Settings > Chats > App colour: "" WhatsApp's green, "accent"
+    /// <summary>Settings > Appearance: "" WhatsApp's green, "accent"
     /// the Windows accent, "chat" the default chat theme's colour, or a
     /// colour ("#RRGGBB").</summary>
     public string AppColour { get; set; } = "";

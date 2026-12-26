@@ -1731,7 +1731,7 @@ public sealed partial class MessageItem : INotifyPropertyChanged
     /// <summary>Blue once read; otherwise the time's own colour.</summary>
     public Brush? TickBrush => Status >= 3 ? ReadBrush : BubbleSubtleBrush;
 
-    // --- our bubbles' colour (Settings > Chats > Default chat theme) -----------
+    // --- our bubbles' colour (Settings > Appearance) -----------
 
     /// <summary>A chosen colour for our bubbles, for the theme on screen
     /// (the Windows accent among them); null: WhatsApp's own.</summary>
@@ -1763,10 +1763,27 @@ public sealed partial class MessageItem : INotifyPropertyChanged
             return;
         }
         _brushedFor = color;
-        bool light = LightBubble(color);
+        (Windows.UI.Color text, Windows.UI.Color subtle) = WordsOn(color);
         _bubble = new SolidColorBrush(color);
-        _bubbleText = new SolidColorBrush(light ? ColorHelper.FromArgb(0xE6, 0, 0, 0) : ColorHelper.FromArgb(0xFF, 0xFF, 0xFF, 0xFF));
-        _bubbleSubtle = new SolidColorBrush(light ? ColorHelper.FromArgb(0x8F, 0, 0, 0) : ColorHelper.FromArgb(0xB3, 0xFF, 0xFF, 0xFF));
+        _bubbleText = new SolidColorBrush(text);
+        _bubbleSubtle = new SolidColorBrush(subtle);
+    }
+
+    /// <summary>The words and dim words on a bubble of a colour.</summary>
+    private static (Windows.UI.Color Text, Windows.UI.Color Subtle) WordsOn(Windows.UI.Color color) => LightBubble(color)
+        ? (ColorHelper.FromArgb(0xE6, 0, 0, 0), ColorHelper.FromArgb(0x8F, 0, 0, 0))
+        : (ColorHelper.FromArgb(0xFF, 0xFF, 0xFF, 0xFF), ColorHelper.FromArgb(0xB3, 0xFF, 0xFF, 0xFF));
+
+    /// <summary>What a bubble of ours would be in, a colour chosen or none,
+    /// whatever the open chat's is.</summary>
+    internal static (Windows.UI.Color Fill, Windows.UI.Color Text, Windows.UI.Color Subtle) OwnColours(Windows.UI.Color? chosen)
+    {
+        if (chosen is not Windows.UI.Color color || LooksOurs(color))
+        {
+            return (WaOut.Color, WaText.Color, WaMeta.Color);
+        }
+        (Windows.UI.Color text, Windows.UI.Color subtle) = WordsOn(color);
+        return (color, text, subtle);
     }
 
     // WhatsApp's own bubble colours (its colour tables), light and dark: our
@@ -1810,8 +1827,9 @@ public sealed partial class MessageItem : INotifyPropertyChanged
     /// Classic green (the same green). On dark, Classic stays the pale green
     /// its swatch shows, as every pale colour does; WhatsApp's deep green is
     /// Default's.</summary>
-    private static bool WhatsAppBubble =>
-        CustomBubble is not Windows.UI.Color chosen || (!Dark && chosen.R == 0xD9 && chosen.G == 0xFD && chosen.B == 0xD3);
+    private static bool WhatsAppBubble => CustomBubble is not Windows.UI.Color chosen || LooksOurs(chosen);
+
+    private static bool LooksOurs(Windows.UI.Color chosen) => !Dark && chosen.R == 0xD9 && chosen.G == 0xFD && chosen.B == 0xD3;
 
     public static Brush? OwnBubbleBrush
     {

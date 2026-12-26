@@ -15,8 +15,6 @@ namespace WinZap;
 public sealed partial class MainWindow
 {
     private bool _backupBusy;
-    private Button? _backupExportBtn;
-    private Button? _backupImportBtn;
 
     private async Task ExportArchiveBackupAsync()
     {
@@ -166,14 +164,7 @@ public sealed partial class MainWindow
     private void SetBackupBusy(bool busy)
     {
         _backupBusy = busy;
-        if (_backupExportBtn is not null)
-        {
-            _backupExportBtn.IsEnabled = !busy;
-        }
-        if (_backupImportBtn is not null)
-        {
-            _backupImportBtn.IsEnabled = !busy;
-        }
+        SettingsChanged();
     }
 
     private void BackupResultArrived(JsonElement json)

@@ -421,45 +421,17 @@ public sealed partial class MainWindow
     /// handed to <paramref name="then"/> (a photo for a chat: square).</summary>
     private async Task TakePictureAsync(Func<StorageFile, Task>? then = null)
     {
-        var capture = new MediaCapture();
-        MediaPlayerElement? player = null;
+        CameraView? camera = null;
         try
         {
-            var setup = new MediaCaptureInitializationSettings
-            {
-                StreamingCaptureMode = StreamingCaptureMode.Video,
-                SharingMode = MediaCaptureSharingMode.ExclusiveControl,
-                MemoryPreference = MediaCaptureMemoryPreference.Cpu,
-            };
             // The camera chosen in Settings, Video and audio.
-            if (_settings.Camera.Length > 0)
-            {
-                setup.VideoDeviceId = _settings.Camera;
-            }
-            await capture.InitializeAsync(setup);
-            MediaFrameSource? source = capture.FrameSources.Values
-                .Where(candidate => candidate.Info.SourceKind == MediaFrameSourceKind.Color)
-                .OrderBy(candidate => candidate.Info.MediaStreamType == MediaStreamType.VideoPreview ? 0 : 1)
-                .FirstOrDefault();
-            if (source is null)
-            {
-                throw new InvalidOperationException(Strings.T("No camera was found."));
-            }
-            player = new MediaPlayerElement
-            {
-                AutoPlay = true,
-                Stretch = Stretch.UniformToFill,
-                Source = MediaSource.CreateFromMediaFrameSource(source),
-                // A mirror, as a camera facing us is shown.
-                RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5),
-                RenderTransform = new ScaleTransform { ScaleX = -1 },
-            };
+            camera = await CameraView.OpenAsync(_settings.Camera);
             var frame = new Border
             {
                 Width = 320,
                 Height = 320,
                 CornerRadius = new CornerRadius(then is null ? 160 : 8),
-                Child = player,
+                Child = camera.Picture,
                 HorizontalAlignment = HorizontalAlignment.Center,
             };
             var dialog = new ContentDialog
@@ -478,7 +450,7 @@ public sealed partial class MainWindow
             }
             string path = Path.Combine(Path.GetTempPath(), "WinZap camera.jpg");
             StorageFile file = await StorageFile.GetFileFromPathAsync(await CreateEmpty(path));
-            await capture.CapturePhotoToStorageFileAsync(ImageEncodingProperties.CreateJpeg(), file);
+            await camera.Capture.CapturePhotoToStorageFileAsync(ImageEncodingProperties.CreateJpeg(), file);
             await (then ?? SendPictureAsync)(file);
         }
         catch (Exception error)
@@ -488,12 +460,7 @@ public sealed partial class MainWindow
         }
         finally
         {
-            if (player?.Source is MediaSource media)
-            {
-                player.Source = null;
-                media.Dispose();
-            }
-            capture.Dispose();
+            camera?.Dispose();
         }
     }
 }

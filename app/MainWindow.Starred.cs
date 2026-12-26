@@ -624,7 +624,7 @@ public sealed partial class MainWindow
     }
 
     /// <summary>A row on screen brings its photo or video as the chat would
-    /// (Settings > Chats > Media auto-download), or a video's preview.</summary>
+    /// (Settings > Chats > Download by themselves), or a video's preview.</summary>
     private void FetchStarredMedia(MessageItem message)
     {
         if (!(message.IsPicture || message.IsVideo) || message.MediaPath.Length > 0 || message.Unavailable.Length > 0)

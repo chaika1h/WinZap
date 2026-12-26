@@ -349,24 +349,6 @@ internal static class Sounds
         return (false, null);
     }
 
-    /// <summary>The display name of the chosen ringtone, for Settings > Notifications.</summary>
-    public static string RingtoneName(string? key)
-    {
-        string normalized = NormalizeRingtoneKey(key);
-        if (TryCustomPath(normalized, out string customPath))
-        {
-            return CustomLabel(customPath);
-        }
-        return normalized switch
-        {
-            "none" => Strings.T("None"),
-            "ringin" => Strings.T("Classic Ring"),
-            "winzap" => Strings.T("WinZap Ring"),
-            string ring when TryRingNumber(ring, out int number) => RingtoneLabel(number),
-            _ => RingtoneLabel(1),
-        };
-    }
-
     private static string RingtoneLabel(int index) => index == 1
         ? Strings.T("Ring 1 (Default)")
         : Strings.F($"Ring {index}");

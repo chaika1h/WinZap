@@ -39,6 +39,24 @@ internal static class Ui
         return button;
     }
 
+    /// <summary>A column down the middle of what scrolls it, this wide where
+    /// there is room for it. Its width is said outright: with only a greatest
+    /// one, the scroller puts it where the width of its own words would be in
+    /// the middle, which was another place for every name it showed.</summary>
+    public static ScrollViewer MiddleColumn(FrameworkElement column, double wide)
+    {
+        column.HorizontalAlignment = HorizontalAlignment.Center;
+        var scroll = new ScrollViewer
+        {
+            Content = column,
+            HorizontalScrollMode = ScrollMode.Disabled,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        };
+        scroll.SizeChanged += (_, args) =>
+            column.Width = Math.Clamp(args.NewSize.Width - column.Margin.Left - column.Margin.Right, 0, wide);
+        return scroll;
+    }
+
     /// <summary>A path's own words ("M9 5v2h6…") as what a Path draws.</summary>
     public static Geometry ShapeOf(string data) =>
         (Geometry)Microsoft.UI.Xaml.Markup.XamlBindingHelper.ConvertValue(typeof(Geometry), data);

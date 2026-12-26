@@ -860,13 +860,16 @@ pub enum Command {
     },
     /// Computes local database and per-chat cached media usage: emits `storage_stats`.
     GetStorageStats,
-    /// Removes downloaded media files on disk (for one chat or all, optionally older than N days)
+    /// Removes downloaded media files on disk (for one chat or all, optionally older than N days;
+    /// or one message's, by its chat and id)
     /// while keeping message records intact: emits updated `storage_stats`.
     ClearMediaCache {
         #[serde(default)]
         chat: Option<String>,
         #[serde(default)]
         older_than_days: Option<u32>,
+        #[serde(default)]
+        id: Option<String>,
     },
     /// Checkpoints WAL and compacts SQLite archive database (`VACUUM`): emits updated `storage_stats`.
     VacuumDatabase,
@@ -1157,7 +1160,7 @@ enum Event<'a> {
         settings: Vec<(String, String)>,
     },
     BlockedPeople {
-        people: Vec<people::ContactEntry>,
+        people: Vec<settings::BlockedPerson>,
     },
     /// Who a "My contacts except…" setting leaves out.
     PrivacyList {
@@ -1388,6 +1391,8 @@ enum Event<'a> {
     },
     CommunityCreated {
         community: &'a str,
+        /// As it was asked for.
+        name: &'a str,
     },
     CommunityLeft {
         community: &'a str,
@@ -1990,7 +1995,7 @@ struct Engine {
     online_at: i64,
     /// Back after time away: chats catch up from the phone.
     catch_up: Option<phone_history::CatchUp>,
-    /// The people we blocked, as phone-number ids.
+    /// The people we blocked, as phone-number ids where those are known.
     blocked: HashSet<String>,
     dir: PathBuf,
     /// The archive's and the session's key (vault.rs).
@@ -2736,8 +2741,18 @@ impl Engine {
                     self.get_profile();
                 }
                 Input::Blocklist(entries) => {
-                    self.blocked = entries.iter().map(|(id, _)| id.clone()).collect();
+                    // By their number where it is known, as their chats are:
+                    // WhatsApp lists them by their private ids.
+                    let mut known = Vec::with_capacity(entries.len());
                     for (id, username) in entries {
+                        let id = match id.parse::<Jid>() {
+                            Ok(jid) => self.person_id(&jid).await,
+                            Err(_) => id,
+                        };
+                        known.push((id, username));
+                    }
+                    self.blocked = known.iter().map(|(id, _)| id.clone()).collect();
+                    for (canonical, username) in known {
                         let Some(handle) = username
                             .as_deref()
                             .map(|u| u.trim().trim_start_matches('@'))
@@ -2745,10 +2760,6 @@ impl Engine {
                         else {
                             continue;
                         };
-                        let canonical = id
-                            .parse::<Jid>()
-                            .map(|jid| self.chat_id(&jid))
-                            .unwrap_or(id);
                         if !self.is_me(&canonical)
                             && self.store.contact(&canonical).is_none()
                             && self
@@ -2759,6 +2770,7 @@ impl Engine {
                             let _ = self.store.set_name(&canonical, &format!("@{handle}"));
                         }
                     }
+                    self.send_blocked();
                     self.chats_changed();
                 }
                 Input::Blocked { chat, blocked } => {
@@ -3067,7 +3079,8 @@ impl Engine {
             Command::ClearMediaCache {
                 chat,
                 older_than_days,
-            } => self.clear_media_cache(chat, older_than_days),
+                id,
+            } => self.clear_media_cache(chat, older_than_days, id),
             Command::VacuumDatabase => self.vacuum_database(),
             Command::ExportBackup { path, password } => self.export_backup(path, password),
             Command::ImportBackup { path, password } => self.import_backup(path, password),

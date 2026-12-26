@@ -1,7 +1,6 @@
 //! The profile and settings page: our name, about and picture, who sees
 //! what of us, and the people we blocked.
 
-use super::people::ContactEntry;
 use super::*;
 
 impl Engine {
@@ -110,15 +109,21 @@ impl Engine {
     }
 
     pub(super) fn send_blocked(&self) {
-        let mut people: Vec<ContactEntry> = self
+        let mut people: Vec<BlockedPerson> = self
             .blocked
             .iter()
-            .map(|id| ContactEntry {
-                id: id.clone(),
-                name: self.name_of(id),
-            })
+            .map(|id| blocked_person(&self.store, id))
             .collect();
-        people.sort_by_key(|person| person.name.to_lowercase());
+        // Those with a name first, then by number, then who is neither.
+        people.sort_by_key(|person| {
+            (
+                person.name.is_empty(),
+                person.name.to_lowercase(),
+                person.number.is_empty(),
+                person.number.clone(),
+                person.id.clone(),
+            )
+        });
         self.emit.emit(&Event::BlockedPeople { people });
     }
 
@@ -186,21 +191,13 @@ impl Engine {
             stat.0 = stat.0.saturating_add(size);
             stat.1 = stat.1.saturating_add(1);
 
-            let display_name = if !entry.file_name.is_empty() {
-                entry.file_name
-            } else {
-                path.file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or(&entry.kind)
-                    .to_owned()
-            };
             let chat_name = resolve_chat(&entry.chat, &mut chat_names);
             largest.push(LargeMediaStat {
                 chat: entry.chat.clone(),
                 chat_name,
                 id: entry.id,
                 kind: entry.kind,
-                name: display_name,
+                name: entry.file_name,
                 path: entry.media_path,
                 bytes: size,
                 ts: entry.ts,
@@ -233,7 +230,22 @@ impl Engine {
         });
     }
 
-    pub(super) fn clear_media_cache(&mut self, chat: Option<String>, older_than_days: Option<u32>) {
+    pub(super) fn clear_media_cache(
+        &mut self,
+        chat: Option<String>,
+        older_than_days: Option<u32>,
+        id: Option<String>,
+    ) {
+        // One message's file alone (none, if it has none any more).
+        let only = id.map(|id| {
+            self.store
+                .downloaded_media_entries()
+                .unwrap_or_default()
+                .into_iter()
+                .find(|entry| entry.id == id && Some(&entry.chat) == chat.as_ref())
+                .map(|entry| entry.media_path)
+                .unwrap_or_default()
+        });
         let before_ts = older_than_days.map(|days| {
             let now = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -280,7 +292,8 @@ impl Engine {
         let paths = match self
             .store
             .clear_media_paths(chat.as_deref(), before_ts, |raw| {
-                is_managed(std::path::Path::new(raw))
+                only.as_deref().is_none_or(|path| path == raw)
+                    && is_managed(std::path::Path::new(raw))
             }) {
             Ok(paths) => paths,
             Err(error) => {
@@ -446,12 +459,48 @@ pub(super) struct ChatStorageStat {
     pub files: u32,
 }
 
+/// Somebody we blocked. WhatsApp lists them by a private id (@lid), which
+/// says nothing to anybody: they are sent by what is known of them.
+#[derive(Debug, PartialEq, Serialize)]
+pub(super) struct BlockedPerson {
+    pub id: String,
+    /// The address book's name, or the one they chose; empty for neither.
+    pub name: String,
+    /// Their number's id; empty when it isn't known.
+    pub number: String,
+}
+
+fn blocked_person(store: &Store, id: &str) -> BlockedPerson {
+    let number = if id.ends_with("@s.whatsapp.net") {
+        id.to_owned()
+    } else {
+        store.alias(id).unwrap_or_default()
+    };
+    let known = |id: &str| store.contact(id).or_else(|| store.name(id));
+    let name = known(id)
+        .or_else(|| known(&number))
+        .filter(|name| {
+            // One that is only the id's or the number's digits is no name.
+            let digits = name.trim_start_matches('+');
+            [id, &number]
+                .iter()
+                .all(|id| id.split('@').next() != Some(digits))
+        })
+        .unwrap_or_default();
+    BlockedPerson {
+        id: id.to_owned(),
+        name,
+        number,
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub(super) struct LargeMediaStat {
     pub chat: String,
     pub chat_name: String,
     pub id: String,
     pub kind: String,
+    /// A document's own name; empty for what has none.
     pub name: String,
     pub path: String,
     pub bytes: u64,
@@ -503,4 +552,35 @@ fn dir_size(path: &std::path::Path) -> u64 {
         }
     }
     total
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The settings page listed blocked people as "123456@lid".
+    #[test]
+    fn a_blocked_person_is_told_of_by_name_and_number_never_by_a_private_id() {
+        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        let person = |id: &str| {
+            let BlockedPerson { name, number, .. } = blocked_person(&store, id);
+            (name, number)
+        };
+        let (known, lid) = ("905550001122@s.whatsapp.net", "100000000000001@lid");
+        // Nothing is known of either yet.
+        assert_eq!(person(lid), (String::new(), String::new()));
+        assert_eq!(person(known), (String::new(), known.to_owned()));
+        // The name they chose; a name that is their number is none.
+        store.set_name(lid, "Deniz").unwrap();
+        store.set_name(known, "+905550001122").unwrap();
+        assert_eq!(person(lid), ("Deniz".to_owned(), String::new()));
+        assert_eq!(person(known), (String::new(), known.to_owned()));
+        // Once the two are known to be one person, the address book's name.
+        store.set_alias("100000000000002@lid", known).unwrap();
+        store.set_contact(known, Some("Deniz Aydın")).unwrap();
+        assert_eq!(
+            person("100000000000002@lid"),
+            ("Deniz Aydın".to_owned(), known.to_owned())
+        );
+    }
 }

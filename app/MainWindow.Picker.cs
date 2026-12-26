@@ -1189,20 +1189,48 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>The setting, in Settings > Chats.</summary>
-    private FrameworkElement GiphyKeyBox()
+    /// <summary>The key in Settings: hidden until it is asked to be seen, and
+    /// where to get one.</summary>
+    private FrameworkElement GiphyKeyBox(SettingsPage page)
     {
-        var box = new TextBox { Header = Strings.T("GIPHY key for GIF search"), Text = _settings.GiphyKey, PlaceholderText = Strings.T("GIPHY API key"), MaxWidth = 420, HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 280 };
-        box.LostFocus += (_, _) =>
+        var box = new PasswordBox
         {
-            _settings.GiphyKey = box.Text.Trim();
-            _settings.Save();
-            StickerSearchKeyChanged();
+            Password = _settings.GiphyKey,
+            PlaceholderText = Strings.T("GIPHY key"),
+            PasswordRevealMode = PasswordRevealMode.Hidden,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
         };
-        var panel = new StackPanel { Spacing = 4, Margin = new Thickness(0, 12, 0, 0) };
-        panel.Children.Add(box);
-        panel.Children.Add(new HyperlinkButton { Content = Strings.T("Get a free key at developers.giphy.com"), NavigateUri = new Uri("https://developers.giphy.com/dashboard/?create=true"), Padding = new Thickness(0) });
-        return panel;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(box, Strings.T("GIPHY key"));
+        void Keep()
+        {
+            string key = box.Password.Trim();
+            if (key != _settings.GiphyKey)
+            {
+                _settings.GiphyKey = key;
+                _settings.Save();
+                StickerSearchKeyChanged();
+            }
+        }
+        box.LostFocus += (_, _) => Keep();
+        page.WhenLeft(Keep);
+        var holder = new Grid();
+        void Show(bool seen)
+        {
+            box.PasswordRevealMode = seen ? PasswordRevealMode.Visible : PasswordRevealMode.Hidden;
+            holder.Children.Clear();
+            holder.Children.Add(InfoPieces.Tool(seen ? FluentIcons.EyeOff : FluentIcons.Eye, Strings.T(seen ? "Hide the key" : "Show the key"), () => Show(!seen), width: 32, height: 32, size: 17, second: true));
+        }
+        Show(false);
+        TextBlock says = SettingsPage.Foot("");
+        says.Margin = new Thickness(0, 8, 0, 0);
+        says.Inlines.Clear();
+        string[] around = Strings.T("Needed to search for GIFs. {0} gives one for free.").Split("{0}");
+        var link = new Microsoft.UI.Xaml.Documents.Hyperlink { NavigateUri = new Uri("https://developers.giphy.com/dashboard/?create=true"), UnderlineStyle = Microsoft.UI.Xaml.Documents.UnderlineStyle.None, Foreground = Res<Brush>("AccentTextFillColorPrimaryBrush") };
+        link.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = "developers.giphy.com" });
+        says.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = around[0] });
+        says.Inlines.Add(link);
+        says.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = around.Length > 1 ? around[1] : "" });
+        return new StackPanel { Margin = new Thickness(16, 2, 16, 9), Children = { InfoPieces.TwoEnds(6, box, holder), says } };
     }
 
     /// <summary>GIPHY's trending or what was searched (without a key, where

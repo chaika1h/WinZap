@@ -20,6 +20,8 @@ public sealed partial class MainWindow
     private UpdateManifest? _updateDownloading;
     private UpdateManifest? _updateReady;
     private string? _updateInstaller;
+    /// <summary>When it was last looked, and this was the newest.</summary>
+    private DateTime? _updateLookedAt;
     private Button? _updateButton;
 
     private void StartUpdates()
@@ -146,6 +148,7 @@ public sealed partial class MainWindow
         }
         _updateChecking = true;
         _updateAsked = userAsked;
+        SettingsChanged();
         CancellationToken cancel = _updateCancel?.Token ?? CancellationToken.None;
         try
         {
@@ -153,6 +156,12 @@ public sealed partial class MainWindow
             if (found is null)
             {
                 string ends = UpdateKeyEndsSoon();
+                _updateLookedAt = DateTime.Now;
+                // The page it was asked from says so itself.
+                if (_updateAsked && ends.Length == 0 && _settingsPage?.Key == SettingsIndex.About)
+                {
+                    return;
+                }
                 if (_updateAsked)
                 {
                     string newest = Strings.F($"You're up to date (WinZap {Updater.Current.ToString(3)}).");
@@ -173,6 +182,7 @@ public sealed partial class MainWindow
                 return;
             }
             _updateDownloading = found;
+            SettingsChanged();
             if (_updateAsked)
             {
                 Toast(Strings.F($"Downloading WinZap {found.Version.ToString(3)}…"), ToastKind.Info);
@@ -218,6 +228,8 @@ public sealed partial class MainWindow
         {
             _updateChecking = false;
             _updateDownloading = null;
+            _settingsNews.Visibility = _updateReady is null ? Visibility.Collapsed : Visibility.Visible;
+            SettingsChanged();
         }
     }
 

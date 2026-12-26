@@ -5,7 +5,7 @@ using Windows.UI;
 namespace WinZap;
 
 /// <summary>
-/// WinZap's accent (Settings > Chats > App colour): WhatsApp's green by
+/// WinZap's accent (Settings > Appearance): WhatsApp's green by
 /// default, or the Windows accent, the chat theme's colour, or any colour.
 /// WinUI colours its buttons, switches, links and selections from seven
 /// shades of one colour; a colour chosen here gets its seven, readable

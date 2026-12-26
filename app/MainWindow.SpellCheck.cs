@@ -494,126 +494,89 @@ public sealed partial class MainWindow
         }
     }
 
-    // --- Settings -> Chats -> Spell check languages -----------------------------
+    // --- which languages, in Settings ---------------------------------------------
 
-    private string SpellLanguagesSummary()
+    /// <summary>Windows' own page for languages was opened from Settings: they
+    /// are looked for again when WinZap is back in front.</summary>
+    private bool _languagesAsked;
+
+    private bool Checks(string language) => _settings.SpellCheckLanguages.Count == 0
+        || _settings.SpellCheckLanguages.Any(tag => CrossSpellChecker.PrimarySubtag(tag).Equals(language, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The languages as chips, each once whichever countries it is
+    /// installed for.</summary>
+    private FrameworkElement SpellLanguagesRow(SettingsPage page)
     {
-        if (!_settings.SpellCheck)
+        var row = new FlowRow { MaxWidth = 330 };
+        Button add = SettingsPage.Word(Strings.T("Add a language…"), () =>
         {
-            return Strings.T("Off");
-        }
-        if (_spellChecker is null || !_spellChecker.IsReady)
-        {
-            return Strings.T("Windows default");
-        }
-        IReadOnlyList<string> active = _spellChecker.ActiveTags;
-        if (active.Count == 0)
-        {
-            return Strings.T("Windows default");
-        }
-        var names = new List<string>(active.Count);
-        foreach (string tag in active)
-        {
-            SpellLanguage found = _spellChecker.AvailableLanguages.FirstOrDefault(l => l.Tag.Equals(tag, StringComparison.OrdinalIgnoreCase));
-            string label = string.IsNullOrEmpty(found.DisplayName) ? tag : found.DisplayName;
-            int paren = label.IndexOf(" (", StringComparison.Ordinal);
-            names.Add(paren > 0 ? label[..paren] : label);
-        }
-        return string.Join(", ", names);
-    }
-
-    private void BuildSpellLanguagesPage(StackPanel body)
-    {
-        body.Children.Clear();
-        body.Spacing = 12;
-
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Padding = new Thickness(12, 4, 12, 0) };
-        var openWin = new Button { Content = Strings.T("Open Windows Language Settings") };
-        openWin.Click += (_, _) => _ = Launcher.LaunchUriAsync(new Uri("ms-settings:regionlanguage"));
-        actions.Children.Add(openWin);
-
-        var refresh = new Button { Content = Strings.T("Refresh languages") };
-        refresh.Click += (_, _) =>
+            _languagesAsked = true;
+            _ = Launcher.LaunchUriAsync(new Uri("ms-settings:regionlanguage"));
+        });
+        ToolTipService.SetToolTip(add, Strings.T("In Windows, add the language with its \"Basic typing\""));
+        var chips = new List<(string Key, Chip Chip)>();
+        SettingRow made = page.Row("spelllanguages", row);
+        page.Follow(() =>
         {
             _spellChecker ??= new CrossSpellChecker();
-            _spellChecker.Reload();
-            ReconfigureSpellCheck();
-            BuildSpellLanguagesPage(body);
-        };
-        actions.Children.Add(refresh);
+            IReadOnlyList<(string Key, string Name, string Tag)> languages = _spellChecker.Languages;
+            bool other = !languages.Select(language => language.Key).SequenceEqual(chips.Select(chip => chip.Key));
+            if (other || row.Children.Count == 0)
+            {
+                chips.Clear();
+                row.Children.Clear();
+                foreach ((string key, string name, string tag) in languages)
+                {
+                    var chip = new Chip(name, () =>
+                    {
+                        CheckLanguage(key, !Checks(key));
+                        page.Changed();
+                    });
+                    chip.View.Margin = new Thickness(0, 0, 0, 4);
+                    chips.Add((key, chip));
+                    row.Children.Add(chip.View);
+                }
+                row.Children.Add(add);
+            }
+            foreach ((string key, Chip chip) in chips)
+            {
+                chip.Set(Checks(key), still: other);
+            }
+            made.Able = _settings.SpellCheck;
+        });
+        return made.View;
+    }
 
-        if (_spellChecker is null || !_spellChecker.IsReady)
+    /// <summary>A language is checked too, or no longer; the last one stays.</summary>
+    private void CheckLanguage(string language, bool on)
+    {
+        if (_spellChecker is null)
         {
-            body.Children.Add(Note(Strings.T("No Windows spell-check languages were found. Add languages in Windows Settings → Time & language.")));
-            body.Children.Add(actions);
             return;
         }
-
-        body.Children.Add(Note(Strings.T("Words valid in any selected language are accepted, so you can mix languages in the same message. Languages come from Windows Settings → Time & language.")));
-
-        if (_spellChecker.AvailableLanguages.Count <= 1)
+        List<(string Key, string Name, string Tag)> wanted = _spellChecker.Languages.Where(each => each.Key == language ? on : Checks(each.Key)).ToList();
+        if (wanted.Count == 0)
         {
-            body.Children.Add(new Border
-            {
-                Margin = new Thickness(12, 0, 12, 0),
-                Padding = new Thickness(12, 10, 12, 10),
-                CornerRadius = new CornerRadius(6),
-                Background = Res<Brush>("CardBackgroundFillColorDefaultBrush"),
-                BorderBrush = Res<Brush>("CardStrokeColorDefaultBrush"),
-                BorderThickness = new Thickness(1),
-                Child = new TextBlock
-                {
-                    Text = Strings.T("Want to spell-check another language (like English alongside Turkish)? Open Windows Language Settings, pick the language's options, install \"Basic typing\", then click Refresh languages."),
-                    Style = Res<Style>("CaptionTextBlockStyle"),
-                    Foreground = Res<Brush>("TextFillColorSecondaryBrush"),
-                    TextWrapping = TextWrapping.Wrap,
-                },
-            });
+            return;
         }
+        // A country's own words, if it was one that was chosen before.
+        List<string> before = _settings.SpellCheckLanguages;
+        _settings.SpellCheckLanguages = wanted.Count == _spellChecker.Languages.Count && before.Count == 0
+            ? new()
+            : wanted.SelectMany(each => before.Where(tag => CrossSpellChecker.PrimarySubtag(tag).Equals(each.Key, StringComparison.OrdinalIgnoreCase)) is var kept && kept.Any()
+                ? kept : new[] { each.Tag }).ToList();
+        ReconfigureSpellCheck();
+    }
 
-        var activeSet = new HashSet<string>(
-            _settings.SpellCheckLanguages.Count == 0
-                ? _spellChecker.AvailableLanguages.Select(l => l.Tag)
-                : _settings.SpellCheckLanguages,
-            StringComparer.OrdinalIgnoreCase);
-
-        var list = new StackPanel { Spacing = 4, Padding = new Thickness(12, 0, 12, 0) };
-        var boxes = new List<(string Tag, CheckBox Box)>();
-
-        void SaveSelection()
+    /// <summary>Back from Windows' page for languages: what is there now.</summary>
+    private void LookForLanguages()
+    {
+        if (_languagesAsked)
         {
-            List<string> picked = boxes.Where(pair => pair.Box.IsChecked == true).Select(pair => pair.Tag).ToList();
-            if (picked.Count == 0)
-            {
-                // Keep at least one language checked when spell check is on.
-                return;
-            }
-            _settings.SpellCheckLanguages = picked.Count == _spellChecker.AvailableLanguages.Count ? [] : picked;
-            _settings.Save();
+            _languagesAsked = false;
+            _spellChecker?.Reload();
             ReconfigureSpellCheck();
+            SettingsChanged();
         }
-
-        foreach (SpellLanguage lang in _spellChecker.AvailableLanguages)
-        {
-            var box = new CheckBox
-            {
-                Content = lang.DisplayName,
-                IsChecked = activeSet.Contains(lang.Tag),
-            };
-            boxes.Add((lang.Tag, box));
-            box.Checked += (_, _) => SaveSelection();
-            box.Unchecked += (_, _) =>
-            {
-                if (boxes.All(pair => pair.Box.IsChecked != true))
-                {
-                    box.IsChecked = true;
-                    return;
-                }
-                SaveSelection();
-            };
-            list.Children.Add(box);
-        }
-        body.Children.Add(list);
-        body.Children.Add(actions);
     }
 }

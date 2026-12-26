@@ -90,29 +90,9 @@ public sealed partial class MainWindow
                 _settings.Scale = scale;
                 _settings.Save();
                 ApplyScale(scale);
+                SettingsChanged();
             };
             Root.KeyboardAccelerators.Add(accelerator);
         }
-    }
-
-    /// <summary>The setting in Profile and settings.</summary>
-    private ComboBox ScaleSetting()
-    {
-        var choice = new ComboBox
-        {
-            Header = Strings.T("Size of text and everything else"),
-            ItemsSource = Scales.Select(scale => $"{scale * 100:0}%").ToList(),
-            SelectedIndex = Math.Max(0, Array.FindIndex(Scales, scale => Math.Abs(scale - _settings.Scale) < 0.001)),
-            MinWidth = 280,
-            Margin = new Thickness(0, 8, 0, 0),
-        };
-        choice.SelectionChanged += (_, _) =>
-        {
-            double scale = Scales[Math.Max(0, choice.SelectedIndex)];
-            _settings.Scale = scale;
-            _settings.Save();
-            ApplyScale(scale);
-        };
-        return choice;
     }
 }

@@ -15,7 +15,7 @@ public sealed partial class MainWindow
 {
     /// <summary>The words its terms ask for where it is turned on and off, as
     /// they are there: never translated.</summary>
-    private const string VideoCodecCredit = "OpenH264 Video Codec provided by Cisco Systems, Inc.";
+    internal const string VideoCodecCredit = "OpenH264 Video Codec provided by Cisco Systems, Inc.";
 
     /// <summary>How it stands with it, as the engine last said: "off",
     /// "getting", "ready" or "failed" (it is tried again); "" till then.</summary>
@@ -25,14 +25,11 @@ public sealed partial class MainWindow
     private string _videoCodecTold = "";
     private bool _callHasVideo;
 
-    /// <summary>Settings' line about it, while there is one.</summary>
-    private Action? _videoCodecSaid;
-
     /// <summary>The "video_codec" event.</summary>
     private void VideoCodecArrived(JsonElement json)
     {
         _videoCodec = json.GetProperty("state").GetString() ?? "";
-        _videoCodecSaid?.Invoke();
+        SettingsChanged();
         TellOfVideoCodec();
     }
 
@@ -107,71 +104,23 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Settings' part of it: on or off, how it stands with it, what
-    /// it is for, and its terms.</summary>
-    private StackPanel VideoCodecBox()
-    {
-        var row = new Grid { ColumnSpacing = 12, MaxWidth = 460, HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 300 };
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var state = new TextBlock
+    /// it is for, and its terms (Cisco asks for these, and for its own words
+    /// at the switch).</summary>
+    private FrameworkElement[] VideoCodecRows(SettingsPage page) =>
+    [
+        page.Switch("codec", () => _settings.VideoCodec, TurnVideoCodec, under: () =>
         {
-            Style = Res<Style>("CaptionTextBlockStyle"),
-            Foreground = Res<Brush>("TextFillColorSecondaryBrush"),
-            TextWrapping = TextWrapping.Wrap,
-        };
-        row.Children.Add(new StackPanel
-        {
-            VerticalAlignment = VerticalAlignment.Center,
-            Children = { new TextBlock { Text = VideoCodecCredit, TextWrapping = TextWrapping.Wrap }, state },
-        });
-        var toggle = new ToggleSwitch
-        {
-            IsOn = _settings.VideoCodec,
-            OnContent = "",
-            OffContent = "",
-            MinWidth = 0,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        AutomationProperties.SetName(toggle, VideoCodecCredit);
-        toggle.Toggled += (_, _) =>
-        {
-            if (toggle.IsOn != _settings.VideoCodec)
+            string state = !_settings.VideoCodec ? "" : _videoCodec switch
             {
-                TurnVideoCodec(toggle.IsOn);
-            }
-        };
-        Grid.SetColumn(toggle, 1);
-        row.Children.Add(toggle);
-
-        void Say()
-        {
-            state.Text = _videoCodec switch
-            {
-                "off" => Strings.T("Off: calls have voice only"),
                 "getting" => Strings.T("Downloading…"),
-                "ready" => Strings.T("Downloaded"),
+                "ready" => Strings.T("Downloaded") + ".",
                 "failed" => Strings.T("Couldn't be downloaded. It will be tried again."),
                 _ => "",
             };
-            toggle.IsOn = _settings.VideoCodec;
-        }
-
-        _videoCodecSaid = Say;
-        Say();
-        var terms = new HyperlinkButton { Content = Strings.T("License terms"), Padding = new Thickness(0, 2, 0, 2) };
-        terms.Click += (_, _) => _ = ShowTermsAsync("OpenH264", "OpenH264-LICENSE.txt");
-        return new StackPanel
-        {
-            Spacing = 6,
-            Children =
-            {
-                new TextBlock { Text = Strings.T("Video calls"), Style = Res<Style>("BodyStrongTextBlockStyle") },
-                row,
-                Note(Strings.T("Makes and reads the picture of video calls. WinZap downloads it once from Cisco's server (about 450 KB). Turned off, it is deleted.")),
-                terms,
-            },
-        };
-    }
+            return $"{SettingsIndex.Of("codec").Under} {state}".Trim();
+        }),
+        SettingsPage.More(Strings.T("License terms"), () => _ = ShowTermsAsync("OpenH264", "OpenH264-LICENSE.txt")),
+    ];
 
     /// <summary>The terms of something WinZap uses, as they were written
     /// (a file among <c>Assets</c>).</summary>

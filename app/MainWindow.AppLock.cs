@@ -90,6 +90,7 @@ public sealed partial class MainWindow
             Root.Children.Add(_lockScreen);
         }
         _lockScreen.Visibility = Visibility.Visible;
+        LayOutSettings();
         SyncMicaOverlayBackdrop();
         if (FindAll<PasswordBox>(_lockScreen).FirstOrDefault() is PasswordBox box)
         {
@@ -106,6 +107,7 @@ public sealed partial class MainWindow
         {
             _lockScreen.Visibility = Visibility.Collapsed;
         }
+        LayOutSettings();
         SyncMicaOverlayBackdrop();
         CheckDueReminders();
     }
@@ -218,87 +220,35 @@ public sealed partial class MainWindow
         return art;
     }
 
-    // --- the settings page ------------------------------------------------------
+    // --- in Settings ------------------------------------------------------------
 
-    private void BuildAppLockPage(StackPanel body)
+    /// <summary>The lock itself, and once it is on when it locks and its
+    /// password.</summary>
+    private FrameworkElement[] AppLockRows(SettingsPage page)
     {
-        body.Spacing = 0;
-        var art = LockArt();
-        art.Margin = new Thickness(0, 8, 0, 20);
-        body.Children.Add(art);
-        body.Children.Add(new TextBlock
+        async void Turn(bool on)
         {
-            Text = Strings.T("Lock with a password"),
-            FontSize = 22,
-            FontWeight = FontWeights.SemiBold,
-            Margin = new Thickness(12, 0, 12, 8),
-        });
-        var text = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(12, 0, 12, 16), Foreground = Res<Brush>("TextFillColorSecondaryBrush") };
-        text.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = Strings.T("You can lock WinZap instead of logging out. This makes it easier to access again later. ") });
-        var link = new Microsoft.UI.Xaml.Documents.Hyperlink { NavigateUri = new Uri(AppLockHelp), UnderlineStyle = Microsoft.UI.Xaml.Documents.UnderlineStyle.None };
-        link.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = Strings.T("Learn more"), FontWeight = FontWeights.SemiBold });
-        text.Inlines.Add(link);
-        body.Children.Add(text);
-        body.Children.Add(new Border { Height = 1, Margin = new Thickness(12, 0, 12, 8), Background = Res<Brush>("DividerStrokeColorDefaultBrush") });
-
-        Grid enable = PrivacySwitch(Strings.T("Enable app lock"), "", null, AppLockOn, _ => { });
-        var toggle = FindAll<ToggleSwitch>(enable).First();
-        bool settingBack = false;
-        toggle.Toggled += async (_, _) =>
-        {
-            if (settingBack)
+            // It asks for the password, a new one or the one there is.
+            if (on ? await SetLockPasswordAsync() : await TurnOffLockAsync())
             {
-                settingBack = false;
-                return;
+                UpdateLockMenu();
             }
-            bool done = toggle.IsOn ? await SetLockPasswordAsync() : await TurnOffLockAsync();
-            if (!done)
-            {
-                settingBack = true;
-                toggle.IsOn = !toggle.IsOn;
-                return;
-            }
-            UpdateLockMenu();
-            RefreshAppLockPage();
-        };
-        body.Children.Add(enable);
-        if (AppLockOn)
-        {
-            var after = new ComboBox
-            {
-                Header = Strings.T("Lock automatically"),
-                ItemsSource = LockAfter.Select(choice => choice.Label).ToList(),
-                SelectedIndex = Math.Max(0, Array.FindIndex(LockAfter, choice => choice.Minutes == _settings.AppLockMinutes)),
-                MinWidth = 220,
-                Margin = new Thickness(12, 8, 12, 0),
-            };
-            after.SelectionChanged += (_, _) =>
-            {
-                _settings.AppLockMinutes = LockAfter[Math.Max(0, after.SelectedIndex)].Minutes;
-                _settings.Save();
-            };
-            body.Children.Add(after);
-            var change = new HyperlinkButton { Content = Strings.T("Change password"), Margin = new Thickness(4, 8, 0, 0) };
-            change.Click += async (_, _) =>
-            {
-                if (await CheckPasswordAsync("Change password"))
+            page.Ask();
+        }
+        return
+        [
+            page.Switch("lock", () => AppLockOn, Turn),
+            page.Only(() => AppLockOn,
+                page.Pick("lockafter", () => LockAfter.Select(choice => (choice.Minutes.ToString(), choice.Label)).ToList(),
+                    () => _settings.AppLockMinutes.ToString(), minutes => _settings.AppLockMinutes = int.Parse(minutes)),
+                page.Act("lockpassword", SettingsPage.Word(Strings.T("Change…"), async () =>
                 {
-                    await SetLockPasswordAsync();
-                }
-            };
-            body.Children.Add(change);
-        }
-        body.Children.Add(PrivacyNote(Strings.T("When app lock is enabled you can lock WinZap from the Chats menu, or with Ctrl+Alt+L.")));
-        body.Children.Add(PrivacyNote(Strings.T("You won't get notifications when WinZap is locked. App lock will reset if you log out.")));
-    }
-
-    private void RefreshAppLockPage()
-    {
-        if (_settingsPage.Visibility == Visibility.Visible && _settingsPageTitle.Text == Strings.T("App lock"))
-        {
-            _settingsPageBody.Children.Clear();
-            BuildAppLockPage(_settingsPageBody);
-        }
+                    if (await CheckPasswordAsync("Change password"))
+                    {
+                        await SetLockPasswordAsync();
+                    }
+                }))),
+        ];
     }
 
     /// <summary>A new password, typed twice: 6 to 128 characters, as WhatsApp asks.</summary>

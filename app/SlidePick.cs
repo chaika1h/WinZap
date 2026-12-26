@@ -13,7 +13,7 @@ namespace WinZap;
 /// </summary>
 internal sealed class SlidePick
 {
-    private const double High = 36, Inset = 3;
+    private const double Inset = 3;
 
     /// <summary>The plate: it stands out of the ground it slides on.</summary>
     private static readonly SolidColorBrush Raised = Theme.Paired(
@@ -30,9 +30,11 @@ internal sealed class SlidePick
 
     public int Picked { get; private set; }
 
-    /// <param name="choices">Each one's icon and word.</param>
+    /// <param name="choices">Each one's icon (or "") and word.</param>
     /// <param name="picked">Told which one was clicked, when it is another.</param>
-    public SlidePick(string name, IReadOnlyList<(string Icon, string Words)> choices, Action<int> picked)
+    /// <param name="fit">No wider than its words need, at the end of a row;
+    /// else as wide as the room there is.</param>
+    public SlidePick(string name, IReadOnlyList<(string Icon, string Words)> choices, Action<int> picked, double high = 36, bool fit = false)
     {
         _names = choices.Select(choice => choice.Words).ToArray();
         _plate = new Border
@@ -54,6 +56,7 @@ internal sealed class SlidePick
         Grid.SetColumnSpan(_plate, choices.Count);
         _choices = new Button[choices.Count];
         var nothing = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        double widest = 0;
         for (int index = 0; index < choices.Count; index++)
         {
             int which = index;
@@ -62,9 +65,18 @@ internal sealed class SlidePick
                 Orientation = Orientation.Horizontal,
                 Spacing = 8,
                 HorizontalAlignment = HorizontalAlignment.Center,
-                Children = { FluentIcons.Make(choices[index].Icon, 17), InfoPieces.Words(choices[index].Words, 13.5) },
             };
-            Button button = PanelTab.Quiet(face, High - (2 * Inset) - 2, 5);
+            if (choices[index].Icon.Length > 0)
+            {
+                face.Children.Add(FluentIcons.Make(choices[index].Icon, 17));
+            }
+            face.Children.Add(InfoPieces.Words(choices[index].Words, 13.5));
+            if (fit)
+            {
+                face.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+                widest = Math.Max(widest, Math.Ceiling(face.DesiredSize.Width));
+            }
+            Button button = PanelTab.Quiet(face, high - (2 * Inset) - 2, 5);
             button.HorizontalAlignment = HorizontalAlignment.Stretch;
             button.Resources["ButtonBackgroundPointerOver"] = nothing;
             button.Resources["ButtonBackgroundPressed"] = nothing;
@@ -89,7 +101,7 @@ internal sealed class SlidePick
         };
         View = new Border
         {
-            Height = High,
+            Height = high,
             Padding = new Thickness(Inset),
             CornerRadius = new CornerRadius(7),
             BorderThickness = new Thickness(1),
@@ -97,9 +109,16 @@ internal sealed class SlidePick
             BorderBrush = PanelSearch.Line,
             Child = _inside,
         };
+        if (fit)
+        {
+            View.Width = (choices.Count * (widest + 26)) + (2 * Inset) + 2;
+        }
         AutomationProperties.SetName(View, name);
         Say();
     }
+
+    /// <summary>The one that is so now, by something else than a click here.</summary>
+    public void Show(int which) => Pick(which);
 
     /// <summary>The keyboard starts at the one picked.</summary>
     public void Focus() => _choices[Picked].Focus(FocusState.Programmatic);
@@ -111,7 +130,8 @@ internal sealed class SlidePick
         {
             return false;
         }
-        double from = _move.X, to = _plate.Width * which;
+        // Before it is on screen it has no width, and is put in its place then.
+        double from = _move.X, to = double.IsNaN(_plate.Width) ? 0 : _plate.Width * which;
         Picked = which;
         Say();
         _run?.Stop();

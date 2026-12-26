@@ -34,10 +34,13 @@ internal sealed partial class CrossSpellChecker
     private readonly List<(string Tag, ISpellChecker Checker)> _active = [];
     private readonly HashSet<string> _ignored = new(StringComparer.OrdinalIgnoreCase);
 
-    public IReadOnlyList<SpellLanguage> AvailableLanguages => _available;
-    public IReadOnlyList<string> ActiveTags => _active.Select(entry => entry.Tag).ToList();
     public bool IsReady => _factory is not null && _available.Count > 0;
     public int ActiveCount => _active.Count;
+
+    /// <summary>The languages there are, each once whichever countries it is
+    /// installed for: what it is called in itself, and the one of them that
+    /// fits this computer best.</summary>
+    public IReadOnlyList<(string Key, string Name, string Tag)> Languages { get; private set; } = Array.Empty<(string, string, string)>();
 
     public CrossSpellChecker()
     {
@@ -51,6 +54,7 @@ internal sealed partial class CrossSpellChecker
         _available.Clear();
         _active.Clear();
         _factory = null;
+        Languages = Array.Empty<(string, string, string)>();
         try
         {
             int hr = CoCreateInstance(SpellCheckerFactoryClass, IntPtr.Zero, ClsCtxInProcServer, SpellCheckerFactoryInterface, out IntPtr ptr);
@@ -112,6 +116,10 @@ internal sealed partial class CrossSpellChecker
             int cmp = rankA.CompareTo(rankB);
             return cmp != 0 ? cmp : StringComparer.CurrentCultureIgnoreCase.Compare(a.DisplayName, b.DisplayName);
         });
+        Languages = _available
+            .GroupBy(lang => PrimarySubtag(lang.Tag).ToLowerInvariant())
+            .Select(group => (group.Key, FriendlyName(group.Key), PickPreferredTag(group.Key, group.Select(lang => lang.Tag).ToList(), uiTag, CultureInfo.CurrentCulture.Name)))
+            .ToList();
     }
 
     /// <summary>Activates the selected languages (empty list = one default per installed language family).</summary>
@@ -476,7 +484,7 @@ internal sealed partial class CrossSpellChecker
         return items;
     }
 
-    private static string PrimarySubtag(string tag)
+    internal static string PrimarySubtag(string tag)
     {
         int dash = tag.IndexOf('-');
         return dash > 0 ? tag[..dash] : tag;
@@ -504,8 +512,7 @@ internal sealed partial class CrossSpellChecker
             if (name.Length > 0)
             {
                 // Capitalize the first character (e.g. "türkçe" -> "Türkçe").
-                name = char.ToUpper(name[0], culture) + name[1..];
-                return $"{name} ({tag})";
+                return char.ToUpper(name[0], culture) + name[1..];
             }
         }
         catch (Exception)

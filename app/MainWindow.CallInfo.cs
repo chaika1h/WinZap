@@ -92,19 +92,13 @@ public sealed partial class MainWindow
             FrameworkElement emblem = Logo.Emblem(64);
             emblem.HorizontalAlignment = HorizontalAlignment.Center;
             emblem.Margin = new Thickness(0, 0, 0, 10);
-            View = new ScrollViewer
+            View = MiddleColumn(new StackPanel
             {
-                Content = new StackPanel
-                {
-                    MaxWidth = StartWidth,
-                    Spacing = 14,
-                    Margin = new Thickness(24, 24, 24, 40),
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Children = { emblem, InfoPieces.Tiles(buttons), under },
-                },
-                HorizontalScrollMode = ScrollMode.Disabled,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            };
+                Spacing = 14,
+                Margin = new Thickness(24, 24, 24, 40),
+                VerticalAlignment = VerticalAlignment.Center,
+                Children = { emblem, InfoPieces.Tiles(buttons), under },
+            }, StartWidth);
         }
 
         /// <summary>The side is empty again: they come one after another.</summary>
@@ -242,13 +236,8 @@ public sealed partial class MainWindow
         };
         var header = new Grid { Height = InfoHeaderHeight, Children = { title, close, line } };
 
-        _callInfoBody = new StackPanel { MaxWidth = StartWidth, Margin = new Thickness(24, 8, 24, 24) };
-        _callInfoScroll = new ScrollViewer
-        {
-            Content = _callInfoBody,
-            HorizontalScrollMode = ScrollMode.Disabled,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-        };
+        _callInfoBody = new StackPanel { Margin = new Thickness(24, 8, 24, 24) };
+        _callInfoScroll = MiddleColumn(_callInfoBody, StartWidth);
         _callInfoScroll.ViewChanged += (_, _) => line.Opacity = _callInfoScroll.VerticalOffset > 1 ? 1 : 0;
         Grid.SetRow(_callInfoScroll, 1);
         return new Grid
@@ -334,12 +323,11 @@ public sealed partial class MainWindow
         // A private id (@lid) is no number: none shows.
         string under = several ? Strings.T("Group call") : group ? Strings.T("Group")
             : peer.EndsWith("@s.whatsapp.net", StringComparison.Ordinal) ? Phone.Format(peer) : "";
-        if (under.Length > 0 && under != name)
-        {
-            TextBlock line = InfoPieces.Words(under, 13.5, second: true);
-            line.HorizontalAlignment = HorizontalAlignment.Center;
-            words.Children.Add(line);
-        }
+        // Without one its line is there all the same: what is below stays
+        // where it is from one person to the next.
+        TextBlock line = InfoPieces.Words(under.Length > 0 && under != name ? under : " ", 13.5, second: true);
+        line.HorizontalAlignment = HorizontalAlignment.Center;
+        words.Children.Add(line);
         _callInfoBody.Children.Add(words);
 
         // A few people's call has nobody to write to or call as one: each of

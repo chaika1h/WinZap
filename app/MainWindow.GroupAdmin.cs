@@ -608,11 +608,12 @@ public sealed partial class MainWindow
         return await picker.PickSingleFileAsync();
     }
 
-    private void ShowInvitePage(string group, string name) => ShowDetailsPage(Strings.T("Invite to group via link"), body =>
+    private void ShowInvitePage(string group, string name, bool community = false) => ShowDetailsPage(
+        Strings.T(community ? "Invite to community via link" : "Invite to group via link"), body =>
     {
         _inviteFor = group;
         var top = new StackPanel { Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 8) };
-        top.Children.Add(InfoPicture(group, name, true, 80));
+        top.Children.Add(community ? TileAvatar(group, 80, square: true) : InfoPicture(group, name, true, 80));
         top.Children.Add(new TextBlock { Text = name, HorizontalAlignment = HorizontalAlignment.Center, Style = Res<Style>("BodyStrongTextBlockStyle") });
         _inviteLink = new TextBlock
         {
@@ -624,7 +625,9 @@ public sealed partial class MainWindow
         };
         top.Children.Add(_inviteLink);
         body.Children.Add(top);
-        body.Children.Add(Hint(Strings.T("Anyone with WhatsApp can follow this link to join this group. Only share it with people you trust.")));
+        body.Children.Add(Hint(Strings.T(community
+            ? "Anyone with WhatsApp can follow this link to join this community. Only share it with people you trust."
+            : "Anyone with WhatsApp can follow this link to join this group. Only share it with people you trust.")));
         var card = Card();
         card.Children.Add(ClickableRow(CardRow("", Strings.T("Copy link"), null), () =>
         {

@@ -1,6 +1,4 @@
 using System.Text.Json;
-using Microsoft.UI;
-using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -8,412 +6,222 @@ using Microsoft.UI.Xaml.Media;
 namespace WinZap;
 
 /// <summary>
-/// Settings -> Storage and data: visual breakdown of local database, cached
-/// media, and helper caches; one-click SQLite VACUUM, age-based and per-chat
-/// media cleanup, and largest downloaded files.
+/// Settings' Storage and backup page: how much of the disk WinZap takes and
+/// what with, what can be done about it (downloaded media deleted, the archive
+/// compacted), which chats and files take the most, and the backup.
 /// </summary>
 public sealed partial class MainWindow
 {
-    private StackPanel? _storageBody;
-    private JsonElement? _lastStorageStats;
-
-    private void BuildStorageSection(StackPanel body)
+    /// <summary>What WinZap has on the disk, as the engine last counted it.</summary>
+    /// <param name="Freed">How much what was just done gave back.</param>
+    private sealed record DiskUse(long Messages, long Media, long Other, int Files, long Freed,
+        IReadOnlyList<(string Id, string Name, long Bytes, int Files)> Chats, IReadOnlyList<BigFile> Largest)
     {
-        body.Spacing = 14;
-        _storageBody = body;
-        if (_lastStorageStats is JsonElement cached)
-        {
-            RenderStorageStats(body, cached);
-        }
-        else
-        {
-            body.Children.Add(new TextBlock
-            {
-                Text = Strings.T("Calculating storage usage…"),
-                Foreground = Res<Brush>("TextFillColorSecondaryBrush"),
-            });
-        }
+        public long All => Messages + Media + Other;
     }
 
+    private sealed record BigFile(string Chat, string ChatName, string Id, string Kind, string Name, long Bytes, long Ts);
+
+    private DiskUse? _disk;
+    private bool _compacting;
+
+    /// <summary>The "storage_stats" event.</summary>
     private void StorageStatsArrived(JsonElement json)
     {
-        _lastStorageStats = json.Clone();
-        if (_storageBody is not null && ReferenceEquals(_storageBody, _settingsPageBody)
-            && _settingsPage.Visibility == Visibility.Visible)
-        {
-            RenderStorageStats(_storageBody, _lastStorageStats.Value);
-        }
+        long Bytes(JsonElement of, string key) => of.TryGetProperty(key, out JsonElement number) ? number.GetInt64() : 0;
+        IEnumerable<JsonElement> All(string key) => json.TryGetProperty(key, out JsonElement list) ? list.EnumerateArray() : Enumerable.Empty<JsonElement>();
+        _disk = new DiskUse(Bytes(json, "db_bytes"), Bytes(json, "media_bytes"), Bytes(json, "other_bytes"), (int)Bytes(json, "total_files"), Bytes(json, "freed_bytes"),
+            All("chats").Select(chat => (Text(chat, "chat"), Strings.Us(Text(chat, "name")), Bytes(chat, "bytes"), (int)Bytes(chat, "files"))).ToList(),
+            All("largest").Select(file => new BigFile(Text(file, "chat"), Strings.Us(Text(file, "chat_name")), Text(file, "id"), Text(file, "kind"), Text(file, "name"),
+                Bytes(file, "bytes"), Bytes(file, "ts"))).ToList());
+        _compacting = false;
+        SettingsChanged();
     }
 
-    private void RenderStorageStats(StackPanel body, JsonElement stats)
+    // --- the page ------------------------------------------------------------------------
+
+    private void BuildStoragePage(SettingsPage page)
     {
-        body.Children.Clear();
+        Engine.GetStorageStats();
+        page.Body.Children.Add(DiskCard(page));
 
-        long dbBytes = stats.TryGetProperty("db_bytes", out JsonElement dbEl) ? dbEl.GetInt64() : 0;
-        long mediaBytes = stats.TryGetProperty("media_bytes", out JsonElement mediaEl) ? mediaEl.GetInt64() : 0;
-        long otherBytes = stats.TryGetProperty("other_bytes", out JsonElement otherEl) ? otherEl.GetInt64() : 0;
-        int totalFiles = stats.TryGetProperty("total_files", out JsonElement filesEl) ? filesEl.GetInt32() : 0;
-        long freedBytes = stats.TryGetProperty("freed_bytes", out JsonElement freedEl) ? freedEl.GetInt64() : 0;
-        bool vacuumed = stats.TryGetProperty("vacuumed", out JsonElement vacEl) && vacEl.GetBoolean();
-        long totalBytes = dbBytes + mediaBytes + otherBytes;
-
-        if (vacuumed || freedBytes > 0)
+        Button old = SettingsPage.Word(Strings.T("Older than 30 days"), () => _ = ConfirmClearMediaAsync(Strings.T("Delete media older than 30 days?"), null, 30));
+        Button all = SettingsPage.Word(Strings.T("All"), () => _ = ConfirmClearMediaAsync(Strings.T("Delete all downloaded media?"), null, null));
+        Button compact = SettingsPage.Word(Strings.T("Compact"), () =>
         {
-            string notice = vacuumed
-                ? freedBytes > 0
-                    ? Strings.F($"Database compacted — freed {Format.Size(freedBytes)}")
-                    : Strings.T("Database compacted.")
-                : Strings.F($"Cleared cached media — freed {Format.Size(freedBytes)}");
-            body.Children.Add(new Border
-            {
-                Padding = new Thickness(12, 8, 12, 8),
-                CornerRadius = new CornerRadius(6),
-                Background = Res<Brush>("CardBackgroundFillColorDefaultBrush"),
-                BorderBrush = Res<Brush>("AccentFillColorDefaultBrush"),
-                BorderThickness = new Thickness(1),
-                Child = new TextBlock
-                {
-                    Text = notice,
-                    Foreground = Res<Brush>("AccentTextFillColorPrimaryBrush"),
-                    TextWrapping = TextWrapping.Wrap,
-                },
-            });
-        }
-
-        // Summary card with total size and proportional bar.
-        var summary = new StackPanel { Spacing = 10 };
-        var topRow = new Grid();
-        topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        topRow.Children.Add(new TextBlock
-        {
-            Text = Format.Size(totalBytes),
-            Style = Res<Style>("SubtitleTextBlockStyle"),
-        });
-        var refreshBtn = new Button
-        {
-            Content = new FontIcon { Glyph = "\uE72C", FontSize = 14 },
-            Background = new SolidColorBrush(Colors.Transparent),
-            BorderThickness = new Thickness(0),
-            Padding = new Thickness(8),
-        };
-        ToolTipService.SetToolTip(refreshBtn, Strings.T("Refresh"));
-        refreshBtn.Click += (_, _) => Engine.GetStorageStats();
-        Grid.SetColumn(refreshBtn, 1);
-        topRow.Children.Add(refreshBtn);
-        summary.Children.Add(topRow);
-
-        summary.Children.Add(new TextBlock
-        {
-            Text = Strings.F($"{totalFiles} downloaded media files"),
-            Style = Res<Style>("CaptionTextBlockStyle"),
-            Foreground = Res<Brush>("TextFillColorSecondaryBrush"),
-        });
-
-        // Stacked usage bar (Media = green, Database = blue, Cache & speech = amber).
-        var barGrid = new Grid { Height = 8, CornerRadius = new CornerRadius(4), Background = Res<Brush>("ControlStrongFillColorDisabledBrush") };
-        double denom = Math.Max(totalBytes, 1);
-        barGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(mediaBytes > 0 ? Math.Max(mediaBytes / denom, 0.02) : 0, GridUnitType.Star) });
-        barGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(dbBytes > 0 ? Math.Max(dbBytes / denom, 0.02) : 0, GridUnitType.Star) });
-        barGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(otherBytes > 0 ? Math.Max(otherBytes / denom, 0.02) : 0, GridUnitType.Star) });
-
-        var mediaSeg = new Border { Background = new SolidColorBrush(ColorHelper.FromArgb(0xFF, 0x25, 0xD3, 0x66)) };
-        var dbSeg = new Border { Background = new SolidColorBrush(ColorHelper.FromArgb(0xFF, 0x00, 0x78, 0xD4)) };
-        var otherSeg = new Border { Background = new SolidColorBrush(ColorHelper.FromArgb(0xFF, 0xE6, 0xA2, 0x3C)) };
-        Grid.SetColumn(mediaSeg, 0);
-        Grid.SetColumn(dbSeg, 1);
-        Grid.SetColumn(otherSeg, 2);
-        barGrid.Children.Add(mediaSeg);
-        barGrid.Children.Add(dbSeg);
-        barGrid.Children.Add(otherSeg);
-        summary.Children.Add(barGrid);
-
-        var legend = new StackPanel { Spacing = 4 };
-        legend.Children.Add(StorageLegendRow(ColorHelper.FromArgb(0xFF, 0x25, 0xD3, 0x66), Strings.T("Downloaded media"), Format.Size(mediaBytes)));
-        legend.Children.Add(StorageLegendRow(ColorHelper.FromArgb(0xFF, 0x00, 0x78, 0xD4), Strings.T("Chat database"), Format.Size(dbBytes)));
-        legend.Children.Add(StorageLegendRow(ColorHelper.FromArgb(0xFF, 0xE6, 0xA2, 0x3C), Strings.T("Avatars, thumbnails & transcription"), Format.Size(otherBytes)));
-        summary.Children.Add(legend);
-
-        body.Children.Add(new Border
-        {
-            Padding = new Thickness(14),
-            CornerRadius = new CornerRadius(8),
-            Background = Res<Brush>("CardBackgroundFillColorDefaultBrush"),
-            BorderBrush = Res<Brush>("CardStrokeColorDefaultBrush"),
-            BorderThickness = new Thickness(1),
-            Child = summary,
-        });
-
-        // Quick maintenance actions.
-        var actions = new StackPanel { Spacing = 8 };
-        var vacuumBtn = new Button { Content = Strings.T("Compact database (VACUUM)"), HorizontalAlignment = HorizontalAlignment.Stretch };
-        vacuumBtn.Click += (_, _) =>
-        {
-            vacuumBtn.IsEnabled = false;
+            _compacting = true;
+            page.Ask();
             Engine.VacuumDatabase();
-        };
-        actions.Children.Add(vacuumBtn);
-
-        var clearOldBtn = new Button
-        {
-            Content = Strings.T("Clear media older than 30 days"),
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            IsEnabled = mediaBytes > 0,
-        };
-        clearOldBtn.Click += (_, _) => _ = ConfirmClearMediaAsync(null, Strings.T("Clear media older than 30 days"), 30);
-        actions.Children.Add(clearOldBtn);
-
-        var clearAllBtn = new Button
-        {
-            Content = Strings.T("Clear all cached media"),
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            IsEnabled = mediaBytes > 0,
-        };
-        clearAllBtn.Click += (_, _) => _ = ConfirmClearMediaAsync(null, Strings.T("Clear all cached media"), null);
-        actions.Children.Add(clearAllBtn);
-
-        actions.Children.Add(new TextBlock
-        {
-            Text = Strings.T("Clearing cached media removes downloaded files from your PC. Messages stay in your chat history and media can be downloaded again."),
-            Style = Res<Style>("CaptionTextBlockStyle"),
-            Foreground = Res<Brush>("TextFillColorSecondaryBrush"),
-            TextWrapping = TextWrapping.Wrap,
         });
-        body.Children.Add(actions);
-
-        // Portable password-protected archive backup (.wzbak).
-        var backupCard = new StackPanel { Spacing = 8 };
-        backupCard.Children.Add(new TextBlock
+        page.Follow(() =>
         {
-            Text = Strings.T("Archive backup"),
-            Style = Res<Style>("BodyStrongTextBlockStyle"),
+            old.IsEnabled = all.IsEnabled = _disk?.Media > 0;
+            compact.IsEnabled = !_compacting;
+            compact.Content = _compacting ? Strings.T("Compacting…") : Strings.T("Compact");
         });
-        backupCard.Children.Add(new TextBlock
-        {
-            Text = Strings.T("Save a password-protected copy of your chat archive (.wzbak) so you can restore your message history after a Windows reinstall or on another PC."),
-            Style = Res<Style>("CaptionTextBlockStyle"),
-            Foreground = Res<Brush>("TextFillColorSecondaryBrush"),
-            TextWrapping = TextWrapping.Wrap,
-        });
-        var backupButtons = new Grid { ColumnSpacing = 8 };
-        backupButtons.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        backupButtons.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        _backupExportBtn = new Button
-        {
-            Content = Strings.T("Export backup…"),
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            IsEnabled = !_backupBusy,
-        };
-        _backupExportBtn.Click += (_, _) => _ = ExportArchiveBackupAsync();
-        _backupImportBtn = new Button
-        {
-            Content = Strings.T("Restore backup…"),
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            IsEnabled = !_backupBusy,
-        };
-        _backupImportBtn.Click += (_, _) => _ = ImportArchiveBackupAsync();
-        Grid.SetColumn(_backupImportBtn, 1);
-        backupButtons.Children.Add(_backupExportBtn);
-        backupButtons.Children.Add(_backupImportBtn);
-        backupCard.Children.Add(backupButtons);
-        body.Children.Add(new Border
-        {
-            Padding = new Thickness(14),
-            CornerRadius = new CornerRadius(8),
-            Background = Res<Brush>("CardBackgroundFillColorDefaultBrush"),
-            BorderBrush = Res<Brush>("CardStrokeColorDefaultBrush"),
-            BorderThickness = new Thickness(1),
-            Child = backupCard,
-        });
+        page.Card("room", page.Act("clear", old, all), page.Act("compact", compact));
 
-        // Per-chat breakdown.
-        if (stats.TryGetProperty("chats", out JsonElement chatsEl) && chatsEl.GetArrayLength() > 0)
-        {
-            body.Children.Add(new TextBlock
-            {
-                Text = Strings.T("Chats by storage"),
-                Style = Res<Style>("BodyStrongTextBlockStyle"),
-                Margin = new Thickness(0, 6, 0, 0),
-            });
-            foreach (JsonElement item in chatsEl.EnumerateArray())
-            {
-                string chatId = item.GetProperty("chat").GetString() ?? "";
-                string name = Strings.Us(item.GetProperty("name").GetString() ?? chatId);
-                long bytes = item.GetProperty("bytes").GetInt64();
-                int files = item.GetProperty("files").GetInt32();
+        // Chats and files: a few of them, the rest when asked for.
+        LongCard(page, "bychat", 4, () => _disk is null ? Enumerable.Empty<ListRow>() : _disk.Chats.Select(chat => new ListRow(
+            "chat " + chat.Id, $"{chat.Name}\n{chat.Bytes}\n{chat.Files}\n{_disk.Chats[0].Bytes}\n{PictureStamp(chat.Id)}", () => ChatUse(chat, _disk.Chats[0].Bytes))),
+            rest => Strings.F($"{rest} more chats"));
+        LongCard(page, "largest", 5, () => _disk is null ? Enumerable.Empty<ListRow>() : _disk.Largest.Select(file => new ListRow(
+            $"file {file.Chat} {file.Id}", $"{file.Bytes}", () => FileUse(file))),
+            rest => Strings.F($"{rest} more files"));
 
-                var row = new Grid
-                {
-                    ColumnSpacing = 10,
-                    Padding = new Thickness(10, 8, 10, 8),
-                    CornerRadius = new CornerRadius(6),
-                    Background = Res<Brush>("CardBackgroundFillColorDefaultBrush"),
-                };
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-                var textCol = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-                textCol.Children.Add(new TextBlock
-                {
-                    Text = name,
-                    TextTrimming = TextTrimming.CharacterEllipsis,
-                    FontWeight = FontWeights.SemiBold,
-                });
-                textCol.Children.Add(new TextBlock
-                {
-                    Text = Strings.F($"{files} files"),
-                    Style = Res<Style>("CaptionTextBlockStyle"),
-                    Foreground = Res<Brush>("TextFillColorSecondaryBrush"),
-                });
-                row.Children.Add(textCol);
-
-                var sizeLabel = new TextBlock
-                {
-                    Text = Format.Size(bytes),
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Foreground = Res<Brush>("TextFillColorSecondaryBrush"),
-                };
-                Grid.SetColumn(sizeLabel, 1);
-                row.Children.Add(sizeLabel);
-
-                var clearChatBtn = new Button
-                {
-                    Content = Strings.T("Clear"),
-                    Padding = new Thickness(10, 4, 10, 4),
-                    VerticalAlignment = VerticalAlignment.Center,
-                };
-                clearChatBtn.Click += (_, _) => _ = ConfirmClearMediaAsync(chatId, name, null);
-                Grid.SetColumn(clearChatBtn, 2);
-                row.Children.Add(clearChatBtn);
-
-                body.Children.Add(row);
-            }
-        }
-
-        // Largest downloaded files.
-        if (stats.TryGetProperty("largest", out JsonElement largestEl) && largestEl.GetArrayLength() > 0)
-        {
-            body.Children.Add(new TextBlock
-            {
-                Text = Strings.T("Largest files"),
-                Style = Res<Style>("BodyStrongTextBlockStyle"),
-                Margin = new Thickness(0, 6, 0, 0),
-            });
-            foreach (JsonElement item in largestEl.EnumerateArray())
-            {
-                string chatId = item.GetProperty("chat").GetString() ?? "";
-                string chatName = Strings.Us(item.GetProperty("chat_name").GetString() ?? "");
-                string msgId = item.GetProperty("id").GetString() ?? "";
-                string fileName = item.GetProperty("name").GetString() ?? "";
-                long bytes = item.GetProperty("bytes").GetInt64();
-
-                var row = new Grid
-                {
-                    ColumnSpacing = 10,
-                    Padding = new Thickness(10, 6, 10, 6),
-                    CornerRadius = new CornerRadius(6),
-                    Background = new SolidColorBrush(Colors.Transparent),
-                };
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-                var textCol = new StackPanel { Spacing = 1 };
-                textCol.Children.Add(new TextBlock
-                {
-                    Text = fileName,
-                    TextTrimming = TextTrimming.CharacterEllipsis,
-                });
-                textCol.Children.Add(new TextBlock
-                {
-                    Text = chatName,
-                    Style = Res<Style>("CaptionTextBlockStyle"),
-                    Foreground = Res<Brush>("TextFillColorSecondaryBrush"),
-                    TextTrimming = TextTrimming.CharacterEllipsis,
-                });
-                row.Children.Add(textCol);
-
-                var sizeLabel = new TextBlock
-                {
-                    Text = Format.Size(bytes),
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Style = Res<Style>("CaptionTextBlockStyle"),
-                    Foreground = Res<Brush>("TextFillColorSecondaryBrush"),
-                };
-                Grid.SetColumn(sizeLabel, 1);
-                row.Children.Add(sizeLabel);
-
-                Cursors.Clickable(row);
-                row.Tapped += (_, _) =>
-                {
-                    if (chatId.Length > 0)
-                    {
-                        OpenChatById(chatId, chatName);
-                        if (msgId.Length > 0)
-                        {
-                            JumpToMessage(msgId);
-                        }
-                    }
-                };
-                body.Children.Add(row);
-            }
-        }
+        Button keep = SettingsPage.Word(Strings.T("Back up…"), () => _ = ExportArchiveBackupAsync());
+        Button restore = SettingsPage.Word(Strings.T("Choose a file…"), () => _ = ImportArchiveBackupAsync());
+        page.Follow(() => keep.IsEnabled = restore.IsEnabled = !_backupBusy);
+        page.Card("backup", page.Act("backup", keep), page.Act("restore", restore));
     }
 
-    private static Grid StorageLegendRow(Windows.UI.Color color, string label, string size)
+    /// <summary>A card of rows that may be many; not there with none.</summary>
+    private static void LongCard(SettingsPage page, string id, int few, Func<IEnumerable<ListRow>> all, Func<int, string> more)
     {
-        var row = new Grid { ColumnSpacing = 8 };
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-        row.Children.Add(new Border
+        var list = new StackPanel();
+        var rows = new KeptRows(list);
+        bool whole = false;
+        Border card = page.Card(id, list);
+        page.Follow(() =>
         {
-            Width = 10,
-            Height = 10,
-            CornerRadius = new CornerRadius(5),
-            Background = new SolidColorBrush(color),
-            VerticalAlignment = VerticalAlignment.Center,
+            List<ListRow> every = all().ToList();
+            List<ListRow> shown = whole || every.Count <= few + 1 ? every : every.Take(few).ToList();
+            int rest = every.Count - shown.Count;
+            if (rest > 0)
+            {
+                shown.Add(new ListRow("more", $"{rest}", () => SettingsPage.More(more(rest), () =>
+                {
+                    whole = true;
+                    page.Ask();
+                })));
+            }
+            rows.Show(shown);
+            card.Visibility = every.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         });
-        var nameText = new TextBlock
-        {
-            Text = label,
-            Style = Res<Style>("CaptionTextBlockStyle"),
-            Foreground = Res<Brush>("TextFillColorSecondaryBrush"),
-        };
-        Grid.SetColumn(nameText, 1);
-        row.Children.Add(nameText);
-
-        var sizeText = new TextBlock
-        {
-            Text = size,
-            Style = Res<Style>("CaptionTextBlockStyle"),
-            FontWeight = FontWeights.SemiBold,
-        };
-        Grid.SetColumn(sizeText, 2);
-        row.Children.Add(sizeText);
-        return row;
     }
 
-    private async Task ConfirmClearMediaAsync(string? chatId, string label, uint? olderThanDays)
+    /// <summary>All of it, and what it is made of.</summary>
+    private Border DiskCard(SettingsPage page)
+    {
+        TextBlock all = InfoPieces.Words("", 28, strong: true), files = InfoPieces.Words("", 13, second: true);
+        files.VerticalAlignment = VerticalAlignment.Bottom;
+        files.Margin = new Thickness(0, 0, 0, 5);
+        var bar = new Grid { Height = 12, ColumnSpacing = 2, CornerRadius = new CornerRadius(6), Margin = new Thickness(0, 12, 0, 12), Background = Res<Brush>("SubtleFillColorSecondaryBrush") };
+        var legend = new FlowRow();
+        (string Name, Brush? Ink, Func<DiskUse, long> Bytes)[] parts =
+        [
+            (Strings.T("Photos, videos and files"), Res<Brush>("AccentFillColorDefaultBrush"), disk => disk.Media),
+            (Strings.T("Messages"), MessagesInk, disk => disk.Messages),
+            (Strings.T("Other"), Res<Brush>("ControlStrongFillColorDefaultBrush"), disk => disk.Other),
+        ];
+        foreach ((string name, Brush? ink, Func<DiskUse, long> bytes) in parts)
+        {
+            var column = new ColumnDefinition { Width = new GridLength(0) };
+            bar.ColumnDefinitions.Add(column);
+            var part = new Border { Background = ink };
+            Grid.SetColumn(part, bar.Children.Count);
+            bar.Children.Add(part);
+            TextBlock size = InfoPieces.Words("", 13, second: true);
+            StackPanel said = SettingsPage.Side(8, new Border { Width = 10, Height = 10, CornerRadius = new CornerRadius(5), Background = ink }, InfoPieces.Words(name, 13), size);
+            said.Margin = new Thickness(0, 0, 14, 0);
+            legend.Children.Add(said);
+            page.Follow(() =>
+            {
+                long mine = _disk is null ? 0 : bytes(_disk);
+                // What there is little of is seen all the same.
+                column.Width = mine > 0 ? new GridLength(Math.Max((double)mine / _disk!.All, 0.02), GridUnitType.Star) : new GridLength(0);
+                size.Text = _disk is null ? "" : Format.Size(mine);
+            });
+        }
+        page.Follow(() =>
+        {
+            all.Text = _disk is null ? "…" : Format.Size(_disk.All);
+            files.Text = _disk is null ? Strings.T("Counting…")
+                : _disk.Freed > 0 ? Strings.F($"{Format.Size(_disk.Freed)} freed")
+                : _disk.Files > 0 ? Strings.F($"with {_disk.Files:N0} downloaded files") : "";
+        });
+        return InfoPieces.Card(new Thickness(16, 14, 16, 14), SettingsPage.Side(10, all, files), bar, legend);
+    }
+
+    private static readonly SolidColorBrush MessagesInk = Theme.Paired(
+        Windows.UI.Color.FromArgb(0xFF, 0x3F, 0x6F, 0xA8), Windows.UI.Color.FromArgb(0xFF, 0x8F, 0xB8, 0xE8));
+
+    private FrameworkElement ChatUse((string Id, string Name, long Bytes, int Files) chat, long most)
+    {
+        const double wide = 120;
+        var bar = new Grid
+        {
+            Width = wide,
+            Height = 6,
+            CornerRadius = new CornerRadius(3),
+            Background = Res<Brush>("SubtleFillColorSecondaryBrush"),
+            Children =
+            {
+                new Border
+                {
+                    Width = Math.Max(4, wide * chat.Bytes / Math.Max(1, most)),
+                    CornerRadius = new CornerRadius(3),
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    Background = Res<Brush>("AccentFillColorDefaultBrush"),
+                },
+            },
+        };
+        return new SettingRow(chat.Name, chat.Files == 1 ? Strings.T("1 file") : Strings.F($"{chat.Files:N0} files"),
+            SettingsPage.Side(16, bar, SizeWords(chat.Bytes),
+                SettingsPage.Word(Strings.T("Delete"), () => _ = ConfirmClearMediaAsync(Strings.F($"Delete the media downloaded in {chat.Name}?"), chat.Id, null))),
+            CallAvatar(chat.Id, chat.Name, 34)).View;
+    }
+
+    private FrameworkElement FileUse(BigFile file)
+    {
+        (string icon, string name) = file.Kind switch
+        {
+            "image" => (FluentIcons.Photo, Strings.T("Photo")),
+            "video" => (FluentIcons.Clip, Strings.T("Video")),
+            "ptv" => (FluentIcons.Clip, Strings.T("Video message")),
+            "audio" => (FluentIcons.Speaker, file.Name is "" or "Voice message" ? Strings.T("Voice message") : file.Name),
+            _ => (FluentIcons.Document, file.Name.Length > 0 ? file.Name : Strings.T("Document")),
+        };
+        return new SettingRow(name, $"{file.ChatName}, {CallDay(file.Ts)}",
+            SettingsPage.Side(8, SizeWords(file.Bytes),
+                SettingsPage.Word(Strings.T("Show"), () =>
+                {
+                    OpenChatById(file.Chat, file.ChatName);
+                    JumpToMessage(file.Id);
+                }),
+                SettingsPage.Word(Strings.T("Delete"), () => _ = ConfirmClearMediaAsync(Strings.F($"Delete {name}?"), file.Chat, null, file.Id))),
+            FluentIcons.Make(icon, 20, Res<Brush>("TextFillColorSecondaryBrush"))).View;
+    }
+
+    private static TextBlock SizeWords(long bytes)
+    {
+        TextBlock size = InfoPieces.Words(Format.Size(bytes), 13, second: true);
+        size.MinWidth = 60;
+        size.TextAlignment = TextAlignment.Right;
+        return size;
+    }
+
+    /// <param name="chat">Of one chat only, and in it of one message
+    /// (<paramref name="id"/>).</param>
+    private async Task ConfirmClearMediaAsync(string title, string? chat, uint? olderThanDays, string? id = null)
     {
         var dialog = new ContentDialog
         {
             XamlRoot = Content.XamlRoot,
             RequestedTheme = Theme.Current,
-            Title = chatId is not null ? Strings.F($"Clear cached media in {label}?") : $"{label}?",
+            Title = title,
             Content = new TextBlock
             {
-                Text = Strings.T("Downloaded files will be deleted from your PC. Your chat messages remain intact and media can be downloaded again."),
+                Text = Strings.T("Messages stay as they are. What is still on WhatsApp's servers can be downloaded again."),
                 TextWrapping = TextWrapping.Wrap,
             },
-            PrimaryButtonText = Strings.T("Clear"),
+            PrimaryButtonText = Strings.T("Delete"),
             CloseButtonText = Strings.T("Cancel"),
             DefaultButton = ContentDialogButton.Close,
         };
         if (await dialog.ShowAsync() == ContentDialogResult.Primary)
         {
-            Engine.ClearMediaCache(chatId, olderThanDays);
+            Engine.ClearMediaCache(chat, olderThanDays, id);
             MessageItem.ClearVerifiedFileCache();
         }
     }

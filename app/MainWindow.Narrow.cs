@@ -90,6 +90,7 @@ public sealed partial class MainWindow
             _chatBack.Visibility = chatOpen ? Visibility.Visible : Visibility.Collapsed;
             ChatHeader.Padding = new Thickness(chatOpen ? 4 : 16, 8, 8, 8);
         }
+        LayOutSettings();
     }
 
     /// <summary>The back arrow: the chat closes and the list shows again.</summary>

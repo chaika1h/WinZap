@@ -1,5 +1,3 @@
-using Microsoft.UI;
-using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -7,115 +5,45 @@ using Microsoft.UI.Xaml.Media;
 namespace WinZap;
 
 /// <summary>
-/// Settings -> Chats -> Quick replies: manage saved /shortcut text snippets
-/// that expand automatically from the composer's floating suggestion card.
+/// The quick replies in Settings: texts kept under a /shortcut, which the
+/// message box offers as it is typed.
 /// </summary>
 public sealed partial class MainWindow
 {
-    private string QuickRepliesSummary() =>
-        _settings.QuickReplies.Count == 0
-            ? Strings.T("None")
-            : Strings.F($"{_settings.QuickReplies.Count} saved");
-
-    private void BuildQuickRepliesPage(StackPanel body)
+    /// <summary>What opens under their row: each reply, and a button for a
+    /// new one.</summary>
+    private FrameworkElement QuickRepliesList(SettingsPage page)
     {
-        body.Children.Clear();
-        body.Spacing = 12;
-
-        body.Children.Add(Note(Strings.T("Type / followed by a shortcut in any chat (e.g. /addr or /iban) to insert a saved message.")));
-
-        var addBtn = new Button
-        {
-            Content = Strings.T("New quick reply"),
-            Style = Res<Style>("AccentButtonStyle"),
-            Margin = new Thickness(12, 0, 12, 0),
-        };
-        addBtn.Click += (_, _) => _ = EditQuickReplyAsync(body, existingKey: null);
-        body.Children.Add(addBtn);
-
-        if (_settings.QuickReplies.Count == 0)
-        {
-            body.Children.Add(new TextBlock
-            {
-                Text = Strings.T("No quick replies yet."),
-                Margin = new Thickness(12, 4, 12, 0),
-                Foreground = Res<Brush>("TextFillColorSecondaryBrush"),
-            });
-            return;
-        }
-
-        var list = new StackPanel { Spacing = 8, Padding = new Thickness(12, 0, 12, 0) };
-        foreach ((string key, string value) in _settings.QuickReplies.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase))
-        {
-            string k = key;
-            var card = new Grid
-            {
-                ColumnSpacing = 8,
-                Padding = new Thickness(12, 10, 8, 10),
-                CornerRadius = new CornerRadius(8),
-                Background = Res<Brush>("CardBackgroundFillColorDefaultBrush"),
-                BorderBrush = Res<Brush>("CardStrokeColorDefaultBrush"),
-                BorderThickness = new Thickness(1),
-            };
-            card.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            card.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            card.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            var textCol = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
-            textCol.Children.Add(new TextBlock
-            {
-                Text = "/" + k,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = Res<Brush>("AccentTextFillColorPrimaryBrush"),
-            });
-            textCol.Children.Add(new TextBlock
-            {
-                Text = value,
-                Style = Res<Style>("CaptionTextBlockStyle"),
-                Foreground = Res<Brush>("TextFillColorSecondaryBrush"),
-                MaxLines = 3,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                TextWrapping = TextWrapping.Wrap,
-            });
-            card.Children.Add(textCol);
-
-            var editBtn = new Button
-            {
-                Content = new FontIcon { Glyph = "\uE70F", FontSize = 14 },
-                Padding = new Thickness(8),
-                Background = new SolidColorBrush(Colors.Transparent),
-                BorderThickness = new Thickness(0),
-                VerticalAlignment = VerticalAlignment.Center,
-            };
-            ToolTipService.SetToolTip(editBtn, Strings.T("Edit"));
-            editBtn.Click += (_, _) => _ = EditQuickReplyAsync(body, existingKey: k);
-            Grid.SetColumn(editBtn, 1);
-            card.Children.Add(editBtn);
-
-            var delBtn = new Button
-            {
-                Content = new FontIcon { Glyph = "\uE74D", FontSize = 14 },
-                Padding = new Thickness(8),
-                Background = new SolidColorBrush(Colors.Transparent),
-                BorderThickness = new Thickness(0),
-                VerticalAlignment = VerticalAlignment.Center,
-            };
-            ToolTipService.SetToolTip(delBtn, Strings.T("Delete"));
-            delBtn.Click += (_, _) =>
-            {
-                _settings.QuickReplies.Remove(k);
-                _settings.Save();
-                BuildQuickRepliesPage(body);
-            };
-            Grid.SetColumn(delBtn, 2);
-            card.Children.Add(delBtn);
-
-            list.Children.Add(card);
-        }
-        body.Children.Add(list);
+        var list = new StackPanel();
+        var rows = new KeptRows(list);
+        page.Follow(() => rows.Show(_settings.QuickReplies.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(pair => new ListRow(pair.Key, pair.Value, () => QuickReplyRow(page, pair.Key, pair.Value)))));
+        Button fresh = SettingsPage.Word(Strings.T("New quick reply"), () => _ = EditQuickReplyAsync(existingKey: null));
+        fresh.Margin = new Thickness(16, 6, 16, 12);
+        return new StackPanel { Children = { list, fresh } };
     }
 
-    private async Task EditQuickReplyAsync(StackPanel body, string? existingKey)
+    private FrameworkElement QuickReplyRow(SettingsPage page, string key, string text)
+    {
+        TextBlock shortcut = InfoPieces.Words("/" + key, 13.5);
+        shortcut.Foreground = Res<Brush>("AccentTextFillColorPrimaryBrush");
+        shortcut.MinWidth = 74;
+        shortcut.MaxWidth = 150;
+        TextBlock words = InfoPieces.Words(text.ReplaceLineEndings(" "), 13.5, second: true);
+        ToolTipService.SetToolTip(words, text);
+        Grid row = InfoPieces.Columns(12, (shortcut, false), (words, true),
+            (InfoPieces.Tool(FluentIcons.Edit, Strings.T("Edit"), () => _ = EditQuickReplyAsync(key), width: 30, height: 30, size: 16), false),
+            (InfoPieces.Tool(FluentIcons.Delete, Strings.T("Delete"), () =>
+            {
+                _settings.QuickReplies.Remove(key);
+                page.Changed();
+            }, width: 30, height: 30, size: 16), false));
+        row.Margin = new Thickness(6, 0, 6, 0);
+        row.Height = 40;
+        return row;
+    }
+
+    private async Task EditQuickReplyAsync(string? existingKey)
     {
         string initialKey = existingKey ?? "";
         string initialVal = existingKey is not null && _settings.QuickReplies.TryGetValue(existingKey, out string? v) ? v : "";
@@ -138,7 +66,7 @@ public sealed partial class MainWindow
         msgBox.Text = initialVal;
         var errorText = new TextBlock
         {
-            Foreground = new SolidColorBrush(ColorHelper.FromArgb(0xFF, 0xE8, 0x4A, 0x5F)),
+            Foreground = InfoPieces.Danger,
             Style = Res<Style>("CaptionTextBlockStyle"),
             Visibility = Visibility.Collapsed,
         };
@@ -192,7 +120,7 @@ public sealed partial class MainWindow
 
         if (await dialog.ShowAsync() == ContentDialogResult.Primary)
         {
-            BuildQuickRepliesPage(body);
+            SettingsChanged();
         }
     }
 

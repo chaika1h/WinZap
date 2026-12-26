@@ -794,7 +794,7 @@ public sealed partial class MainWindow
         string name = !own ? Strings.T("Default")
             : custom!.WallpaperImage.Length > 0 ? Strings.T("Custom")
             : ChatThemes.FirstOrDefault(theme => custom.Bubble == (theme.Bubble is uint bubble ? HexText(bubble) : "")
-                && custom.Wallpaper == (theme.Wallpaper is uint paper ? HexText(paper) : "")).Name ?? Strings.T("Custom");
+                && custom.Wallpaper == (theme.Wallpaper is uint paper ? HexText(paper) : ""))?.Name ?? Strings.T("Custom");
         Border bubble = Bar(14, null, HorizontalAlignment.Right, VerticalAlignment.Bottom);
         static Border Bar(double width, Brush? fill, HorizontalAlignment side, VerticalAlignment end) => new()
         {

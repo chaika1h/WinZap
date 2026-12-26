@@ -10,8 +10,6 @@ namespace WinZap;
 /// </summary>
 internal sealed class HotKey : IDisposable
 {
-    public const string DefaultSpec = "Ctrl+Alt+W";
-
     private const uint WmHotKey = 0x0312;
     private const int HotKeyId = 0x575A; // "WZ"
     private static readonly UIntPtr SubclassId = new(3);

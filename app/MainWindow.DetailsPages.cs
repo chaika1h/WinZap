@@ -164,10 +164,7 @@ public sealed partial class MainWindow
         link.Inlines.Add(new Run { Text = Strings.T("default message timer") });
         link.Click += (_, _) =>
         {
-            Engine.GetPrivacy();
-            Select("profile");
-            ShowPage("profile");
-            OpenPrivacyPage(Strings.T("Default message timer"), BuildTimerPage);
+            OpenSettings(SettingsIndex.Privacy, "timer");
         };
         footer.Inlines.Add(new Run { Text = around[0] });
         footer.Inlines.Add(link);

@@ -106,6 +106,7 @@ pub(super) enum CommunityInput {
     },
     Created {
         id: String,
+        name: String,
     },
     Left {
         community: String,
@@ -436,15 +437,18 @@ impl Engine {
             },
         };
         let inputs = self.inputs.clone();
+        let name = name.trim().to_owned();
         tokio::spawn(async move {
             let input = match client.community().create(options).await {
                 Ok(created) => Input::Community(CommunityInput::Created {
                     id: created.metadata.id.to_non_ad_string(),
+                    name,
                 }),
                 // Made, but its description didn't go through: still made.
                 Err(CommunityError::ConfigurationFailed { created_jid, .. }) => {
                     Input::Community(CommunityInput::Created {
                         id: created_jid.to_non_ad_string(),
+                        name,
                     })
                 }
                 Err(error) => Input::Error(format!("Couldn't create the community: {error}")),
@@ -597,8 +601,11 @@ impl Engine {
                 });
                 self.refresh_lists();
             }
-            CommunityInput::Created { id } => {
-                self.emit.emit(&Event::CommunityCreated { community: &id });
+            CommunityInput::Created { id, name } => {
+                self.emit.emit(&Event::CommunityCreated {
+                    community: &id,
+                    name: &name,
+                });
                 self.refresh_lists();
             }
             CommunityInput::Left { community } => {

@@ -39,8 +39,6 @@ public sealed partial class MainWindow
     private List<JsonElement> _groups = new();
     private PersonPicture _meAvatar = null!;
     private TextBlock _meName = null!;
-    private TextBlock _meNumber = null!;
-    private TextBlock _meAbout = null!;
 
     // Stay usable even if the header could not be built.
     private PersonPicture _headerPicture = new();
@@ -142,8 +140,12 @@ public sealed partial class MainWindow
             }
             // Online on WhatsApp only while WinZap is in front.
             Engine.SetOnline(_windowActive && AppWindow.IsVisible);
+            // The microphone is listened to in Settings only while that is seen.
+            _micMeter?.Hear(_windowActive && AppWindow.IsVisible);
             if (_windowActive)
             {
+                LookForLanguages();
+                SettingsChanged();
                 ReadOpenChat();
                 CheckClockJump();
                 if (_engineDisconnected && !_systemSuspended && !_settings.DndMode)
@@ -351,9 +353,9 @@ public sealed partial class MainWindow
         }
         string page = key is "archived" or "locked" or "communities" ? "chats" : key;
         bool pageChanged = _activePage.Length > 0 && _activePage != page;
-        if (pageChanged)
+        if (pageChanged && _activePage == "profile")
         {
-            StopSoundPreview();
+            LeaveSettings();
         }
         _activePage = page;
         foreach ((string name, FrameworkElement element) in _pages)
@@ -420,16 +422,7 @@ public sealed partial class MainWindow
                 Engine.GetCommunities();
                 break;
             case "profile":
-                // From another section, Settings opens on its main list (as
-                // the section comes in, not sliding in itself too).
-                _settingsUp = null;
-                CloseSettingsPage(animate: !pageChanged);
-                Engine.GetProfile();
-                if (_me.Length > 0)
-                {
-                    Engine.GetAvatar(_me);
-                    WantHiRes(_me, _meAvatar);
-                }
+                EnterSettings(from: pageChanged);
                 break;
         }
         if (page == "chats" && _open is not null)
@@ -1730,10 +1723,8 @@ public sealed partial class MainWindow
             _me = id;
         }
         _meName.Text = json.GetProperty("name").GetString() ?? "";
-        _meNumber.Text = id.Length > 0 ? Phone.Format(id) : "";
-        PhoneChanged();
+        _mePhone = id.Length > 0 ? Phone.Format(id) : "";
         _meUsername = json.TryGetProperty("username", out JsonElement handle) ? handle.GetString() ?? "" : _meUsername;
-        UsernameChanged();
         string about = json.GetProperty("about").GetString() ?? "";
         string emoji = json.TryGetProperty("about_emoji", out JsonElement e) ? e.GetString() ?? "" : "";
         long until = json.TryGetProperty("about_until", out JsonElement u) ? u.GetInt64() : 0;
@@ -1744,14 +1735,10 @@ public sealed partial class MainWindow
             _aboutText = about;
             _aboutEmoji = emoji;
             _aboutUntil = until;
-            AboutChanged();
         }
         _meAvatar.DisplayName = _meName.Text;
         Faces.SetId(_meAvatar, _me);
-        if (_profilePicture is not null)
-        {
-            _profilePicture.DisplayName = _meName.Text;
-        }
+        SettingsChanged();
         if (_me.Length > 0)
         {
             WantHiRes(_me, _meAvatar);

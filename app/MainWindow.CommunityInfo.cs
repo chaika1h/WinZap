@@ -270,7 +270,7 @@ public sealed partial class MainWindow
         }
         if (admin)
         {
-            tools.Add(InfoPieces.Tool(FluentIcons.PersonAdd, Strings.T("Add"), Strings.T("Add member"), () => ShowInvitePage(community, name)));
+            tools.Add(InfoPieces.Tool(FluentIcons.PersonAdd, Strings.T("Add"), Strings.T("Add member"), () => ShowInvitePage(community, name, community: true)));
         }
         Border card = InfoPieces.Card(new Thickness(4, 0, 4, 6), InfoPieces.Head(admin ? Strings.T("Community members") : Strings.T("Admins"), tools.ToArray()));
         var inside = (StackPanel)card.Child;

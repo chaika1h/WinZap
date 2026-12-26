@@ -51,6 +51,7 @@ internal static class Theme
         {
             SolidColorBrush solid => new SolidColorBrush(solid.Color) { Opacity = solid.Opacity },
             AcrylicBrush acrylic => Copy(acrylic, new AcrylicBrush()),
+            LinearGradientBrush edge => Copy(edge, new LinearGradientBrush()),
             _ => null,
         };
         if (made is null)
@@ -122,6 +123,9 @@ internal static class Theme
                 case (AcrylicBrush mine, AcrylicBrush theirs):
                     Copy(theirs, mine);
                     break;
+                case (LinearGradientBrush mine, LinearGradientBrush theirs):
+                    Copy(theirs, mine);
+                    break;
             }
         }
     }
@@ -162,6 +166,25 @@ internal static class Theme
         to.FallbackColor = from.FallbackColor;
         to.AlwaysUseFallback = from.AlwaysUseFallback;
         to.Opacity = from.Opacity;
+        return to;
+    }
+
+    /// <summary>A control's edge, darker (or lighter) along one side.</summary>
+    private static LinearGradientBrush Copy(LinearGradientBrush from, LinearGradientBrush to)
+    {
+        to.MappingMode = from.MappingMode;
+        to.StartPoint = from.StartPoint;
+        to.EndPoint = from.EndPoint;
+        to.Opacity = from.Opacity;
+        // Turned over in light, where the edge that is seen is the lower one.
+        to.RelativeTransform = from.RelativeTransform is ScaleTransform turned
+            ? new ScaleTransform { ScaleX = turned.ScaleX, ScaleY = turned.ScaleY, CenterX = turned.CenterX, CenterY = turned.CenterY }
+            : null;
+        to.GradientStops.Clear();
+        foreach (GradientStop stop in from.GradientStops)
+        {
+            to.GradientStops.Add(new GradientStop { Color = stop.Color, Offset = stop.Offset });
+        }
         return to;
     }
 
@@ -240,7 +263,7 @@ internal static class Theme
     {
         foreach (ElementTheme theme in new[] { ElementTheme.Light, ElementTheme.Dark })
         {
-            string borders = string.Concat(ProbeKeys.Concat(Accent.Keys).Distinct()
+            string borders = string.Concat(ProbeKeys.Concat(Accent.Keys).Concat(ControlColours.Keys).Distinct()
                 .Select(key => $"<Border Tag=\"{key}\" Background=\"{{ThemeResource {key}}}\" />"));
             var panel = Xaml.Load<Panel>(
                 "<StackPanel xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" " +

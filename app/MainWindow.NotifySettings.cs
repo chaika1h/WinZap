@@ -10,9 +10,9 @@ using Windows.Storage.Streams;
 namespace WinZap;
 
 /// <summary>
-/// Settings, Notifications: when the banner and the taskbar badge show, a page
-/// each for people's messages, groups' (notify, reactions, and sound), and
-/// incoming call ringtones, plus previews. Sounds are played from Windows' own
+/// Settings' Notifications page: a sample that changes as its settings do, when
+/// notifications come, what of people's and groups' messages is told of and
+/// with what sound, and the ringtone; and the sounds themselves. They are played from Windows' own
 /// %SystemRoot%\Media (with Windows 11's calmer Media\dm\ versions in dark
 /// mode), a user-picked custom audio file, or WinZap's built-in synthesized
 /// fallback; Windows' own toast sound stays off, and nothing sounds while Do
@@ -36,7 +36,7 @@ public sealed partial class MainWindow
     private Action? _soundPreviewEnded;
 
     /// <summary>A notification's sound (or, chosen in Settings, its preview).</summary>
-    private void PlayNotificationSound(string key, bool group = false, bool preview = false)
+    private void PlayNotificationSound(string key, bool group = false, bool preview = false, Action? onEnded = null)
     {
         (bool silent, string? path) = Sounds.ResolveNotification(key, group);
         if (silent)
@@ -47,7 +47,7 @@ public sealed partial class MainWindow
             }
             return;
         }
-        PlaySoundOnPlayer(path, fallbackTone: "notify", preview, cap: true);
+        PlaySoundOnPlayer(path, fallbackTone: "notify", preview, cap: true, onEnded);
     }
 
     /// <summary>Plays a single non-looping preview of an incoming call ringtone in Settings.</summary>
@@ -70,8 +70,11 @@ public sealed partial class MainWindow
         _soundUsedFile = false;
         if (preview)
         {
+            // Another's was heard till now: over with this one.
+            Action? before = _soundPreviewing ? _soundPreviewEnded : null;
             _soundPreviewing = true;
             _soundPreviewEnded = onEnded;
+            before?.Invoke();
         }
         else if (_soundPreviewing)
         {
@@ -349,293 +352,247 @@ public sealed partial class MainWindow
     [System.Runtime.InteropServices.LibraryImport("ntdll.dll")]
     private static unsafe partial int NtQueryWnfStateData(ulong* stateName, IntPtr typeId, IntPtr explicitScope, out uint changeStamp, void* buffer, ref uint bufferSize);
 
-    private static string WhenLabel(string mode) => mode switch
-    {
-        "never" => Strings.T("Never"),
-        "open" => Strings.T("Only while the app is open"),
-        _ => Strings.T("Always"),
-    };
+    // --- the page ----------------------------------------------------------------------
 
-    private void BuildNotificationsSection(StackPanel body)
+    private void BuildNotificationsPage(SettingsPage page)
     {
-        body.Spacing = 2;
-        body.Children.Add(PrivacyRow(Strings.T("Show notification banner"), WhenLabel(_settings.NotificationBanner),
-            () => OpenNotifyPage(Strings.T("Show notification banner"), page => WhenChoices(page, "banner", _settings.NotificationBanner, true,
-                mode => _settings.NotificationBanner = mode))));
-        body.Children.Add(PrivacyRow(Strings.T("Show taskbar notification badge"), WhenLabel(_settings.NotificationBadge),
-            () => OpenNotifyPage(Strings.T("Show taskbar notification badge"), page => WhenChoices(page, "badge", _settings.NotificationBadge, false,
-                mode =>
-                {
-                    _settings.NotificationBadge = mode;
-                    UpdateBadges();
-                }))));
-        body.Children.Add(Divider());
-        body.Children.Add(PrivacyRow(Strings.T("Messages"), _settings.Notifications ? Strings.T("On") : Strings.T("Off"),
-            () => OpenNotifyPage(Strings.T("Messages"), page => KindPage(page, group: false))));
-        body.Children.Add(PrivacyRow(Strings.T("Groups"), _settings.GroupNotifications ? Strings.T("On") : Strings.T("Off"),
-            () => OpenNotifyPage(Strings.T("Groups"), page => KindPage(page, group: true))));
-        body.Children.Add(PrivacyRow(Strings.T("Ringtone"), Sounds.RingtoneName(_settings.Ringtone),
-            () => OpenNotifyPage(Strings.T("Ringtone"), RingtonePage)));
-        body.Children.Add(Divider());
-        body.Children.Add(PrivacySwitch(Strings.T("Show previews"), Strings.T("Show message text inside new message notifications."), null,
-            _settings.NotificationPreview, on => _settings.NotificationPreview = on));
-        body.Children.Add(PrivacySwitch(Strings.T("Quiet while I'm using my phone"),
-            Strings.T("Notifications wait a moment and don't come if you read the chat on your phone. For a minute after you use WhatsApp on your phone, they arrive without a banner or sound."), null,
-            _settings.QuietWhilePhoneInUse, on => _settings.QuietWhilePhoneInUse = on));
-        body.Children.Add(Note(Strings.T("Muted chats never notify. Windows' own notification settings and Do Not Disturb apply too.")));
+        page.Body.Children.Add(SampleNotification(page));
+        page.Card("notify",
+            page.Pick("when", () => new[]
+            {
+                ("always", Strings.T("Always")), ("open", Strings.T("Only while WinZap is open")), ("never", Strings.T("Never")),
+            }, () => _settings.NotificationBanner is "open" or "never" ? _settings.NotificationBanner : "always", when => _settings.NotificationBanner = when),
+            page.Switch("badge", () => _settings.NotificationBadge != "never", on =>
+            {
+                _settings.NotificationBadge = on ? "always" : "never";
+                UpdateBadges();
+            }),
+            page.Switch("preview", () => _settings.NotificationPreview, on => _settings.NotificationPreview = on),
+            page.Switch("onphone", () => _settings.QuietWhilePhoneInUse, on => _settings.QuietWhilePhoneInUse = on));
+        FrameworkElement what = WhatIsNotified(page);
+        page.Card("what", what);
+        page.Place("what", what);
+
+        var ring = new SoundPlay(this, page, () => Sounds.NormalizeRingtoneKey(_settings.Ringtone), PlayRingtonePreview);
+        void Ring(string key)
+        {
+            _settings.Ringtone = key;
+            ring.Start();
+        }
+        page.Card("calls",
+            page.Pick("ringtone", () => Sounds.RingtoneChoices(_settings.Ringtone).ToList(), () => Sounds.NormalizeRingtoneKey(_settings.Ringtone), Ring,
+                after: ring.View, last: (Strings.T("Choose a file…"), () => _ = OwnSoundAsync(page, "ringtone", Ring))),
+            page.Go("reminders", async () =>
+            {
+                await ShowRemindersDialogAsync();
+                page.Ask();
+            }, value: () => _settings.Reminders.Count > 0 ? _settings.Reminders.Count.ToString() : ""));
+        page.End(Strings.T("Windows' Do not disturb and the chats you muted count here too."));
     }
 
-    /// <summary>A page of the notification settings, its back arrow to them.</summary>
-    private void OpenNotifyPage(string title, Action<StackPanel> build) =>
-        OpenSettingsPage(title, build, () => OpenSettingsPage(Strings.T("Notifications"), BuildNotificationsSection));
-
-    /// <summary>Always, never, or only while the app is open.</summary>
-    private void WhenChoices(StackPanel page, string group, string current, bool withOpen, Action<string> chosen)
+    /// <summary>A notification as the settings under it make them.</summary>
+    private Border SampleNotification(SettingsPage page)
     {
-        page.Spacing = 2;
-        var modes = withOpen ? new[] { "always", "never", "open" } : new[] { "always", "never" };
-        foreach (string mode in modes)
+        string name = Strings.T("Alice");
+        TextBlock said = InfoPieces.Words("", 13.5, second: true);
+        TextBlock now = InfoPieces.Words(Strings.T("now"), 12, second: true);
+        Grid top = InfoPieces.TwoEnds(7, SettingsPage.Side(7, Logo.Emblem(14), InfoPieces.Words("WinZap", 12, second: true)), now);
+        Grid who = InfoPieces.Columns(12, (Faces.Make("sample", name, 40, null), false),
+            (new StackPanel { Children = { InfoPieces.Words(name, 14, strong: true), said } }, true));
+        who.Padding = new Thickness(0);
+        var card = new Border
         {
-            string value = mode;
-            page.Children.Add(ChoiceRow("notify-" + group, WhenLabel(mode), "", current == mode, () =>
-            {
-                chosen(value);
-                _settings.Save();
-            }));
-        }
-    }
-
-    /// <summary>People's messages, or groups': notify, reactions, the sound.</summary>
-    private void KindPage(StackPanel page, bool group)
-    {
-        page.Spacing = 2;
-        page.Children.Add(PrivacySwitch(Strings.T("Show notifications"), "", null,
-            group ? _settings.GroupNotifications : _settings.Notifications,
-            on =>
-            {
-                if (group)
-                {
-                    _settings.GroupNotifications = on;
-                }
-                else
-                {
-                    _settings.Notifications = on;
-                }
-            }));
-        page.Children.Add(PrivacySwitch(Strings.T("Show reaction notifications"), "", null,
-            group ? _settings.GroupReactionNotifications : _settings.ReactionNotifications,
-            on =>
-            {
-                if (group)
-                {
-                    _settings.GroupReactionNotifications = on;
-                }
-                else
-                {
-                    _settings.ReactionNotifications = on;
-                }
-            }));
-        page.Children.Add(Divider());
-        page.Children.Add(PrivacyHeading(Strings.T("Notification sound")));
-        string current = !_settings.NotificationSound
-            ? "none"
-            : Sounds.NormalizeNotificationKey(group ? _settings.GroupSound : _settings.MessageSound, group);
-        List<(string Key, string Name)> sounds = Sounds.NotificationChoices(group, current).ToList();
-        int selected = sounds.FindIndex(sound => sound.Key == current);
-        if (selected < 0)
-        {
-            selected = Math.Max(0, sounds.FindIndex(sound => sound.Key == "default"));
-        }
-        bool updating = false;
-        var box = new ComboBox
-        {
-            ItemsSource = sounds.Select(sound => "♪  " + sound.Name).ToList(),
-            SelectedIndex = selected,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Width = 340,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Padding = new Thickness(14, 10, 14, 13),
+            CornerRadius = new CornerRadius(8),
+            BorderThickness = new Thickness(1),
+            BorderBrush = Res<Microsoft.UI.Xaml.Media.Brush>("SurfaceStrokeColorFlyoutBrush"),
+            Background = Res<Microsoft.UI.Xaml.Media.Brush>("SolidBackgroundFillColorTertiaryBrush"),
+            Child = new StackPanel { Spacing = 9, Children = { top, who } },
         };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(box, Strings.T("Notification sound"));
-        Button replay = InfoPieces.Tool(FluentIcons.Play, Strings.T("Preview"),
-            () => PlayNotificationSound(sounds[Math.Max(0, box.SelectedIndex)].Key, group, preview: true),
-            width: 32, height: 32, size: 16);
-        replay.IsEnabled = current != "none";
-        void Apply(string key)
+        page.Follow(() =>
         {
-            if (group)
-            {
-                _settings.GroupSound = key;
-            }
-            else
-            {
-                _settings.MessageSound = key;
-            }
-            if (key != "none")
-            {
-                _settings.NotificationSound = true;
-            }
-            else if (Sounds.NormalizeNotificationKey(_settings.MessageSound, group: false) == "none"
-                && Sounds.NormalizeNotificationKey(_settings.GroupSound, group: true) == "none")
-            {
-                _settings.NotificationSound = false;
-            }
-            replay.IsEnabled = key != "none";
-            Notifier.Silent = !_settings.NotificationSound;
-            _settings.Save();
-            // Heard as it is chosen.
-            PlayNotificationSound(key, group, preview: true);
-        }
-        box.SelectionChanged += (_, _) =>
-        {
-            if (updating || box.SelectedIndex < 0 || box.SelectedIndex >= sounds.Count)
-            {
-                return;
-            }
-            Apply(sounds[box.SelectedIndex].Key);
-        };
-        Button custom = CustomSoundButton(async () =>
-        {
-            string? picked = await PickCustomSoundAsync(group ? "group" : "message");
-            if (picked is null)
-            {
-                return;
-            }
-            sounds = Sounds.NotificationChoices(group, picked).ToList();
-            updating = true;
-            try
-            {
-                box.ItemsSource = sounds.Select(sound => "♪  " + sound.Name).ToList();
-                box.SelectedIndex = Math.Max(0, sounds.FindIndex(sound => sound.Key == picked));
-            }
-            finally
-            {
-                updating = false;
-            }
-            Apply(picked);
+            said.Text = _settings.NotificationPreview ? Strings.T("I sent the route for tomorrow, talk tonight") : Strings.T("New message");
+            // None of them come.
+            card.Opacity = _settings.NotificationBanner == "never" ? 0.4 : 1;
         });
-        page.Children.Add(SoundPickerRow(box, replay));
-        page.Children.Add(custom);
-        page.Children.Add(Note(Strings.T("Uses Windows' own sounds. In dark mode, Windows 11's softer dark-mode versions play when available.")));
+        card.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(Motion.Normal) };
+        var ground = new Border
+        {
+            Padding = new Thickness(0, 20, 0, 20),
+            CornerRadius = new CornerRadius(8),
+            Background = Res<Microsoft.UI.Xaml.Media.Brush>("SubtleFillColorSecondaryBrush"),
+            Child = card,
+        };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ground, Strings.T("Preview"));
+        return ground;
     }
 
-    /// <summary>Incoming call ringtone picker with single-play preview and Stop control.</summary>
-    private void RingtonePage(StackPanel page)
+    /// <summary>People's messages and groups', side by side: whether they are
+    /// told of, their reactions, and with what sound.</summary>
+    private Grid WhatIsNotified(SettingsPage page)
     {
-        page.Spacing = 2;
-        page.Children.Add(PrivacyHeading(Strings.T("Incoming call ringtone")));
-        string current = Sounds.NormalizeRingtoneKey(_settings.Ringtone);
-        List<(string Key, string Name)> rings = Sounds.RingtoneChoices(current).ToList();
-        int selected = Math.Max(0, rings.FindIndex(ring => ring.Key == current));
-        bool updating = false;
-        var box = new ComboBox
+        var table = new Grid
         {
-            ItemsSource = rings.Select(ring => "♪  " + ring.Name).ToList(),
-            SelectedIndex = selected,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-        };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(box, Strings.T("Incoming call ringtone"));
-
-        bool playing = false;
-        Button? toggle = null;
-        void PaintToggle()
-        {
-            if (toggle is null || box.SelectedIndex < 0 || box.SelectedIndex >= rings.Count)
+            Margin = new Thickness(16, 0, 16, 4),
+            ColumnDefinitions =
             {
-                return;
-            }
-            string key = rings[box.SelectedIndex].Key;
-            toggle.IsEnabled = key != "none";
-            toggle.Content = FluentIcons.Make(playing ? FluentIcons.Pause : FluentIcons.Play, 16);
-            string tip = Strings.T(playing ? "Stop" : "Preview");
-            ToolTipService.SetToolTip(toggle, tip);
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(toggle, tip);
-        }
-        void StartPreview(string key)
+                new ColumnDefinition { Width = new GridLength(4, GridUnitType.Star) },
+                new ColumnDefinition { Width = new GridLength(5, GridUnitType.Star) },
+                new ColumnDefinition { Width = new GridLength(5, GridUnitType.Star) },
+            },
+            RowDefinitions =
+            {
+                new RowDefinition { Height = new GridLength(26) },
+                new RowDefinition { Height = new GridLength(44) },
+                new RowDefinition { Height = new GridLength(44) },
+                new RowDefinition { Height = new GridLength(44) },
+            },
+        };
+        void Put(int row, int column, FrameworkElement part)
         {
+            part.HorizontalAlignment = HorizontalAlignment.Left;
+            part.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetRow(part, row);
+            Grid.SetColumn(part, column);
+            table.Children.Add(part);
+        }
+        string people = Strings.T("People"), groups = Strings.T("Groups"), messages = Strings.T("Messages"), reactions = Strings.T("Reactions"), sound = Strings.T("Sound");
+        Put(0, 1, InfoPieces.Words(people, 12.5, second: true));
+        Put(0, 2, InfoPieces.Words(groups, 12.5, second: true));
+        Put(1, 0, InfoPieces.Words(messages, 14));
+        Put(2, 0, InfoPieces.Words(reactions, 14));
+        Put(3, 0, InfoPieces.Words(sound, 14));
+        Put(1, 1, page.Toggle($"{messages}, {people}", () => _settings.Notifications, on => _settings.Notifications = on));
+        Put(1, 2, page.Toggle($"{messages}, {groups}", () => _settings.GroupNotifications, on => _settings.GroupNotifications = on));
+        Put(2, 1, page.Toggle($"{reactions}, {people}", () => _settings.ReactionNotifications, on => _settings.ReactionNotifications = on));
+        Put(2, 2, page.Toggle($"{reactions}, {groups}", () => _settings.GroupReactionNotifications, on => _settings.GroupReactionNotifications = on));
+        ValuePick[] picks = { SoundOf(false), SoundOf(true) };
+        // The names are cut where the columns end.
+        table.SizeChanged += (_, args) =>
+        {
+            foreach (ValuePick pick in picks)
+            {
+                pick.Widest = (args.NewSize.Width * 5 / 14) - 84;
+            }
+        };
+        return table;
+
+        ValuePick SoundOf(bool group)
+        {
+            string Now() => !_settings.NotificationSound ? "none"
+                : Sounds.NormalizeNotificationKey(group ? _settings.GroupSound : _settings.MessageSound, group);
+            var play = new SoundPlay(this, page, Now, (key, ended) => PlayNotificationSound(key, group, preview: true, ended));
+            void Set(string key)
+            {
+                SetNotificationSound(group, key);
+                // Heard as it is chosen.
+                play.Start();
+            }
+            ValuePick pick = page.Chooser($"{sound}, {(group ? groups : people)}", () => Sounds.NotificationChoices(group, group ? _settings.GroupSound : _settings.MessageSound).ToList(), Now, Set,
+                (Strings.T("Choose a file…"), () => _ = OwnSoundAsync(page, group ? "group" : "message", Set)));
+            Put(3, group ? 2 : 1, SettingsPage.Side(2, pick.View, play.View));
+            return pick;
+        }
+    }
+
+    /// <summary>People's sound or groups'; silent for both, no sound at all.</summary>
+    private void SetNotificationSound(bool group, string key)
+    {
+        if (!_settings.NotificationSound && key != "none")
+        {
+            // Both were silent till now: the other one still is.
+            _settings.NotificationSound = true;
+            (_settings.MessageSound, _settings.GroupSound) = ("none", "none");
+        }
+        if (group)
+        {
+            _settings.GroupSound = key;
+        }
+        else
+        {
+            _settings.MessageSound = key;
+        }
+        if (_settings.NotificationSound
+            && Sounds.NormalizeNotificationKey(_settings.MessageSound, group: false) == "none"
+            && Sounds.NormalizeNotificationKey(_settings.GroupSound, group: true) == "none")
+        {
+            _settings.NotificationSound = false;
+        }
+        Notifier.Silent = !_settings.NotificationSound;
+    }
+
+    /// <summary>A sound of the user's own, from a file.</summary>
+    private async Task OwnSoundAsync(SettingsPage page, string scope, Action<string> set)
+    {
+        if (await PickCustomSoundAsync(scope) is string picked)
+        {
+            set(picked);
+            page.Changed();
+        }
+    }
+
+    /// <summary>What plays the sound chosen beside it, and stops it.</summary>
+    private sealed class SoundPlay
+    {
+        private readonly MainWindow _window;
+        private readonly Func<string> _key;
+        private readonly Action<string, Action> _play;
+        private int _turn;
+        private bool _playing;
+
+        public Button View { get; }
+
+        public SoundPlay(MainWindow window, SettingsPage page, Func<string> key, Action<string, Action> play)
+        {
+            _window = window;
+            _key = key;
+            _play = play;
+            View = InfoPieces.Tool(FluentIcons.Play, Strings.T("Listen"), () =>
+            {
+                if (_playing)
+                {
+                    _window.StopSoundPreview();
+                }
+                else
+                {
+                    Start();
+                }
+            }, width: 30, height: 30, size: 16, second: true);
+            page.Follow(Paint);
+        }
+
+        public void Start()
+        {
+            string key = _key();
             if (key == "none")
             {
-                StopSoundPreview();
-                playing = false;
-                PaintToggle();
+                _window.StopSoundPreview();
                 return;
             }
-            playing = true;
-            PaintToggle();
-            PlayRingtonePreview(key, onEnded: () =>
+            int turn = ++_turn;
+            _playing = true;
+            _play(key, () =>
             {
-                playing = false;
-                PaintToggle();
+                if (turn == _turn)
+                {
+                    _playing = false;
+                    Paint();
+                }
             });
+            Paint();
         }
-        toggle = InfoPieces.Tool(FluentIcons.Play, Strings.T("Preview"), () =>
-        {
-            if (playing)
-            {
-                StopSoundPreview();
-            }
-            else if (box.SelectedIndex >= 0 && box.SelectedIndex < rings.Count)
-            {
-                StartPreview(rings[box.SelectedIndex].Key);
-            }
-        }, width: 32, height: 32, size: 16);
-        PaintToggle();
 
-        box.SelectionChanged += (_, _) =>
+        private void Paint()
         {
-            if (updating || box.SelectedIndex < 0 || box.SelectedIndex >= rings.Count)
-            {
-                return;
-            }
-            string key = rings[box.SelectedIndex].Key;
-            _settings.Ringtone = key;
-            _settings.Save();
-            StartPreview(key);
-        };
-        Button custom = CustomSoundButton(async () =>
-        {
-            string? picked = await PickCustomSoundAsync("ringtone");
-            if (picked is null)
-            {
-                return;
-            }
-            rings = Sounds.RingtoneChoices(picked).ToList();
-            updating = true;
-            try
-            {
-                box.ItemsSource = rings.Select(ring => "♪  " + ring.Name).ToList();
-                box.SelectedIndex = Math.Max(0, rings.FindIndex(ring => ring.Key == picked));
-            }
-            finally
-            {
-                updating = false;
-            }
-            _settings.Ringtone = picked;
-            _settings.Save();
-            StartPreview(picked);
-        });
-        page.Children.Add(SoundPickerRow(box, toggle));
-        page.Children.Add(custom);
-        page.Children.Add(Note(Strings.T("Plays Windows' own ringtones on your speakers. Falls back to WinZap's built-in ringtone if unavailable.")));
-    }
-
-    private Button CustomSoundButton(Func<Task> pick)
-    {
-        var button = new Button
-        {
-            Content = Strings.T("Choose custom sound…"),
-            Margin = new Thickness(12, 8, 12, 0),
-        };
-        button.Click += async (_, _) =>
-        {
-            button.IsEnabled = false;
-            try
-            {
-                await pick();
-            }
-            finally
-            {
-                button.IsEnabled = true;
-            }
-        };
-        return button;
+            View.Opacity = _key() == "none" ? 0 : 1;
+            View.IsHitTestVisible = View.IsTabStop = View.Opacity > 0;
+            View.Content = FluentIcons.Make(_playing ? FluentIcons.Stop : FluentIcons.Play, 16, Res<Microsoft.UI.Xaml.Media.Brush>("TextFillColorSecondaryBrush"));
+            string tip = Strings.T(_playing ? "Stop" : "Listen");
+            ToolTipService.SetToolTip(View, tip);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(View, tip);
+        }
     }
 
     private async Task<string?> PickCustomSoundAsync(string scope)
@@ -706,29 +663,4 @@ public sealed partial class MainWindow
             source?.Dispose();
         }
     }
-
-    private static Grid SoundPickerRow(ComboBox box, Button preview)
-    {
-        var row = new Grid
-        {
-            ColumnSpacing = 8,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            Margin = new Thickness(12, 4, 12, 0),
-        };
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        box.VerticalAlignment = VerticalAlignment.Center;
-        preview.VerticalAlignment = VerticalAlignment.Center;
-        Grid.SetColumn(preview, 1);
-        row.Children.Add(box);
-        row.Children.Add(preview);
-        return row;
-    }
-
-    private static Border Divider() => new()
-    {
-        Height = 1,
-        Margin = new Thickness(12, 8, 12, 8),
-        Background = Res<Microsoft.UI.Xaml.Media.Brush>("DividerStrokeColorDefaultBrush"),
-    };
 }

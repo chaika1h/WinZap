@@ -476,21 +476,24 @@ public sealed partial class MainWindow
         : _communityOpen is { } page && (!_narrow || _communityPagePicked) ? page
         : "";
 
-    /// <summary>The row of what shows on the right is lit, the others not. In
-    /// a community folded away, its own stands for the chat open in it.</summary>
+    /// <summary>The row of what shows on the right is lit, the others not. A
+    /// community's own stands for a chat open in it that isn't listed: it is
+    /// folded away, or the chat is among "3 more groups".</summary>
     private void MarkCommunityRows()
     {
         string shown = CommunityShown();
         foreach ((string id, CommunityBranch branch) in _communityBranches)
         {
+            bool listed = false;
             foreach (FrameworkElement made in branch.Kids.Made)
             {
                 if (PickRow.Of(made) is { } row)
                 {
                     row.Pick(row.Key == shown);
+                    listed |= branch.IsOpen && row.Key == shown;
                 }
             }
-            branch.Row.Pick(shown == id || (!branch.IsOpen && _open is not null && CommunityOf(shown) == id));
+            branch.Row.Pick(shown == id || (!listed && _open is not null && CommunityOf(shown) == id));
         }
     }
 
@@ -559,8 +562,9 @@ public sealed partial class MainWindow
         }
         string news = AnnouncementOf(id);
         bool open = searching || !_settings.FoldedCommunities.Contains(id);
-        int unread = open ? 0 : groups.Select(group => group.Id).Append(news)
-            .Sum(chat => _allChats.FirstOrDefault(candidate => candidate.Id == chat)?.Unread ?? 0);
+        List<ChatItem> unread = open ? new() : groups.Select(group => group.Id).Append(news)
+            .Select(chat => _allChats.FirstOrDefault(candidate => candidate.Id == chat))
+            .OfType<ChatItem>().Where(chat => chat.IsNew).ToList();
         branch.Say(name, GroupsCount(groups.Count), unread, flips: !searching);
         branch.Picture(PictureStamp(id), () => TileAvatar(id, 40, square: true));
 
@@ -821,18 +825,23 @@ public sealed partial class MainWindow
 
         public bool IsOpen => _fold.IsOpen;
 
-        /// <param name="unread">In all its chats, while they are folded away.</param>
+        /// <param name="unread">Its chats with something new, while they are
+        /// folded away.</param>
         /// <param name="flips">It can be folded away: not while it is searched in.</param>
-        public void Say(string name, string sum, int unread, bool flips)
+        public void Say(string name, string sum, List<ChatItem> unread, bool flips)
         {
             _name.Text = name;
             _sum.Text = sum;
             AutomationProperties.SetName(_button, name);
-            if (unread > 0)
+            if (unread.Count > 0)
             {
-                _badge.Value = unread;
+                // A dot, when all that is new is what was marked unread by
+                // hand; grey, when all of it is in muted chats.
+                int many = unread.Sum(chat => chat.Unread);
+                _badge.Value = many > 0 ? many : -1;
+                _badge.Background = (unread.Find(chat => !chat.Muted) ?? unread[0]).BadgeFill;
             }
-            _badge.Visibility = unread > 0 ? Visibility.Visible : Visibility.Collapsed;
+            _badge.Visibility = unread.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             _flip.Visibility = flips ? Visibility.Visible : Visibility.Collapsed;
         }
 

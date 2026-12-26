@@ -470,6 +470,12 @@ public sealed partial class MainWindow : Window
             case "error":
                 Toast(json.GetProperty("text").GetString() ?? "", ToastKind.Error);
                 CommunityAskFailed(json.GetProperty("text").GetString() ?? "");
+                if (_compacting)
+                {
+                    // It may have been that; asked for again, it says so again.
+                    _compacting = false;
+                    SettingsChanged();
+                }
                 break;
             default:
                 OnSectionEvent(type, json);
@@ -1205,7 +1211,7 @@ public sealed partial class MainWindow : Window
         {
             return;
         }
-        // Settings > Chats > Media auto-download says what comes by itself;
+        // Settings > Chats > Download by themselves says what comes by itself;
         // it comes once the list has settled, not while flicking past.
         DownloadSoon(message);
     }

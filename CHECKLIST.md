@@ -12,7 +12,7 @@ Run through this 2-minute check on Windows before installing or tagging a releas
 - [ ] Switch quickly across 4–5 chats (DMs + large groups): no stale messages, no scroll jump, smooth header subtitle transitions.
 - [ ] Fast scroll up through history: sticky Acrylic date pill tracks dates smoothly and fades out on rest; jump-to-bottom (`↓`) button appears and snaps back cleanly.
 - [ ] A short chat whose start is here (a new contact's) opens without "Loading older messages from your phone…"; in a long one, the note shows only once scrolled up to the top.
-- [ ] Open/close Chat Info pane and drill into Media / Docs / Links and Settings subpages: smooth slide/drill transitions, `Esc` / back arrow navigates back properly.
+- [ ] Open/close Chat Info pane and drill into Media / Docs / Links: smooth slide/drill transitions, `Esc` / back arrow navigates back properly.
 
 ## 3. Messaging, Typing & Media
 - [ ] Someone sends several photos at once, on their own and as an answer to a message: one bubble with all of them, each in its own shape (two tall ones whole, side by side; two wide ones one over the other; of three the first is the big one). An answer to those says how many ("2 photos") beside the first of them (the third with "+4" over it when there are more), and a click on it goes to them.
@@ -31,6 +31,7 @@ Run through this 2-minute check on Windows before installing or tagging a releas
 - [ ] Voice call: both hear each other; its card in the chat and its row in Calls say the right thing (answered, missed, how long).
 - [ ] Video call, made and answered: sound both ways, their picture without black bars, yours in the corner once your camera is on; turn the camera off and on, and choose another one.
 - [ ] Voice call to a video call, asked for from each side; declining it leaves the voice call going.
+- [ ] In Calls, go from one person's info to another's: the picture, the buttons and the cards stay exactly where they are, whatever is on them.
 - [ ] Make the window small in a video call: only the picture stays, with its buttons under the pointer; and back again.
 - [ ] Group video call, made and answered: a picture for each person and yours last; click one to bring it to the front, Esc to go back; someone's camera off shows their photo.
 - [ ] The same made small: up to four people, or the one in front; and someone turning a group's voice call into a video call shows here too, your camera off.
@@ -49,9 +50,20 @@ Run through this 2-minute check on Windows before installing or tagging a releas
 - [ ] A community's page: its light, picture and description; the last announcement with who wrote it, a click on it opens the announcements; Add group and Invite members only where we may. In a narrow window the page has a back arrow to the list.
 - [ ] Groups you can join: a click opens one where it is, in one move and without a jump at its end, with what it is about, a few faces and since when it is there; another one opened closes it. Join group: its chat opens and its row comes into the list on the left. One whose admins must agree says "Request sent".
 - [ ] In a community's chat its name stands under the chat's: a click lists the other chats right under it, the window not dimmed; the top row goes to the community's page.
-- [ ] New community: the dialog stays until it is made, then its page opens with the ways to add the first group; without a connection it says so and can be tried again.
+- [ ] New community: the dialog stays until it is made (closed before, the next one is empty and can be written in), then its page opens with the ways to add the first group; without a connection it says so and can be tried again.
 
 ## 6. Connectivity, Sleep/Wake & Privacy
 - [ ] Put PC to sleep (or disconnect/reconnect Wi-Fi) and wake: WinZap reconnects promptly without getting stuck on "Reconnecting…".
 - [ ] Verify App Lock (if enabled) locks and unlocks cleanly.
-- [ ] Check **Settings → Storage**: clear media cache for a chat or age window and verify message records stay intact.
+- [ ] **Settings › Storage and backup**: delete the media of a chat, and of one file; the messages stay, and the file can be downloaded again.
+
+## 7. Settings
+- [ ] Each page on the left opens on the right, all of it in cards; the one open is lit. In a narrow window it is the list or the page, with a back arrow (`Esc` too).
+- [ ] The search finds a setting on any page ("ses", "kilit"); a click on one opens its page, scrolls to it and lights it for a moment. `Esc` empties the box.
+- [ ] With Settings open, switch Windows between light and dark: switches, lists, buttons, sliders and check boxes (in a dialog too) are all in the new theme.
+- [ ] Appearance: the small chat over the page follows each change as it is made (theme, bubble, wallpaper, a picture and how dark it is, the pattern) and stays there as the page scrolls. A chat's own theme (its info › Chat theme) is changed the same way, and goes back to that of all chats.
+- [ ] General: the size changes when the slider is let go of; the keys for showing WinZap from anywhere are changed by pressing others, `Esc` leaves them.
+- [ ] Chats: each spelling language is there once; a GIPHY key shows only as dots until the eye is clicked.
+- [ ] Notifications: the sample changes with "Show the message's words"; a sound chosen is heard and can be stopped, one from a file too.
+- [ ] Video and audio: "See myself" shows the camera, and its light goes out when the page is left; the bars move while speaking.
+- [ ] Privacy: "My contacts except…" picked again opens the list again. Blocked people have a name or a number, or "Number hidden", never a long id.

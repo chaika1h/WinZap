@@ -12,11 +12,21 @@ namespace WinZap;
 /// </summary>
 public sealed partial class MainWindow
 {
-    /// <summary>The name of the one being made, until the server has it.</summary>
-    private string? _newCommunityPending;
-    /// <summary>The dialog that asked for it, while it is up, and what puts
-    /// it back as it was, with why nothing was made.</summary>
-    private (ContentDialog Dialog, Action<string> Failed)? _newCommunity;
+    /// <summary>The dialog a community is made in, while it is up.</summary>
+    private sealed class CommunityMaker(ContentDialog dialog)
+    {
+        public ContentDialog Dialog => dialog;
+
+        /// <summary>The name of the one asked for, until the server has made
+        /// it. One whose dialog was closed meanwhile is made all the same: the
+        /// next dialog has nothing to do with it.</summary>
+        public string? Asked { get; set; }
+
+        /// <summary>Puts it back as it was, with why nothing was made.</summary>
+        public Action<string> Failed { get; set; } = _ => { };
+    }
+
+    private CommunityMaker? _newCommunity;
 
     private async void ShowNewCommunity()
     {
@@ -60,9 +70,10 @@ public sealed partial class MainWindow
             new StackPanel { Spacing = 10, Children = { art, PlainField(name), lines, note } });
         dialog.CloseButtonText = Strings.T("Cancel");
         dialog.DefaultButton = ContentDialogButton.Primary;
+        var maker = new CommunityMaker(dialog);
         void Ready(string why)
         {
-            bool making = _newCommunityPending is not null;
+            bool making = maker.Asked is not null;
             words.Text = why.Length > 0 ? why
                 : Strings.T("Its announcements are there from the start, and only admins write in them. Groups are added in the next step.");
             words.Foreground = why.Length > 0 ? InfoPieces.Danger : Res<Brush>("TextFillColorSecondaryBrush");
@@ -78,17 +89,22 @@ public sealed partial class MainWindow
             // It goes once the community is there.
             args.Cancel = true;
             string called = name.Text.Trim();
-            if (called.Length == 0 || _newCommunityPending is not null)
+            if (called.Length == 0 || maker.Asked is not null)
             {
                 return;
             }
-            _newCommunityPending = called;
+            maker.Asked = called;
             Ready("");
             Engine.CreateCommunity(called, about.Text.Trim());
         };
-        _newCommunity = (dialog, Ready);
+        maker.Failed = why =>
+        {
+            maker.Asked = null;
+            Ready(why);
+        };
+        _newCommunity = maker;
         await HeadedDialog.AskAsync(dialog);
-        if (_newCommunity?.Dialog == dialog)
+        if (_newCommunity == maker)
         {
             _newCommunity = null;
         }
@@ -99,20 +115,30 @@ public sealed partial class MainWindow
     private void CommunityCreatedArrived(JsonElement json)
     {
         string community = Text(json, "community");
-        string name = _newCommunityPending ?? "";
-        _newCommunityPending = null;
-        _newCommunity?.Dialog.Hide();
+        string name = Text(json, "name");
+        // Its dialog may have been closed before it was there.
+        bool waited = _newCommunity?.Asked == name;
+        if (waited)
+        {
+            _newCommunity?.Dialog.Hide();
+        }
         if (CommunityName(community).Length == 0)
         {
             _communityMade = (community, name);
         }
-        if (_listMode != "communities" || _activePage != "chats")
+        bool here = _listMode == "communities" && _activePage == "chats";
+        if (here)
+        {
+            RebuildCommunityList();
+        }
+        if (here && waited)
+        {
+            OpenCommunityPage(community);
+        }
+        else
         {
             Toast(Strings.F($"{name} created"), ToastKind.Success);
-            return;
         }
-        RebuildCommunityList();
-        OpenCommunityPage(community);
     }
 
     /// <summary>A community, and the groups that come together in it, each as

@@ -167,7 +167,7 @@ WinZap stands on the work of these projects. Each keeps its own license.
 | [Unicode CLDR](https://cldr.unicode.org) | The emoji's names, in English and Turkish | Unicode-3.0 |
 | [ZapFast](https://github.com/crmne/zapfast), with [Lucide](https://lucide.dev) icons | The doodles behind a chat | MIT, ISC |
 
-Many smaller Rust crates are in the engine too. All that comes with WinZap, and the words of each license, is in [THIRD-PARTY-NOTICES.txt](app/Assets/THIRD-PARTY-NOTICES.txt), which is installed with it (**Settings › Help and feedback › Open source licenses**).
+Many smaller Rust crates are in the engine too. All that comes with WinZap, and the words of each license, is in [THIRD-PARTY-NOTICES.txt](app/Assets/THIRD-PARTY-NOTICES.txt), which is installed with it (**Settings › About WinZap › Open source licenses**).
 
 ## License
 
