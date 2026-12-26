@@ -49,7 +49,6 @@ internal static class HeadedDialog
                 veil?.Go();
             }
         }
-        void Opened(ContentDialog sender, ContentDialogOpenedEventArgs args) => Veil.Bare(dialog.XamlRoot);
         void Going(ContentDialog sender, ContentDialogClosingEventArgs args)
         {
             if (!args.Cancel)
@@ -57,12 +56,7 @@ internal static class HeadedDialog
                 Leave();
             }
         }
-        if (veil is not null)
-        {
-            Veil.Unveil(dialog);
-            dialog.Opened += Opened;
-            dialog.Closing += Going;
-        }
+        dialog.Closing += Going;
         try
         {
             Windows.Foundation.IAsyncOperation<ContentDialogResult> asked = dialog.ShowAsync();
@@ -70,7 +64,6 @@ internal static class HeadedDialog
             {
                 veiled = true;
                 veil.Come();
-                Veil.Bare(dialog.XamlRoot);
             }
             Motion.DialogComes(dialog);
             return await asked;
@@ -78,7 +71,6 @@ internal static class HeadedDialog
         finally
         {
             Leave();
-            dialog.Opened -= Opened;
             dialog.Closing -= Going;
         }
     }

@@ -1,8 +1,5 @@
-using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Shapes;
 
 namespace WinZap;
 
@@ -11,8 +8,8 @@ namespace WinZap;
 /// a layer of our own over all that is in it, which comes and goes softly,
 /// and goes on doing so from one dialog to the next. WinUI's is there within
 /// a twelfth of a second, and as it went the window could be dark again for
-/// a frame: it is left see-through, and only keeps clicks from what is under
-/// it.
+/// a frame: it is given no colour (App.xaml), and only keeps clicks from what
+/// is under it.
 /// </summary>
 internal sealed class Veil
 {
@@ -20,7 +17,6 @@ internal sealed class Veil
     public const int Comes = Motion.Slow, Goes = Motion.Gentle;
 
     private static readonly List<Veil> All = [];
-    private static readonly SolidColorBrush Clear = new(Colors.Transparent);
 
     private readonly Grid _window;
     private readonly Border _shade;
@@ -32,7 +28,7 @@ internal sealed class Veil
         _window = window;
         _shade = new Border
         {
-            Background = Theme.Brush("ContentDialogSmokeFill") ?? Theme.Brush("SmokeFillColorDefaultBrush"),
+            Background = Theme.Brush("SmokeFillColorDefaultBrush"),
             IsHitTestVisible = false,
             Opacity = 0,
             Visibility = Visibility.Collapsed,
@@ -90,23 +86,5 @@ internal sealed class Veil
         Motion.Cancel(_shade);
         _shade.Opacity = seen;
         done();
-    }
-
-    // --- WinUI's own ------------------------------------------------------------------
-
-    /// <summary>A dialog about to be made: its own veil has no colour.</summary>
-    public static void Unveil(ContentDialog dialog) => dialog.Resources["ContentDialogSmokeFill"] = Clear;
-
-    /// <summary>The same for one that is there, should it have looked for its
-    /// colour elsewhere.</summary>
-    public static void Bare(XamlRoot root)
-    {
-        foreach (var popup in VisualTreeHelper.GetOpenPopupsForXamlRoot(root))
-        {
-            if (popup.Child is Rectangle veil)
-            {
-                veil.Fill = Clear;
-            }
-        }
     }
 }

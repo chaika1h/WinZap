@@ -31,6 +31,11 @@
                     <SolidColorBrush x:Key="TextControlPlaceholderForegroundDisabled" Color="{ThemeResource SystemColorGrayTextColor}" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
+            <!--  What a ContentDialog darkens the window with has no colour: the
+                  window's own veil does that, softly (Veil.cs). WinUI takes it out of
+                  the dialog into a popup of its own, so a dialog's resources don't
+                  reach it, and only these do.  -->
+            <SolidColorBrush x:Key="ContentDialogSmokeFill" Color="Transparent" />
             <!--  Text in Windows' font, emoji in Google's Noto 3D (OFL), one font
                   made of its pictures by tools\emoji-font.py. Every control and
                   text style reads its font from here.  -->
