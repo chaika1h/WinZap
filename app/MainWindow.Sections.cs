@@ -763,7 +763,7 @@ public sealed partial class MainWindow
                     WithMedia(message, path => SaveMediaAsAsync(message, path));
                     return;
                 case "ticks":
-                    if (message.FromMe && message.Chat != StatusChat && Tagged(args.OriginalSource, "ticks") is FrameworkElement ticks)
+                    if (message.HasReceipts && message.Chat != StatusChat && Tagged(args.OriginalSource, "ticks") is FrameworkElement ticks)
                     {
                         ShowMessageInfo(message, ticks);
                     }

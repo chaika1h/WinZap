@@ -1709,16 +1709,19 @@ public sealed partial class MessageItem : INotifyPropertyChanged
     /// colour (the pill is the bubble's colour).</summary>
     public Brush? PillTextBrush => FromMe ? OwnBubbleSubtleBrush : WaMeta;
 
+    /// <summary>Whether it was sent to anybody, who got it and read it. A
+    /// call of ours wasn't: its bubble is a note our phone keeps of it.</summary>
+    public bool HasReceipts => FromMe && Kind != "call";
+
     /// <summary>WhatsApp's tick: clock (sending), one (sent), or two (delivered, read).</summary>
-    public string TickGlyph => Pending ? TickShape.Pending : Status >= 2 ? TickShape.Delivered : TickShape.Sent;
+    public string TickGlyph => Kind == "call" ? "" : Pending ? TickShape.Pending : Status >= 2 ? TickShape.Delivered : TickShape.Sent;
 
     /// <summary>The tick after the time in a pill: ours only.</summary>
     public string OwnTickGlyph => FromMe ? TickGlyph : "";
 
-    /// <summary>A pill's time and ticks open Message info, ours only (a
-    /// sticker's pill, the same for both sides, binds these).</summary>
-    public string? OwnTicksTag => FromMe ? "ticks" : null;
-    public string? OwnTicksTip => FromMe ? Strings.T("Message info") : null;
+    /// <summary>The time and ticks open Message info, where there is any.</summary>
+    public string? OwnTicksTag => HasReceipts ? "ticks" : null;
+    public string? OwnTicksTip => HasReceipts ? Strings.T("Message info") : null;
 
     /// <summary>WhatsApp's read blue, in the theme on screen (and the next,
     /// where a pane or card made in code holds it).</summary>

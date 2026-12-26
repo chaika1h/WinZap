@@ -1067,9 +1067,9 @@
                                     VerticalAlignment="Bottom"
                                     Foreground="White"
                                     Style="{ThemeResource CaptionTextBlockStyle}"
-                                    Tag="ticks"
+                                    Tag="{x:Bind OwnTicksTag}"
                                     TextWrapping="NoWrap"
-                                    ToolTipService.ToolTip="Message info"
+                                    ToolTipService.ToolTip="{x:Bind OwnTicksTip}"
                                     Visibility="{x:Bind TimeOnPictureVisibility}"><Run Text="{x:Bind Time, Mode=OneWay}" /><Run FontFamily="{StaticResource WinZapIcons}" Foreground="{x:Bind PictureTickBrush, Mode=OneWay}" Text="{x:Bind TickGlyph, Mode=OneWay}" /></TextBlock>
                             </Grid>
                         </Border>
@@ -1224,9 +1224,9 @@
                                     VerticalAlignment="Bottom"
                                     Foreground="White"
                                     Style="{ThemeResource CaptionTextBlockStyle}"
-                                    Tag="ticks"
+                                    Tag="{x:Bind OwnTicksTag}"
                                     TextWrapping="NoWrap"
-                                    ToolTipService.ToolTip="Message info"
+                                    ToolTipService.ToolTip="{x:Bind OwnTicksTip}"
                                     Visibility="{x:Bind TimeOnPictureVisibility}"><Run Text="{x:Bind Time, Mode=OneWay}" /><Run FontFamily="{StaticResource WinZapIcons}" Foreground="{x:Bind PictureTickBrush, Mode=OneWay}" Text="{x:Bind TickGlyph, Mode=OneWay}" /></TextBlock>
                             </Grid>
                         </Border>
@@ -1504,9 +1504,9 @@
                                     VerticalAlignment="Center"
                                     Foreground="{x:Bind BubbleSubtleBrush, Mode=OneWay}"
                                     Style="{ThemeResource CaptionTextBlockStyle}"
-                                    Tag="ticks"
+                                    Tag="{x:Bind OwnTicksTag}"
                                     TextWrapping="NoWrap"
-                                    ToolTipService.ToolTip="Message info"><Run Text="{x:Bind Time, Mode=OneWay}" /><Run FontFamily="{StaticResource WinZapIcons}" Foreground="{x:Bind TickBrush, Mode=OneWay}" Text="{x:Bind TickGlyph, Mode=OneWay}" /></TextBlock>
+                                    ToolTipService.ToolTip="{x:Bind OwnTicksTip}"><Run Text="{x:Bind Time, Mode=OneWay}" /><Run FontFamily="{StaticResource WinZapIcons}" Foreground="{x:Bind TickBrush, Mode=OneWay}" Text="{x:Bind TickGlyph, Mode=OneWay}" /></TextBlock>
                             </Grid>
                             <Border
                                 Grid.Row="2"
@@ -1677,9 +1677,9 @@
                                 HorizontalAlignment="Right"
                                 Foreground="{x:Bind BubbleSubtleBrush, Mode=OneWay}"
                                 Style="{ThemeResource CaptionTextBlockStyle}"
-                                Tag="ticks"
+                                Tag="{x:Bind OwnTicksTag}"
                                 TextWrapping="NoWrap"
-                                ToolTipService.ToolTip="Message info"><Run Text="{x:Bind Time, Mode=OneWay}" /><Run FontFamily="{StaticResource WinZapIcons}" Foreground="{x:Bind TickBrush, Mode=OneWay}" Text="{x:Bind TickGlyph, Mode=OneWay}" /></TextBlock>
+                                ToolTipService.ToolTip="{x:Bind OwnTicksTip}"><Run Text="{x:Bind Time, Mode=OneWay}" /><Run FontFamily="{StaticResource WinZapIcons}" Foreground="{x:Bind TickBrush, Mode=OneWay}" Text="{x:Bind TickGlyph, Mode=OneWay}" /></TextBlock>
                         </Grid>
                         <Border
                             Margin="{x:Bind ReactionsMargin}"

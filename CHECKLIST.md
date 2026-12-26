@@ -29,7 +29,7 @@ Run through this 2-minute check on Windows before installing or tagging a releas
 
 ## 4. Calls
 - [ ] **Settings › Video and audio** says "Downloaded" under OpenH264 soon after the first start. Turned off, a video call asks whether to turn it on, and a video call answered goes on with voice and says why; turned on again, it downloads and a video call has its picture.
-- [ ] Voice call: both hear each other; its card in the chat and its row in Calls say the right thing (answered, missed, how long).
+- [ ] Voice call: both hear each other; its card in the chat and its row in Calls say the right thing (answered, missed, how long). The card has no ticks, and its menu neither Forward nor Message info; nor has the chat list a tick before it.
 - [ ] Video call, made and answered: sound both ways, their picture without black bars, yours in the corner once your camera is on; turn the camera off and on, and choose another one.
 - [ ] Voice call to a video call, asked for from each side; declining it leaves the voice call going.
 - [ ] In Calls, go from one person's info to another's: the picture, the buttons and the cards stay exactly where they are, whatever is on them.

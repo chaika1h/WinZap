@@ -134,7 +134,7 @@ public sealed partial class MainWindow
         });
         AddBarButton(_selectBar, 4, Glyphs.Forward, Strings.T("Forward"), async () =>
         {
-            List<MessageItem> chosen = Selected().Where(item => !item.IsRevoked).ToList();
+            List<MessageItem> chosen = Selected().Where(item => !item.IsRevoked && item.Kind != "call").ToList();
             if (chosen.Count > 0)
             {
                 await ForwardAsync(chosen);
@@ -372,8 +372,9 @@ public sealed partial class MainWindow
             {
                 Item("", Strings.T("Copy"), () => CopyText(copy));
             }
-            // A view once message has nothing here to forward.
-            if (!message.IsViewOnce)
+            // A view once message has nothing here to forward, and a call
+            // isn't a message to begin with.
+            if (!message.IsViewOnce && message.Kind != "call")
             {
                 // An album: all its photos, not only the first.
                 Item(Glyphs.Forward, Strings.T("Forward"), () => _ = ForwardAsync(message.IsAlbum ? message.AlbumItems : new[] { message }));
@@ -412,7 +413,7 @@ public sealed partial class MainWindow
                     Item("\uE70F", Strings.T("Edit"), () => StartEdit(message));
                 }
             }
-            if (message.FromMe && !status)
+            if (message.HasReceipts && !status)
             {
                 Item("", Strings.T("Message info"), () => ShowMessageInfo(message));
             }

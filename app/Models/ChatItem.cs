@@ -399,9 +399,9 @@ public sealed partial class ChatItem : INotifyPropertyChanged
         _ => KindGlyphs.ForLabel(_lastKind, _lastText, _lastFromMe),
     };
 
-    /// <summary>Our own last message shows its ticks.</summary>
+    /// <summary>Our own last message shows its ticks; a call has none.</summary>
     private bool LastTicksShown =>
-        _lastFromMe && _lastKind is not ("revoked" or "system" or "waiting");
+        _lastFromMe && _lastKind is not ("revoked" or "system" or "waiting" or "call");
 
     /// <summary>The chat list's tick: one (sent) or two (delivered, read).</summary>
     public string LastTickGlyph => _lastStatus >= 2 ? KindGlyphs.ListDelivered : KindGlyphs.ListSent;
