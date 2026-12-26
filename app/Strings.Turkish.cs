@@ -439,7 +439,7 @@ internal static partial class Strings
         ["Something went wrong showing \"{0}\": {1} (details in crash.log)"] = "\"{0}\" gösterilirken bir sorun oluştu: {1} (ayrıntılar crash.log içinde)",
         ["Something went wrong: {0} (details in crash.log)"] = "Bir sorun oluştu: {0} (ayrıntılar crash.log içinde)",
         ["Spell check"] = "Yazım denetimi",
-        ["Star"] = "Yıldız ekle",
+        ["Star"] = "Yıldızla",
         ["Starred messages"] = "Yıldızlı mesajlar",
         ["Start and close"] = "Başlatma ve kapatma",
         ["Start one with the + button above."] = "Yukarıdaki + düğmesiyle bir tane başlatın.",

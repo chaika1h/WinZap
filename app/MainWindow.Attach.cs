@@ -43,6 +43,9 @@ public sealed partial class MainWindow
         BuildReplyBar();
         // No answering where only a community's admins write.
         HoverBar.CanReply = message => message.Chat != _open?.Id || ComposerVisibilityFor(_open) == Visibility.Visible;
+        // The "+" of a bar keeps it there while its own flyout is open.
+        HoverBar.Quick = (message, done) => QuickRow(message, done, QuickCell, flyout => HoldHover(message, flyout, "react"));
+        BubbleChips.Face = ReplierFace;
         var attach = new Button
         {
             Content = new FontIcon { Glyph = "\uE723", FontSize = 18 },

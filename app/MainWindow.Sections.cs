@@ -771,7 +771,9 @@ public sealed partial class MainWindow
                 case "reactions":
                     if (ReactionChip(args.OriginalSource) is FrameworkElement chip)
                     {
-                        ShowReactionDetails(message, chip);
+                        // At what they stand in: they are made again as they
+                        // change, under the list that is open.
+                        ShowReactionDetails(message, VisualTreeHelper.GetParent(chip) as FrameworkElement ?? chip);
                     }
                     return;
                 case "replies":
@@ -789,11 +791,8 @@ public sealed partial class MainWindow
                 // Between the bar's buttons.
                 case "bar":
                     return;
+                // The bar itself widens into the quick reactions (HoverBar.cs).
                 case "react":
-                    if (Tagged(args.OriginalSource, "react") is FrameworkElement smiley)
-                    {
-                        ShowReactionPill(message, smiley);
-                    }
                     return;
             }
         }

@@ -9,9 +9,9 @@ using Windows.Foundation;
 namespace WinZap;
 
 /// <summary>
-/// A message's menu, laid out as WhatsApp's: the quick reactions in a pill
-/// on top, then Reply, Reply privately, Message (someone), Copy, Forward,
-/// Pin, Star, Message info, Select and Delete. Also the pinned-message bar,
+/// A message's menu: the quick reactions on top, then what is used most
+/// (Reply, Copy, Forward, Star) side by side, the rest in rows, and last, in
+/// red, Report and Delete. Also the pinned-message bar,
 /// selecting several messages, and what deleting or starring changes.
 /// </summary>
 public sealed partial class MainWindow
@@ -208,29 +208,11 @@ public sealed partial class MainWindow
         return style;
     }
 
-    /// <summary>The quick reactions and "+", for the menu and the hover button.</summary>
-    private Border ReactionPill(MessageItem message, Action done)
-    {
-        StackPanel row = EmojiRow(message, done);
-        var more = new Button
-        {
-            Content = new FontIcon { Glyph = "", FontSize = 14 },
-            Padding = new Thickness(10, 6, 10, 6),
-            MinWidth = 0,
-            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
-            BorderThickness = new Thickness(0),
-            VerticalAlignment = VerticalAlignment.Stretch,
-        };
-        ToolTipService.SetToolTip(more, Strings.T("More reactions"));
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(more, Strings.T("More reactions"));
-        Cursors.Hand(more);
-        MenuHover(more);
-        more.Click += (_, _) => ShowMoreReactions(message, more, done);
-        row.Children.Add(more);
-        return FloatingCard(row, 22, shadow: false);
-    }
+    /// <summary>The quick reactions in a pill of their own (a thread's ☺).</summary>
+    private Border ReactionPill(MessageItem message, Action done) =>
+        FloatingCard(QuickRow(message, done, QuickCell), 20, shadow: false);
 
-    private void ShowMoreReactions(MessageItem message, FrameworkElement anchor, Action done)
+    private void ShowMoreReactions(MessageItem message, FrameworkElement anchor, Action done, Action<Flyout>? opened = null)
     {
         var flyout = new Flyout();
         var root = new StackPanel { Spacing = 8, Width = 336 };
@@ -312,6 +294,7 @@ public sealed partial class MainWindow
         root.Children.Add(scroll);
         flyout.Content = root;
         flyout.Opened += (_, _) => search.Focus(FocusState.Programmatic);
+        opened?.Invoke(flyout);
         flyout.ShowAt(anchor);
     }
 
@@ -326,21 +309,25 @@ public sealed partial class MainWindow
         // constrained) loses its rows' hover and the hand pointer.
         var flyout = new Flyout { FlyoutPresenterStyle = ClearPresenter() };
         HoldHover(message, flyout, "menu");
-        var layout = new StackPanel { Spacing = 8 };
-        if (CanReact(message) && !message.IsRevoked)
-        {
-            layout.Children.Add(ReactionPill(message, () => flyout.Hide()));
-        }
-        var items = new StackPanel { MinWidth = 240, XYFocusKeyboardNavigation = XYFocusKeyboardNavigationMode.Enabled };
+        // The most used side by side on top, the others in rows under them,
+        // and last, in red, what can't be taken back.
+        var top = new List<Button>();
+        var items = new StackPanel();
+        var last = new StackPanel();
+        void Deed(string glyph, string text, Action action) => top.Add(MenuDeed(flyout, glyph, text, action));
         void Item(string glyph, string text, Action action) => items.Children.Add(MenuRow(flyout, glyph, text, action));
-        void Separator() => items.Children.Add(MenuSeparator());
+        void Grave(string glyph, string text, Action action) => last.Children.Add(MenuRow(flyout, glyph, text, action, InfoPieces.Danger));
 
         bool inGroup = message.Chat.EndsWith("@g.us", StringComparison.Ordinal);
         bool someoneElse = !message.FromMe && message.SenderId.Length > 0;
         bool status = message.Chat == StatusChat;
         if (!message.IsRevoked)
         {
-            Item("", Strings.T("Reply"), () => StartReply(message));
+            Deed("", Strings.T("Reply"), () => StartReply(message));
+            if (!status && message.CanEdit && _open?.Id == message.Chat)
+            {
+                Item("\uE70F", Strings.T("Edit"), () => StartEdit(message));
+            }
             // Part of a discussion (it answers one, or is answered): its thread.
             if (message.Replies > 0 || message.QuoteId.Length > 0)
             {
@@ -366,18 +353,18 @@ public sealed partial class MainWindow
             if (message.IsPicture)
             {
                 // A photo or sticker: the picture itself, as WhatsApp copies it.
-                Item("", Strings.T("Copy"), () => WithMedia(message, path => CopyMediaAsync(message, path)));
+                Deed("", Strings.T("Copy"), () => WithMedia(message, path => CopyMediaAsync(message, path)));
             }
             else if (copy.Length > 0)
             {
-                Item("", Strings.T("Copy"), () => CopyText(copy));
+                Deed("", Strings.T("Copy"), () => CopyText(copy));
             }
             // A view once message has nothing here to forward, and a call
             // isn't a message to begin with.
             if (!message.IsViewOnce && message.Kind != "call")
             {
                 // An album: all its photos, not only the first.
-                Item(Glyphs.Forward, Strings.T("Forward"), () => _ = ForwardAsync(message.IsAlbum ? message.AlbumItems : new[] { message }));
+                Deed(Glyphs.Forward, Strings.T("Forward"), () => _ = ForwardAsync(message.IsAlbum ? message.AlbumItems : new[] { message }));
             }
             if (!status)
             {
@@ -393,7 +380,7 @@ public sealed partial class MainWindow
                         _ = PinAsync(message);
                     }
                 });
-                Item(message.Starred ? "" : "", message.Starred ? Strings.T("Unstar") : Strings.T("Star"), () =>
+                Deed(message.Starred ? "" : "", message.Starred ? Strings.T("Unstar") : Strings.T("Star"), () =>
                 {
                     bool star = !message.Starred;
                     foreach (MessageItem photo in message.IsAlbum ? message.AlbumItems : new[] { message })
@@ -408,10 +395,6 @@ public sealed partial class MainWindow
                     Item("\uE8A4", message.Kept ? Strings.T("Unkeep") : Strings.T("Keep"),
                         () => Engine.KeepMessage(message.Chat, message.Id, !message.Kept));
                 }
-                if (message.CanEdit && _open?.Id == message.Chat)
-                {
-                    Item("\uE70F", Strings.T("Edit"), () => StartEdit(message));
-                }
             }
             if (message.HasReceipts && !status)
             {
@@ -420,7 +403,6 @@ public sealed partial class MainWindow
         }
         if (!status)
         {
-            Separator();
             Item("", Strings.T("Select"), () => StartSelect(message));
             if (HasMedia(message) && !message.IsRevoked)
             {
@@ -429,20 +411,49 @@ public sealed partial class MainWindow
                 Item("\uE72D", Strings.T("Share"), () => WithMedia(message, ShareMediaAsync));
                 Item("\uE8A7", Strings.T("Open with"), () => WithMedia(message, OpenWithAsync));
             }
-            Separator();
             // Someone else's message can be reported, as WhatsApp's.
             if (!message.FromMe && !message.IsRevoked && (Chats.FirstOrDefault(chat => chat.Id == message.Chat) ?? _open) is ChatItem where && where.Id == message.Chat)
             {
                 if (inGroup)
                 {
-                    Item("\uE7BA", Strings.T("Report to admins"), () => Engine.ReportToAdmins(message.Chat, message.Id));
+                    Grave("\uE7BA", Strings.T("Report to admins"), () => Engine.ReportToAdmins(message.Chat, message.Id));
                 }
-                Item(ReportGlyph, Strings.T("Report"), () => _ = ReportAsync(where, message));
+                Grave(ReportGlyph, Strings.T("Report"), () => _ = ReportAsync(where, message));
             }
-            Item("", Strings.T("Delete"), () => _ = DeleteAsync(message.IsAlbum ? message.AlbumItems : new[] { message }));
+            Grave("", Strings.T("Delete"), () => _ = DeleteAsync(message.IsAlbum ? message.AlbumItems : new[] { message }));
         }
-        layout.Children.Add(FloatingCard(items, 8));
-        flyout.Content = layout;
+        var card = new StackPanel { Width = 276, XYFocusKeyboardNavigation = XYFocusKeyboardNavigationMode.Enabled };
+        void Part(FrameworkElement part)
+        {
+            if (card.Children.Count > 0)
+            {
+                card.Children.Add(MenuSeparator());
+            }
+            card.Children.Add(part);
+        }
+        if (CanReact(message) && !message.IsRevoked)
+        {
+            Part(QuickRow(message, () => flyout.Hide()));
+        }
+        if (top.Count > 0)
+        {
+            var deeds = new Grid { ColumnSpacing = 2 };
+            foreach (Button deed in top)
+            {
+                Grid.SetColumn(deed, deeds.ColumnDefinitions.Count);
+                deeds.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                deeds.Children.Add(deed);
+            }
+            Part(deeds);
+        }
+        foreach (StackPanel rows in new[] { items, last })
+        {
+            if (rows.Children.Count > 0)
+            {
+                Part(rows);
+            }
+        }
+        flyout.Content = FloatingCard(card, 8);
         var options = new FlyoutShowOptions { Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft };
         if (at is Point point)
         {
@@ -451,14 +462,59 @@ public sealed partial class MainWindow
         flyout.ShowAt(target, options);
     }
 
+    /// <summary>One of a menu's most used, beside the others: its icon over its words.</summary>
+    private static Button MenuDeed(Flyout flyout, string glyph, string text, Action action)
+    {
+        var face = new StackPanel { Spacing = 5 };
+        FontIcon icon = Glyphs.Fix(new FontIcon { Glyph = glyph, FontSize = 17 });
+        icon.HorizontalAlignment = HorizontalAlignment.Center;
+        face.Children.Add(icon);
+        face.Children.Add(new TextBlock
+        {
+            Text = text,
+            FontSize = 12,
+            LineHeight = 15,
+            MaxLines = 2,
+            TextAlignment = TextAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            TextWrapping = TextWrapping.Wrap,
+        });
+        var button = new Button
+        {
+            Content = face,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            VerticalContentAlignment = VerticalAlignment.Top,
+            Padding = new Thickness(2, 9, 2, 7),
+            MinWidth = 0,
+            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+            BorderThickness = new Thickness(0),
+        };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, text);
+        Cursors.Hand(button);
+        MenuHover(button);
+        button.Click += (_, _) =>
+        {
+            flyout.Hide();
+            action();
+        };
+        return button;
+    }
+
     /// <summary>One row of a menu card: an icon and its words.</summary>
-    private static Button MenuRow(Flyout flyout, string glyph, string text, Action action)
+    /// <param name="ink">Its colour, when it isn't the words' own.</param>
+    private static Button MenuRow(Flyout flyout, string glyph, string text, Action action, Brush? ink = null)
     {
         var row = new Grid { ColumnSpacing = 14 };
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        row.Children.Add(Glyphs.Fix(new FontIcon { Glyph = glyph, FontSize = 16 }));
+        FontIcon icon = Glyphs.Fix(new FontIcon { Glyph = glyph, FontSize = 16 });
+        row.Children.Add(icon);
         var label = new TextBlock { Text = text, TextTrimming = TextTrimming.CharacterEllipsis };
+        if (ink is not null)
+        {
+            icon.Foreground = label.Foreground = ink;
+        }
         Grid.SetColumn(label, 1);
         row.Children.Add(label);
         var button = new Button

@@ -36,12 +36,13 @@ internal static class WordDrag
 
     private static readonly ConditionalWeakTable<TextBlock, State> States = new();
 
-    /// <summary>The double-click drag given to a selectable text (once).</summary>
-    public static void Attach(TextBlock block)
+    /// <summary>The double-click drag given to a selectable text (once: false
+    /// when it has it already).</summary>
+    public static bool Attach(TextBlock block)
     {
         if (States.TryGetValue(block, out _))
         {
-            return;
+            return false;
         }
         var state = new State();
         States.Add(block, state);
@@ -56,6 +57,7 @@ internal static class WordDrag
                 state.Dragging = false;
             }
         };
+        return true;
     }
 
     private static void Pressed(TextBlock block, State state, PointerRoutedEventArgs args)
@@ -162,6 +164,11 @@ internal static class WordDrag
                     case Run run:
                         int start = run.ContentStart.Offset;
                         string text = run.Text ?? "";
+                        // The spaces kept for the time are no words.
+                        if (TimeRoom.Is(text))
+                        {
+                            break;
+                        }
                         for (int index = 0; index < text.Length; index++)
                         {
                             state.Letters.Add((start + index, text[index]));

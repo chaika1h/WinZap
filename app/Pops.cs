@@ -9,8 +9,7 @@ namespace WinZap;
 
 /// <summary>
 /// Small things of a row that grow in when they change on screen: the
-/// play or pause sign of a voice message, the reactions under a bubble, a
-/// chat's unread number. Set on the part in its template. A row being made,
+/// play or pause sign of a voice message, a chat's unread number. Set on the part in its template. A row being made,
 /// or reused for another message as the list scrolls, doesn't move.
 /// </summary>
 public sealed partial class Pops : DependencyObject
@@ -31,41 +30,6 @@ public sealed partial class Pops : DependencyObject
         {
             Motion.PopIn(icon);
         }
-    }
-
-    // --- a bubble's reactions -------------------------------------------------------
-
-    public static readonly DependencyProperty ReactionsProperty = DependencyProperty.RegisterAttached(
-        "Reactions", typeof(MessageItem), typeof(Pops), new PropertyMetadata(null, OnReactionsChanged));
-
-    public static MessageItem? GetReactions(DependencyObject element) => (MessageItem?)element.GetValue(ReactionsProperty);
-
-    public static void SetReactions(DependencyObject element, MessageItem? value) => element.SetValue(ReactionsProperty, value);
-
-    private static void OnReactionsChanged(DependencyObject element, DependencyPropertyChangedEventArgs args)
-    {
-        if (element is not FrameworkElement pill)
-        {
-            return;
-        }
-        Unwatch(pill);
-        if (args.NewValue is not MessageItem message)
-        {
-            return;
-        }
-        string shown = message.ReactionsText;
-        Watch(pill, message, change =>
-        {
-            if (change != nameof(MessageItem.ReactionsText) || message.ReactionsText == shown)
-            {
-                return;
-            }
-            shown = message.ReactionsText;
-            if (shown.Length > 0 && pill.IsLoaded)
-            {
-                Motion.PopIn(pill);
-            }
-        });
     }
 
     // --- somebody typing ------------------------------------------------------------

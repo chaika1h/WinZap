@@ -54,57 +54,63 @@ public sealed partial class MainWindow
                 flyout.Content = null;
                 return;
             }
-            StackPanel row = EmojiRow(target, () => flyout.Hide());
-            var more = new Button
-            {
-                Content = new FontIcon { Glyph = "\uE710", FontSize = 14 },
-                Padding = new Thickness(8, 4, 8, 4),
-                MinWidth = 0,
-                Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
-                BorderThickness = new Thickness(0),
-                VerticalAlignment = VerticalAlignment.Stretch,
-            };
-            ToolTipService.SetToolTip(more, Strings.T("More reactions"));
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(more, Strings.T("More reactions"));
-            Cursors.Hand(more);
-            MenuHover(more);
-            more.Click += (_, _) => ShowMoreReactions(target, more, () => flyout.Hide());
-            row.Children.Add(more);
-            flyout.Content = row;
+            flyout.Content = QuickRow(target, () => flyout.Hide(), QuickCell);
         };
         return flyout;
     }
 
-    private StackPanel EmojiRow(MessageItem message, Action picked)
+    /// <summary>How wide each of the quick reactions is, where they aren't
+    /// spread over a card.</summary>
+    private const double QuickCell = 36;
+
+    /// <summary>The quick reactions and "+", ours among them filled.</summary>
+    /// <param name="cell">Each one's width; 0, all of them over the width there is.</param>
+    /// <param name="opened">Told of the "+"'s own flyout as it opens.</param>
+    private Grid QuickRow(MessageItem message, Action picked, double cell = 0, Action<Flyout>? opened = null)
     {
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
-        foreach (string rawEmoji in QuickReactions)
+        var row = new Grid();
+        void Add(Button button, string tip)
         {
-            string emoji = PreferredEmoji(rawEmoji);
-            var button = new Button
-            {
-                Content = new TextBlock { Text = emoji, FontSize = 18 },
-                Padding = new Thickness(6, 2, 6, 2),
-                MinWidth = 0,
-                Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
-                BorderThickness = new Thickness(0),
-            };
-            if (message.MyReaction == emoji)
-            {
-                button.Background = Res<Brush>("SubtleFillColorTertiaryBrush");
-            }
-            ToolTipService.SetToolTip(button, message.MyReaction == emoji ? Strings.T("Remove your reaction") : Strings.F($"React {emoji}"));
+            button.Height = 32;
+            button.Padding = new Thickness(0);
+            button.MinWidth = 0;
+            button.BorderThickness = new Thickness(0);
+            button.HorizontalAlignment = HorizontalAlignment.Stretch;
+            // Written on, the message box keeps the keyboard.
+            button.AllowFocusOnInteraction = false;
+            ToolTipService.SetToolTip(button, tip);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, tip);
             Cursors.Hand(button);
             MenuHover(button);
             // An emoji: a round fill under it, not a row's.
-            button.CornerRadius = new CornerRadius(999);
+            button.CornerRadius = new CornerRadius(16);
+            Grid.SetColumn(button, row.ColumnDefinitions.Count);
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = cell > 0 ? new GridLength(cell) : new GridLength(1, GridUnitType.Star) });
+            row.Children.Add(button);
+        }
+        foreach (string rawEmoji in QuickReactions)
+        {
+            string emoji = PreferredEmoji(rawEmoji);
+            bool ours = message.MyReaction == emoji;
+            var button = new Button
+            {
+                Content = new TextBlock { Text = emoji, FontSize = 18 },
+                Background = ours ? Res<Brush>("SubtleFillColorTertiaryBrush") : new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+            };
+            Add(button, ours ? Strings.T("Remove your reaction") : Strings.F($"React {emoji}"));
             button.Click += (_, _) =>
             {
                 React(message, emoji);
                 picked();
             };
-            row.Children.Add(button);
         }
+        var more = new Button
+        {
+            Content = new FontIcon { Glyph = "\uE710", FontSize = 14 },
+            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+        };
+        Add(more, Strings.T("More reactions"));
+        more.Click += (_, _) => ShowMoreReactions(message, more, picked, opened);
         return row;
     }
 
@@ -266,15 +272,6 @@ public sealed partial class MainWindow
         {
             message.Hovered = true;
         }
-    }
-
-    /// <summary>The quick reactions, from the ☺.</summary>
-    private void ShowReactionPill(MessageItem message, FrameworkElement anchor)
-    {
-        var flyout = new Flyout { FlyoutPresenterStyle = ClearPresenter(), Placement = FlyoutPlacementMode.Top };
-        flyout.Content = ReactionPill(message, () => flyout.Hide());
-        HoldHover(message, flyout, "react");
-        flyout.ShowAt(anchor);
     }
 
     /// <summary>A flyout from a message (its ⋯, its ☺, a right-click): the

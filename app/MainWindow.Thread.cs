@@ -401,8 +401,11 @@ public sealed partial class MainWindow
         // counted as one (what it answers isn't kept).
         if (start is not null && (start.QuoteId.Length == 0 || start.Replies > 0))
         {
-            start.Replies++;
-            start.LastReplyBy = message.FromMe ? "You" : FirstName(message.SenderName.Length > 0 ? message.SenderName : _open?.Name ?? "");
+            start.Answered(message.FromMe
+                ? new Replier("", "You", Mine: true)
+                : new Replier(
+                    message.SenderId.Length > 0 ? message.SenderId : message.Chat,
+                    message.SenderName.Length > 0 ? message.SenderName : _open?.Name ?? "", Mine: false));
         }
     }
 

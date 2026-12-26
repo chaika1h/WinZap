@@ -59,7 +59,7 @@
                     <!--  Behind the bubble: the ring when the chat goes to this message (Spotlight.cs), and the one when it is selected (PickRing.cs).  -->
                     <Canvas local:PickRing.Message="{x:Bind Self}" local:Spotlight.Message="{x:Bind Self}" />
                     <StackPanel
-                        Margin="0,2,80,2"
+                        Margin="{x:Bind InRowMargin, Mode=OneWay}"
                         HorizontalAlignment="Left"
                         Orientation="Horizontal"
                         Spacing="8">
@@ -85,7 +85,7 @@
                                 Background="{x:Bind InBubbleBrush, Mode=OneWay}"
                                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                                 BorderThickness="1"
-                                CornerRadius="8"
+                                CornerRadius="{x:Bind BubbleCorner, Mode=OneWay}"
                                 Tag="bubble">
                         <StackPanel MaxWidth="{x:Bind BubbleContentMaxWidth, Mode=OneWay}" Spacing="2">
                             <!--  The sender in their colour; their group tag a pill beside the name (under it when both don't fit), clicked for their info, as WhatsApp's (FlowRow.cs).  -->
@@ -114,7 +114,7 @@
                                         MaxWidth="260"
                                         Foreground="{x:Bind SenderBrush}"
                                         Style="{ThemeResource CaptionTextBlockStyle}"
-                                        FontWeight="SemiBold"
+                                        FontSize="11"
                                         Tag="sender"
                                         Text="{x:Bind SenderLabel, Mode=OneWay}"
                                         TextTrimming="CharacterEllipsis" />
@@ -205,34 +205,38 @@
                                                 Text="{x:Bind UnavailableText, Mode=OneWay}" />
                                         </StackPanel>
                                     </Border>
-                                    <!--  A video's length, as WhatsApp's: a camera and the time in white on the shade.  -->
-                                    <StackPanel
-                                        Margin="8,0,0,5"
-                                        HorizontalAlignment="Left"
+                                    <!--  Along its foot, on the shade: a video's length; with no caption, what was given to it and the time too (BubbleChips.cs).  -->
+                                    <local:FootRow
+                                        Margin="8,0,8,6"
                                         VerticalAlignment="Bottom"
-                                        IsHitTestVisible="False"
-                                        Orientation="Horizontal"
-                                        Spacing="4"
-                                        Visibility="{x:Bind PlayVisibility}">
-                                        <FontIcon
-                                            FontSize="12"
-                                            Foreground="White"
-                                            Glyph="&#xE714;" />
+                                        Visibility="{x:Bind PictureShadeVisibility}">
+                                        <StackPanel
+                                            IsHitTestVisible="False"
+                                            Orientation="Horizontal"
+                                            Spacing="4"
+                                            Visibility="{x:Bind PlayVisibility}">
+                                            <FontIcon
+                                                FontSize="12"
+                                                Foreground="White"
+                                                Glyph="&#xE714;" />
+                                            <TextBlock
+                                                Foreground="White"
+                                                Style="{ThemeResource CaptionTextBlockStyle}"
+                                                Text="{x:Bind DurationText, Mode=OneWay}" />
+                                        </StackPanel>
+                                        <StackPanel
+                                            local:BubbleChips.Message="{x:Bind Self}"
+                                            local:BubbleChips.Place="picture"
+                                            Orientation="Horizontal"
+                                            Spacing="5" />
                                         <TextBlock
                                             Foreground="White"
+                                            IsHitTestVisible="False"
                                             Style="{ThemeResource CaptionTextBlockStyle}"
-                                            Text="{x:Bind DurationText, Mode=OneWay}" />
-                                    </StackPanel>
-                                    <!--  No caption: the time (and our ticks) on the picture's corner, as WhatsApp's.  -->
-                                    <TextBlock
-                                        Margin="0,0,8,5"
-                                        HorizontalAlignment="Right"
-                                        VerticalAlignment="Bottom"
-                                        Foreground="White"
-                                        Style="{ThemeResource CaptionTextBlockStyle}"
-                                        Text="{x:Bind Time, Mode=OneWay}"
-                                        TextWrapping="NoWrap"
-                                        Visibility="{x:Bind TimeOnPictureVisibility}" />
+                                            Text="{x:Bind Time, Mode=OneWay}"
+                                            TextWrapping="NoWrap"
+                                            Visibility="{x:Bind TimeOnPictureVisibility}" />
+                                    </local:FootRow>
                                 </Grid>
                             </Border>
                             <!--  Grouped photo album (2+ consecutive photos from the same sender), made only for one.  -->
@@ -380,27 +384,30 @@
                                         Background="{x:Bind FootShadeBrush}"
                                         IsHitTestVisible="False"
                                         Visibility="{x:Bind PictureShadeVisibility}" />
-                                    <TextBlock
-                                        Margin="0,0,8,5"
-                                        HorizontalAlignment="Right"
+                                    <local:FootRow
+                                        Margin="8,0,8,6"
                                         VerticalAlignment="Bottom"
-                                        Foreground="White"
-                                        IsHitTestVisible="False"
-                                        Style="{ThemeResource CaptionTextBlockStyle}"
-                                        Text="{x:Bind Time, Mode=OneWay}"
-                                        TextWrapping="NoWrap"
-                                        Visibility="{x:Bind TimeOnPictureVisibility}" />
+                                        Visibility="{x:Bind TimeOnPictureVisibility}">
+                                        <StackPanel
+                                            local:BubbleChips.Message="{x:Bind Self}"
+                                            local:BubbleChips.Place="picture"
+                                            Orientation="Horizontal"
+                                            Spacing="5" />
+                                        <TextBlock
+                                            Foreground="White"
+                                            IsHitTestVisible="False"
+                                            Style="{ThemeResource CaptionTextBlockStyle}"
+                                            Text="{x:Bind Time, Mode=OneWay}"
+                                            TextWrapping="NoWrap"
+                                            Visibility="{x:Bind TimeOnPictureVisibility}" />
+                                    </local:FootRow>
                                 </Grid>
                             </Border>
-                            <!--  A document, as a Fluent file card: its first page above (drawn sharp for a PDF), then a page icon with the file's type on it, its name and details, and a button to save it; a click on the card opens it.  -->
+                            <!--  A document, to the bubble's own edges: its first page (drawn sharp for a PDF), then a page icon with the file's type on it, its name and details, and a button to save it with the time under it; a click opens it.  -->
                             <Border
                                 MinWidth="260"
                                 MaxWidth="360"
-                                Margin="0,2,0,4"
-                                Background="{x:Bind DocCardBrush, Mode=OneWay}"
-                                BorderBrush="{x:Bind DocLineBrush, Mode=OneWay}"
-                                BorderThickness="1"
-                                CornerRadius="8"
+                                CornerRadius="6"
                                 Tag="file"
                                 x:Name="FilePart"
                                 x:Load="{x:Bind FileShown}">
@@ -409,15 +416,19 @@
                                         <RowDefinition Height="Auto" />
                                         <RowDefinition Height="Auto" />
                                     </Grid.RowDefinitions>
-                                    <Grid Height="132" Visibility="{x:Bind DocPreviewVisibility, Mode=OneWay}">
+                                    <Border
+                                        Height="132"
+                                        BorderBrush="{x:Bind DocLineBrush, Mode=OneWay}"
+                                        BorderThickness="1"
+                                        CornerRadius="6"
+                                        Visibility="{x:Bind DocPreviewVisibility, Mode=OneWay}">
                                         <Image
                                             HorizontalAlignment="Center"
                                             VerticalAlignment="Top"
                                             Source="{x:Bind Picture, Mode=OneWay}"
                                             Stretch="UniformToFill" />
-                                        <Border Height="1" VerticalAlignment="Bottom" Background="{x:Bind DocLineBrush, Mode=OneWay}" />
-                                    </Grid>
-                                    <Grid Grid.Row="1" Padding="12,10,8,10" ColumnSpacing="12">
+                                    </Border>
+                                    <Grid Grid.Row="1" Padding="8,8,6,5" ColumnSpacing="12">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="*" />
@@ -467,40 +478,54 @@
                                                 Style="{ThemeResource CaptionTextBlockStyle}"
                                                 Text="{x:Bind DocDetail, Mode=OneWay}" />
                                         </StackPanel>
-                                        <!--  Save as, a round button at the card's end (the file fetched first if it isn't here; hidden while ours uploads).  -->
-                                        <Border
-                                            Grid.Column="2"
-                                            Width="32"
-                                            Height="32"
-                                            VerticalAlignment="Center"
-                                            Background="{ThemeResource SubtleFillColorSecondaryBrush}"
-                                            CornerRadius="16"
-                                            Tag="docsave"
-                                            ToolTipService.ToolTip="{x:Bind SaveAsLabel}"
-                                            Visibility="{x:Bind DocButtonsVisibility, Mode=OneWay}">
-                                            <Grid>
-                                                <Border
-                                                    Background="{ThemeResource SubtleFillColorTertiaryBrush}"
-                                                    CornerRadius="16"
-                                                    IsHitTestVisible="False"
-                                                    Opacity="0"
-                                                    local:HoverOverlay.Enabled="True" />
-                                                <FontIcon
-                                                    AutomationProperties.Name="{x:Bind SaveAsLabel}"
-                                                    FontSize="14"
-                                                    Foreground="{x:Bind DocButtonBrush, Mode=OneWay}"
-                                                    Glyph="&#xE74E;"
-                                                    Visibility="{x:Bind DocIdleVisibility, Mode=OneWay}" />
-                                                <!--  Turning while the file comes (Downloading… under its name).  -->
-                                                <ProgressRing
-                                                    Width="16"
-                                                    Height="16"
-                                                    MinWidth="16"
-                                                    MinHeight="16"
-                                                    Foreground="{x:Bind DocButtonBrush, Mode=OneWay}"
-                                                    IsActive="{x:Bind DocBusy, Mode=OneWay}" />
-                                            </Grid>
-                                        </Border>
+                                        <!--  Save as, a round button at the row's end (the file fetched first if it isn't here; hidden while ours uploads), and the time under it, unless the bubble has a foot.  -->
+                                        <Grid Grid.Column="2" RowSpacing="1">
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="*" />
+                                                <RowDefinition Height="Auto" />
+                                            </Grid.RowDefinitions>
+                                            <Border
+                                                Width="32"
+                                                Height="32"
+                                                HorizontalAlignment="Right"
+                                                VerticalAlignment="Center"
+                                                Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                                CornerRadius="16"
+                                                Tag="docsave"
+                                                ToolTipService.ToolTip="{x:Bind SaveAsLabel}"
+                                                Visibility="{x:Bind DocButtonsVisibility, Mode=OneWay}">
+                                                <Grid>
+                                                    <Border
+                                                        Background="{ThemeResource SubtleFillColorTertiaryBrush}"
+                                                        CornerRadius="16"
+                                                        IsHitTestVisible="False"
+                                                        Opacity="0"
+                                                        local:HoverOverlay.Enabled="True" />
+                                                    <FontIcon
+                                                        AutomationProperties.Name="{x:Bind SaveAsLabel}"
+                                                        FontSize="14"
+                                                        Foreground="{x:Bind DocButtonBrush, Mode=OneWay}"
+                                                        Glyph="&#xE74E;"
+                                                        Visibility="{x:Bind DocIdleVisibility, Mode=OneWay}" />
+                                                    <!--  Turning while the file comes (Downloading… under its name).  -->
+                                                    <ProgressRing
+                                                        Width="16"
+                                                        Height="16"
+                                                        MinWidth="16"
+                                                        MinHeight="16"
+                                                        Foreground="{x:Bind DocButtonBrush, Mode=OneWay}"
+                                                        IsActive="{x:Bind DocBusy, Mode=OneWay}" />
+                                                </Grid>
+                                            </Border>
+                                            <TextBlock
+                                                Grid.Row="1"
+                                                HorizontalAlignment="Right"
+                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                Style="{ThemeResource CaptionTextBlockStyle}"
+                                                Text="{x:Bind Time, Mode=OneWay}"
+                                                TextWrapping="NoWrap"
+                                                Visibility="{x:Bind DocClockVisibility, Mode=OneWay}" />
+                                        </Grid>
                                     </Grid>
                                     <!--  The card lit under the pointer, as Fluent's cards are.  -->
                                     <Border
@@ -661,6 +686,7 @@
                                     </Border>
                                     <TextBlock
                                         Grid.Column="2"
+                                        Visibility="{x:Bind VoiceClockVisibility, Mode=OneWay}"
                                         VerticalAlignment="Center"
                                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                         Style="{ThemeResource CaptionTextBlockStyle}"
@@ -704,6 +730,7 @@
                                 ContextFlyout="{x:Null}"
                                 IsTextSelectionEnabled="True"
                                 local:RichBody.Message="{x:Bind Self}"
+                                local:RichBody.TimeRoom="{x:Bind TimeRoomText, Mode=OneWay}"
                                 Margin="{x:Bind CaptionMargin}"
                                 TextWrapping="Wrap"
                                 Visibility="{x:Bind BodyVisibility}" />
@@ -815,55 +842,24 @@
                                     Style="{ThemeResource CaptionTextBlockStyle}"
                                     Text="{x:Bind Time, Mode=OneWay}" />
                             </Grid>
-                            <Grid Margin="{x:Bind FooterMargin}" Visibility="{x:Bind FooterVisibility}">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <!--  A link's site, beside the time (LinkCards.cs).  -->
+                            <!--  The foot, on one line: a link's site (LinkCards.cs), the reactions and the answers (BubbleChips.cs), and the time. With the time alone in it, it lies on the words' last line, which leaves it room (TimeRoom.cs).  -->
+                            <local:FootRow Margin="{x:Bind FooterMargin, Mode=OneWay}" Visibility="{x:Bind FooterVisibility, Mode=OneWay}">
                                 <Grid
                                     x:Name="LinkFootPart"
-                                    HorizontalAlignment="Left"
                                     x:Load="{x:Bind LinkShown}"
                                     local:LinkCards.Foot="{x:Bind Self}"
                                     Tag="link" />
+                                <StackPanel
+                                    local:BubbleChips.Message="{x:Bind Self}"
+                                    Orientation="Horizontal"
+                                    Spacing="5" />
                                 <TextBlock
-                                    Grid.Column="1"
-                                    HorizontalAlignment="Right"
                                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                     Style="{ThemeResource CaptionTextBlockStyle}"
-                                    Text="{x:Bind Time, Mode=OneWay}" />
-                            </Grid>
-                            <Border
-                                Margin="{x:Bind ReactionsMargin}"
-                                Padding="6,1,6,2"
-                                HorizontalAlignment="Left"
-                                Background="{ThemeResource SolidBackgroundFillColorTertiaryBrush}"
-                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                BorderThickness="1"
-                                CornerRadius="10"
-                                local:Pops.Reactions="{x:Bind Self}"
-                                Tag="reactions"
-                                Visibility="{x:Bind ReactionsVisibility, Mode=OneWay}">
-                                <TextBlock
-                                    AutomationProperties.Name="Reactions"
-                                    Foreground="{ThemeResource TextFillColorPrimaryBrush}"
-                                    Style="{ThemeResource CaptionTextBlockStyle}"
-                                    Text="{x:Bind ReactionsText, Mode=OneWay}" />
-                            </Border>
-                            <!--  Its thread: how many answer it; opens them beside the chat.  -->
-                            <Border
-                                Margin="{x:Bind RepliesMargin}"
-                                Padding="8,2,10,3"
-                                HorizontalAlignment="{x:Bind RepliesAlignment}"
-                                Background="{ThemeResource SolidBackgroundFillColorTertiaryBrush}"
-                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                BorderThickness="1"
-                                CornerRadius="10"
-                                Tag="replies"
-                                Visibility="{x:Bind RepliesVisibility, Mode=OneWay}">
-                                <TextBlock Foreground="{x:Bind AccentTextBrush}" Style="{ThemeResource CaptionTextBlockStyle}"><Run FontFamily="{StaticResource WinZapIcons}" Text="&#xE024;" /><Run FontWeight="SemiBold" Text="{x:Bind RepliesText, Mode=OneWay}" /></TextBlock>
-                            </Border>
+                                    Text="{x:Bind Time, Mode=OneWay}"
+                                    TextWrapping="NoWrap"
+                                    Visibility="{x:Bind FooterTimeVisibility}" />
+                            </local:FootRow>
                         </StackPanel>
                             </Border>
                             <!--  A business's cards to swipe through (CardDeck.cs).  -->
@@ -932,7 +928,7 @@
                     <!--  Behind the bubble: the ring when the chat goes to this message (Spotlight.cs), and the one when it is selected (PickRing.cs).  -->
                     <Canvas local:PickRing.Message="{x:Bind Self}" local:Spotlight.Message="{x:Bind Self}" />
                     <StackPanel
-                        Margin="80,2,0,2"
+                        Margin="{x:Bind OutRowMargin, Mode=OneWay}"
                         HorizontalAlignment="Right"
                         Orientation="Horizontal"
                         Spacing="8">
@@ -940,7 +936,7 @@
                             MaxWidth="560"
                             Padding="{x:Bind BubblePadding}"
                             Background="{x:Bind BubbleBrush, Mode=OneWay}"
-                            CornerRadius="8"
+                            CornerRadius="{x:Bind BubbleCorner, Mode=OneWay}"
                             Tag="bubble">
                     <StackPanel MaxWidth="{x:Bind BubbleContentMaxWidth, Mode=OneWay}" Spacing="2">
                         <!--  Forwarded, as WhatsApp marks it: its arrow and the word, small and grey.  -->
@@ -1048,35 +1044,38 @@
                                         Maximum="100"
                                         Value="{x:Bind UploadValue, Mode=OneWay}" />
                                 </Border>
-                                <!--  A video's length, as WhatsApp's: a camera and the time in white on the shade.  -->
-                                <StackPanel
-                                    Margin="8,0,0,5"
-                                    HorizontalAlignment="Left"
+                                <!--  Along its foot, on the shade: a video's length; with no caption, what was given to it and the time too (BubbleChips.cs).  -->
+                                <local:FootRow
+                                    Margin="8,0,8,6"
                                     VerticalAlignment="Bottom"
-                                    IsHitTestVisible="False"
-                                    Orientation="Horizontal"
-                                    Spacing="4"
-                                    Visibility="{x:Bind PlayVisibility}">
-                                    <FontIcon
-                                        FontSize="12"
-                                        Foreground="White"
-                                        Glyph="&#xE714;" />
+                                    Visibility="{x:Bind PictureShadeVisibility}">
+                                    <StackPanel
+                                        IsHitTestVisible="False"
+                                        Orientation="Horizontal"
+                                        Spacing="4"
+                                        Visibility="{x:Bind PlayVisibility}">
+                                        <FontIcon
+                                            FontSize="12"
+                                            Foreground="White"
+                                            Glyph="&#xE714;" />
+                                        <TextBlock
+                                            Foreground="White"
+                                            Style="{ThemeResource CaptionTextBlockStyle}"
+                                            Text="{x:Bind DurationText, Mode=OneWay}" />
+                                    </StackPanel>
+                                    <StackPanel
+                                        local:BubbleChips.Message="{x:Bind Self}"
+                                        local:BubbleChips.Place="picture"
+                                        Orientation="Horizontal"
+                                        Spacing="5" />
                                     <TextBlock
                                         Foreground="White"
                                         Style="{ThemeResource CaptionTextBlockStyle}"
-                                        Text="{x:Bind DurationText, Mode=OneWay}" />
-                                </StackPanel>
-                                <!--  No caption: the time (and our ticks) on the picture's corner, as WhatsApp's.  -->
-                                <TextBlock
-                                    Margin="0,0,8,5"
-                                    HorizontalAlignment="Right"
-                                    VerticalAlignment="Bottom"
-                                    Foreground="White"
-                                    Style="{ThemeResource CaptionTextBlockStyle}"
-                                    Tag="{x:Bind OwnTicksTag}"
-                                    TextWrapping="NoWrap"
-                                    ToolTipService.ToolTip="{x:Bind OwnTicksTip}"
-                                    Visibility="{x:Bind TimeOnPictureVisibility}"><Run Text="{x:Bind Time, Mode=OneWay}" /><Run FontFamily="{StaticResource WinZapIcons}" Foreground="{x:Bind PictureTickBrush, Mode=OneWay}" Text="{x:Bind TickGlyph, Mode=OneWay}" /></TextBlock>
+                                        Tag="{x:Bind OwnTicksTag}"
+                                        TextWrapping="NoWrap"
+                                        ToolTipService.ToolTip="{x:Bind OwnTicksTip}"
+                                        Visibility="{x:Bind TimeOnPictureVisibility}"><Run Text="{x:Bind Time, Mode=OneWay}" /><Run FontFamily="{StaticResource WinZapIcons}" Foreground="{x:Bind PictureTickBrush, Mode=OneWay}" Text="{x:Bind TickGlyph, Mode=OneWay}" /></TextBlock>
+                                </local:FootRow>
                             </Grid>
                         </Border>
                         <!--  Grouped photo album (2+ consecutive photos sent together), made only for one.  -->
@@ -1224,27 +1223,30 @@
                                     Background="{x:Bind FootShadeBrush}"
                                     IsHitTestVisible="False"
                                     Visibility="{x:Bind PictureShadeVisibility}" />
-                                <TextBlock
-                                    Margin="0,0,8,5"
-                                    HorizontalAlignment="Right"
+                                <local:FootRow
+                                    Margin="8,0,8,6"
                                     VerticalAlignment="Bottom"
-                                    Foreground="White"
-                                    Style="{ThemeResource CaptionTextBlockStyle}"
-                                    Tag="{x:Bind OwnTicksTag}"
-                                    TextWrapping="NoWrap"
-                                    ToolTipService.ToolTip="{x:Bind OwnTicksTip}"
-                                    Visibility="{x:Bind TimeOnPictureVisibility}"><Run Text="{x:Bind Time, Mode=OneWay}" /><Run FontFamily="{StaticResource WinZapIcons}" Foreground="{x:Bind PictureTickBrush, Mode=OneWay}" Text="{x:Bind TickGlyph, Mode=OneWay}" /></TextBlock>
+                                    Visibility="{x:Bind TimeOnPictureVisibility}">
+                                    <StackPanel
+                                        local:BubbleChips.Message="{x:Bind Self}"
+                                        local:BubbleChips.Place="picture"
+                                        Orientation="Horizontal"
+                                        Spacing="5" />
+                                    <TextBlock
+                                        Foreground="White"
+                                        Style="{ThemeResource CaptionTextBlockStyle}"
+                                        Tag="{x:Bind OwnTicksTag}"
+                                        TextWrapping="NoWrap"
+                                        ToolTipService.ToolTip="{x:Bind OwnTicksTip}"
+                                        Visibility="{x:Bind TimeOnPictureVisibility}"><Run Text="{x:Bind Time, Mode=OneWay}" /><Run FontFamily="{StaticResource WinZapIcons}" Foreground="{x:Bind PictureTickBrush, Mode=OneWay}" Text="{x:Bind TickGlyph, Mode=OneWay}" /></TextBlock>
+                                </local:FootRow>
                             </Grid>
                         </Border>
-                        <!--  A document, as a Fluent file card: its first page above (drawn sharp for a PDF), then a page icon with the file's type on it, its name and details, and a button to save it; a click on the card opens it.  -->
+                        <!--  A document, to the bubble's own edges: its first page (drawn sharp for a PDF), then a page icon with the file's type on it, its name and details, and a button to save it with the time under it; a click opens it.  -->
                         <Border
                             MinWidth="260"
                             MaxWidth="360"
-                            Margin="0,2,0,4"
-                            Background="{x:Bind DocCardBrush, Mode=OneWay}"
-                            BorderBrush="{x:Bind DocLineBrush, Mode=OneWay}"
-                            BorderThickness="1"
-                            CornerRadius="8"
+                            CornerRadius="6"
                             Tag="file"
                             x:Name="FilePart"
                             x:Load="{x:Bind FileShown}">
@@ -1253,15 +1255,19 @@
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
-                                <Grid Height="132" Visibility="{x:Bind DocPreviewVisibility, Mode=OneWay}">
+                                <Border
+                                    Height="132"
+                                    BorderBrush="{x:Bind DocLineBrush, Mode=OneWay}"
+                                    BorderThickness="1"
+                                    CornerRadius="6"
+                                    Visibility="{x:Bind DocPreviewVisibility, Mode=OneWay}">
                                     <Image
                                         HorizontalAlignment="Center"
                                         VerticalAlignment="Top"
                                         Source="{x:Bind Picture, Mode=OneWay}"
                                         Stretch="UniformToFill" />
-                                    <Border Height="1" VerticalAlignment="Bottom" Background="{x:Bind DocLineBrush, Mode=OneWay}" />
-                                </Grid>
-                                <Grid Grid.Row="1" Padding="12,10,8,10" ColumnSpacing="12">
+                                </Border>
+                                <Grid Grid.Row="1" Padding="8,8,6,5" ColumnSpacing="12">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="*" />
@@ -1312,40 +1318,55 @@
                                             Style="{ThemeResource CaptionTextBlockStyle}"
                                             Text="{x:Bind DocDetail, Mode=OneWay}" />
                                     </StackPanel>
-                                    <!--  Save as, a round button at the card's end (the file fetched first if it isn't here; hidden while ours uploads).  -->
-                                    <Border
-                                        Grid.Column="2"
-                                        Width="32"
-                                        Height="32"
-                                        VerticalAlignment="Center"
-                                        Background="{ThemeResource SubtleFillColorSecondaryBrush}"
-                                        CornerRadius="16"
-                                        Tag="docsave"
-                                        ToolTipService.ToolTip="{x:Bind SaveAsLabel}"
-                                        Visibility="{x:Bind DocButtonsVisibility, Mode=OneWay}">
-                                        <Grid>
-                                            <Border
-                                                Background="{ThemeResource SubtleFillColorTertiaryBrush}"
-                                                CornerRadius="16"
-                                                IsHitTestVisible="False"
-                                                Opacity="0"
-                                                local:HoverOverlay.Enabled="True" />
-                                            <FontIcon
-                                                AutomationProperties.Name="{x:Bind SaveAsLabel}"
-                                                FontSize="14"
-                                                Foreground="{x:Bind DocButtonBrush, Mode=OneWay}"
-                                                Glyph="&#xE74E;"
-                                                Visibility="{x:Bind DocIdleVisibility, Mode=OneWay}" />
-                                            <!--  Turning while the file comes (Downloading… under its name).  -->
-                                            <ProgressRing
-                                                Width="16"
-                                                Height="16"
-                                                MinWidth="16"
-                                                MinHeight="16"
-                                                Foreground="{x:Bind DocButtonBrush, Mode=OneWay}"
-                                                IsActive="{x:Bind DocBusy, Mode=OneWay}" />
-                                        </Grid>
-                                    </Border>
+                                    <!--  Save as, a round button at the row's end (the file fetched first if it isn't here; hidden while ours uploads), and the time under it, unless the bubble has a foot.  -->
+                                    <Grid Grid.Column="2" RowSpacing="1">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="*" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <Border
+                                            Width="32"
+                                            Height="32"
+                                            HorizontalAlignment="Right"
+                                            VerticalAlignment="Center"
+                                            Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                            CornerRadius="16"
+                                            Tag="docsave"
+                                            ToolTipService.ToolTip="{x:Bind SaveAsLabel}"
+                                            Visibility="{x:Bind DocButtonsVisibility, Mode=OneWay}">
+                                            <Grid>
+                                                <Border
+                                                    Background="{ThemeResource SubtleFillColorTertiaryBrush}"
+                                                    CornerRadius="16"
+                                                    IsHitTestVisible="False"
+                                                    Opacity="0"
+                                                    local:HoverOverlay.Enabled="True" />
+                                                <FontIcon
+                                                    AutomationProperties.Name="{x:Bind SaveAsLabel}"
+                                                    FontSize="14"
+                                                    Foreground="{x:Bind DocButtonBrush, Mode=OneWay}"
+                                                    Glyph="&#xE74E;"
+                                                    Visibility="{x:Bind DocIdleVisibility, Mode=OneWay}" />
+                                                <!--  Turning while the file comes (Downloading… under its name).  -->
+                                                <ProgressRing
+                                                    Width="16"
+                                                    Height="16"
+                                                    MinWidth="16"
+                                                    MinHeight="16"
+                                                    Foreground="{x:Bind DocButtonBrush, Mode=OneWay}"
+                                                    IsActive="{x:Bind DocBusy, Mode=OneWay}" />
+                                            </Grid>
+                                        </Border>
+                                        <TextBlock
+                                            Grid.Row="1"
+                                            HorizontalAlignment="Right"
+                                            Foreground="{x:Bind BubbleSubtleBrush, Mode=OneWay}"
+                                            Style="{ThemeResource CaptionTextBlockStyle}"
+                                            Tag="{x:Bind OwnTicksTag}"
+                                            TextWrapping="NoWrap"
+                                            ToolTipService.ToolTip="{x:Bind OwnTicksTip}"
+                                            Visibility="{x:Bind DocClockVisibility, Mode=OneWay}"><Run Text="{x:Bind Time, Mode=OneWay}" /><Run FontFamily="{StaticResource WinZapIcons}" Foreground="{x:Bind TickBrush, Mode=OneWay}" Text="{x:Bind TickGlyph, Mode=OneWay}" /></TextBlock>
+                                    </Grid>
                                 </Grid>
                                 <!--  The card lit under the pointer, as Fluent's cards are.  -->
                                 <Border
@@ -1507,6 +1528,7 @@
                                 <!--  The time and the ticks (our icon font, at the time's size) in one line, on one baseline.  -->
                                 <TextBlock
                                     Grid.Column="2"
+                                    Visibility="{x:Bind VoiceClockVisibility, Mode=OneWay}"
                                     VerticalAlignment="Center"
                                     Foreground="{x:Bind BubbleSubtleBrush, Mode=OneWay}"
                                     Style="{ThemeResource CaptionTextBlockStyle}"
@@ -1554,6 +1576,7 @@
                             ContextFlyout="{x:Null}"
                             IsTextSelectionEnabled="True"
                             local:RichBody.Message="{x:Bind Self}"
+                            local:RichBody.TimeRoom="{x:Bind TimeRoomText, Mode=OneWay}"
                             Margin="{x:Bind CaptionMargin}"
                             TextWrapping="Wrap"
                             Visibility="{x:Bind BodyVisibility}" />
@@ -1665,58 +1688,25 @@
                                 Style="{ThemeResource CaptionTextBlockStyle}"
                                 Text="{x:Bind Time, Mode=OneWay}" />
                         </Grid>
-                        <!--  The time and the ticks (our icon font, at the time's size) in one line, on one baseline.  -->
-                        <Grid Margin="{x:Bind FooterMargin}" Visibility="{x:Bind FooterVisibility}">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <!--  A link's site, beside the time (LinkCards.cs).  -->
+                        <!--  The foot, on one line: a link's site (LinkCards.cs), the reactions and the answers (BubbleChips.cs), and the time and the ticks (our icon font, at its size). With the time alone in it, it lies on the words' last line, which leaves it room (TimeRoom.cs).  -->
+                        <local:FootRow Margin="{x:Bind FooterMargin, Mode=OneWay}" Visibility="{x:Bind FooterVisibility, Mode=OneWay}">
                             <Grid
                                 x:Name="LinkFootPart"
-                                HorizontalAlignment="Left"
                                 x:Load="{x:Bind LinkShown}"
                                 local:LinkCards.Foot="{x:Bind Self}"
                                 Tag="link" />
+                            <StackPanel
+                                local:BubbleChips.Message="{x:Bind Self}"
+                                Orientation="Horizontal"
+                                Spacing="5" />
                             <TextBlock
-                                Grid.Column="1"
-                                HorizontalAlignment="Right"
                                 Foreground="{x:Bind BubbleSubtleBrush, Mode=OneWay}"
                                 Style="{ThemeResource CaptionTextBlockStyle}"
                                 Tag="{x:Bind OwnTicksTag}"
                                 TextWrapping="NoWrap"
-                                ToolTipService.ToolTip="{x:Bind OwnTicksTip}"><Run Text="{x:Bind Time, Mode=OneWay}" /><Run FontFamily="{StaticResource WinZapIcons}" Foreground="{x:Bind TickBrush, Mode=OneWay}" Text="{x:Bind TickGlyph, Mode=OneWay}" /></TextBlock>
-                        </Grid>
-                        <Border
-                            Margin="{x:Bind ReactionsMargin}"
-                            Padding="6,1,6,2"
-                            HorizontalAlignment="Right"
-                            Background="{ThemeResource SolidBackgroundFillColorTertiaryBrush}"
-                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                            BorderThickness="1"
-                            CornerRadius="10"
-                            local:Pops.Reactions="{x:Bind Self}"
-                            Tag="reactions"
-                            Visibility="{x:Bind ReactionsVisibility, Mode=OneWay}">
-                            <TextBlock
-                                AutomationProperties.Name="Reactions"
-                                Foreground="{ThemeResource TextFillColorPrimaryBrush}"
-                                Style="{ThemeResource CaptionTextBlockStyle}"
-                                Text="{x:Bind ReactionsText, Mode=OneWay}" />
-                        </Border>
-                        <!--  Its thread: how many answer it; opens them beside the chat.  -->
-                        <Border
-                            Margin="{x:Bind RepliesMargin}"
-                            Padding="8,2,10,3"
-                            HorizontalAlignment="{x:Bind RepliesAlignment}"
-                            Background="{ThemeResource SolidBackgroundFillColorTertiaryBrush}"
-                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                            BorderThickness="1"
-                            CornerRadius="10"
-                            Tag="replies"
-                            Visibility="{x:Bind RepliesVisibility, Mode=OneWay}">
-                            <TextBlock Foreground="{x:Bind AccentTextBrush}" Style="{ThemeResource CaptionTextBlockStyle}"><Run FontFamily="{StaticResource WinZapIcons}" Text="&#xE024;" /><Run FontWeight="SemiBold" Text="{x:Bind RepliesText, Mode=OneWay}" /></TextBlock>
-                        </Border>
+                                ToolTipService.ToolTip="{x:Bind OwnTicksTip}"
+                                Visibility="{x:Bind FooterTimeVisibility}"><Run Text="{x:Bind Time, Mode=OneWay}" /><Run FontFamily="{StaticResource WinZapIcons}" Foreground="{x:Bind TickBrush, Mode=OneWay}" Text="{x:Bind TickGlyph, Mode=OneWay}" /></TextBlock>
+                        </local:FootRow>
                     </StackPanel>
                         </Border>
                     </StackPanel>
@@ -1773,7 +1763,7 @@
                     <!--  Behind the bubble: the ring when the chat goes to this message (Spotlight.cs), and the one when it is selected (PickRing.cs).  -->
                     <Canvas local:PickRing.Message="{x:Bind Self}" local:Spotlight.Message="{x:Bind Self}" />
                     <StackPanel
-                        Margin="0,2,0,2"
+                        Margin="{x:Bind PlainRowMargin, Mode=OneWay}"
                         HorizontalAlignment="{x:Bind Side}"
                         Orientation="Horizontal"
                         Spacing="8">
@@ -1819,7 +1809,7 @@
                                 MaxWidth="260"
                                 Foreground="{x:Bind SenderBrush}"
                                 Style="{ThemeResource CaptionTextBlockStyle}"
-                                FontWeight="SemiBold"
+                                FontSize="11"
                                 Tag="sender"
                                 Text="{x:Bind SenderLabel, Mode=OneWay}"
                                 TextTrimming="CharacterEllipsis" />
@@ -1848,50 +1838,29 @@
                             ToolTipService.ToolTip="{x:Bind SoundTip, Mode=OneWay}"
                             Visibility="{x:Bind SoundVisibility}" />
                     </Grid>
-                    <!-- The time (and ticks) in a pill under it, as WhatsApp. -->
-                    <Border
-                        Padding="6,2"
+                    <!--  Under it, the reactions and the answers (BubbleChips.cs), and the time (and ticks) in a pill, as WhatsApp's.  -->
+                    <StackPanel
                         HorizontalAlignment="{x:Bind Side}"
-                        Background="{x:Bind BubbleBackBrush, Mode=OneWay}"
-                        CornerRadius="8">
-                        <!--  The time and the ticks, on one baseline; ours open Message info, as WhatsApp's.  -->
-                        <TextBlock
-                            Foreground="{x:Bind PillTextBrush, Mode=OneWay}"
-                            Style="{ThemeResource CaptionTextBlockStyle}"
-                            Tag="{x:Bind OwnTicksTag}"
-                            TextWrapping="NoWrap"
-                            ToolTipService.ToolTip="{x:Bind OwnTicksTip}"><Run Text="{x:Bind Time, Mode=OneWay}" /><Run FontFamily="{StaticResource WinZapIcons}" Foreground="{x:Bind PillTickBrush, Mode=OneWay}" Text="{x:Bind OwnTickGlyph, Mode=OneWay}" /></TextBlock>
-                    </Border>
-                    <Border
-                        Margin="0,4,0,0"
-                        Padding="6,1,6,2"
-                        HorizontalAlignment="{x:Bind Side}"
-                        Background="{ThemeResource SolidBackgroundFillColorTertiaryBrush}"
-                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                        BorderThickness="1"
-                        CornerRadius="10"
-                        local:Pops.Reactions="{x:Bind Self}"
-                        Tag="reactions"
-                        Visibility="{x:Bind ReactionsVisibility, Mode=OneWay}">
-                        <TextBlock
-                            AutomationProperties.Name="Reactions"
-                            Foreground="{ThemeResource TextFillColorPrimaryBrush}"
-                            Style="{ThemeResource CaptionTextBlockStyle}"
-                            Text="{x:Bind ReactionsText, Mode=OneWay}" />
-                    </Border>
-                    <!--  Its thread: how many answer it; opens them beside the chat.  -->
-                    <Border
-                        Margin="{x:Bind RepliesMargin}"
-                        Padding="8,2,10,3"
-                        HorizontalAlignment="{x:Bind RepliesAlignment}"
-                        Background="{ThemeResource SolidBackgroundFillColorTertiaryBrush}"
-                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                        BorderThickness="1"
-                        CornerRadius="10"
-                        Tag="replies"
-                        Visibility="{x:Bind RepliesVisibility, Mode=OneWay}">
-                        <TextBlock Foreground="{x:Bind AccentTextBrush}" Style="{ThemeResource CaptionTextBlockStyle}"><Run FontFamily="{StaticResource WinZapIcons}" Text="&#xE024;" /><Run FontWeight="SemiBold" Text="{x:Bind RepliesText, Mode=OneWay}" /></TextBlock>
-                    </Border>
+                        Orientation="Horizontal"
+                        Spacing="5">
+                        <StackPanel
+                            local:BubbleChips.Message="{x:Bind Self}"
+                            local:BubbleChips.Place="chat"
+                            Orientation="Horizontal"
+                            Spacing="5" />
+                        <Border
+                            Padding="6,2"
+                            Background="{x:Bind BubbleBackBrush, Mode=OneWay}"
+                            CornerRadius="8">
+                            <!--  The time and the ticks, on one baseline; ours open Message info, as WhatsApp's.  -->
+                            <TextBlock
+                                Foreground="{x:Bind PillTextBrush, Mode=OneWay}"
+                                Style="{ThemeResource CaptionTextBlockStyle}"
+                                Tag="{x:Bind OwnTicksTag}"
+                                TextWrapping="NoWrap"
+                                ToolTipService.ToolTip="{x:Bind OwnTicksTip}"><Run Text="{x:Bind Time, Mode=OneWay}" /><Run FontFamily="{StaticResource WinZapIcons}" Foreground="{x:Bind PillTickBrush, Mode=OneWay}" Text="{x:Bind OwnTickGlyph, Mode=OneWay}" /></TextBlock>
+                        </Border>
+                    </StackPanel>
                 </StackPanel>
                     </StackPanel>
                     <!--  React, reply and its menu, beside the bubble under the pointer (HoverBar.cs).  -->
@@ -1947,7 +1916,7 @@
                     <!--  Behind the bubble: the ring when the chat goes to this message (Spotlight.cs), and the one when it is selected (PickRing.cs).  -->
                     <Canvas local:PickRing.Message="{x:Bind Self}" local:Spotlight.Message="{x:Bind Self}" />
                     <StackPanel
-                        Margin="0,2,0,2"
+                        Margin="{x:Bind PlainRowMargin, Mode=OneWay}"
                         HorizontalAlignment="{x:Bind Side}"
                         Orientation="Horizontal"
                         Spacing="8">
@@ -1998,7 +1967,7 @@
                                     MaxWidth="260"
                                     Foreground="{x:Bind SenderBrush}"
                                     Style="{ThemeResource CaptionTextBlockStyle}"
-                                    FontWeight="SemiBold"
+                                    FontSize="11"
                                     Tag="sender"
                                     Text="{x:Bind SenderLabel, Mode=OneWay}"
                                     TextTrimming="CharacterEllipsis" />
@@ -2113,35 +2082,13 @@
                             </Grid>
                         </StackPanel>
                     </Border>
-                    <Border
-                        Padding="6,1,6,2"
+                    <!--  The reactions and the answers (BubbleChips.cs).  -->
+                    <StackPanel
                         HorizontalAlignment="{x:Bind Side}"
-                        Background="{ThemeResource SolidBackgroundFillColorTertiaryBrush}"
-                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                        BorderThickness="1"
-                        CornerRadius="10"
-                        local:Pops.Reactions="{x:Bind Self}"
-                        Tag="reactions"
-                        Visibility="{x:Bind ReactionsVisibility, Mode=OneWay}">
-                        <TextBlock
-                            AutomationProperties.Name="Reactions"
-                            Foreground="{ThemeResource TextFillColorPrimaryBrush}"
-                            Style="{ThemeResource CaptionTextBlockStyle}"
-                            Text="{x:Bind ReactionsText, Mode=OneWay}" />
-                    </Border>
-                    <!--  Its thread: how many answer it; opens them beside the chat.  -->
-                    <Border
-                        Margin="{x:Bind RepliesMargin}"
-                        Padding="8,2,10,3"
-                        HorizontalAlignment="{x:Bind RepliesAlignment}"
-                        Background="{ThemeResource SolidBackgroundFillColorTertiaryBrush}"
-                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                        BorderThickness="1"
-                        CornerRadius="10"
-                        Tag="replies"
-                        Visibility="{x:Bind RepliesVisibility, Mode=OneWay}">
-                        <TextBlock Foreground="{x:Bind AccentTextBrush}" Style="{ThemeResource CaptionTextBlockStyle}"><Run FontFamily="{StaticResource WinZapIcons}" Text="&#xE024;" /><Run FontWeight="SemiBold" Text="{x:Bind RepliesText, Mode=OneWay}" /></TextBlock>
-                    </Border>
+                        local:BubbleChips.Message="{x:Bind Self}"
+                        local:BubbleChips.Place="chat"
+                        Orientation="Horizontal"
+                        Spacing="5" />
                 </StackPanel>
                     </StackPanel>
                     <!--  React, reply and its menu, beside the bubble under the pointer (HoverBar.cs).  -->

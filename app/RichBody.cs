@@ -1,10 +1,14 @@
 using System.Text.RegularExpressions;
 using Microsoft.UI;
+using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Documents;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Windows.ApplicationModel.DataTransfer;
+using Windows.System;
+using Windows.UI.Core;
 
 namespace WinZap;
 
@@ -35,6 +39,80 @@ public sealed partial class RichBody : DependencyObject
     public static bool GetOnPane(DependencyObject element) => element.GetValue(OnPaneProperty) is true;
 
     public static void SetOnPane(DependencyObject element, bool value) => element.SetValue(OnPaneProperty, value);
+
+    /// <summary>Spaces kept after the last word, where the time then stands
+    /// (TimeRoom.cs); none where it has a place of its own.</summary>
+    public static readonly DependencyProperty TimeRoomProperty = DependencyProperty.RegisterAttached(
+        "TimeRoom", typeof(string), typeof(RichBody), new PropertyMetadata("", (element, _) =>
+        {
+            if (element is TextBlock block)
+            {
+                KeepRoom(block);
+            }
+        }));
+
+    public static string GetTimeRoom(DependencyObject element) => element.GetValue(TimeRoomProperty) as string ?? "";
+
+    public static void SetTimeRoom(DependencyObject element, string value) => element.SetValue(TimeRoomProperty, value);
+
+    /// <summary>The run those spaces are.</summary>
+    private static readonly DependencyProperty RoomRunProperty = DependencyProperty.RegisterAttached(
+        "RoomRun", typeof(object), typeof(RichBody), new PropertyMetadata(null));
+
+    private static void KeepRoom(TextBlock block)
+    {
+        string room = GetTimeRoom(block);
+        if (block.GetValue(RoomRunProperty) is Run kept)
+        {
+            if (kept.Text != room)
+            {
+                kept.Text = room;
+            }
+        }
+        // Words first: a bubble is given its message and this in any order.
+        else if (room.Length > 0 && block.Inlines.Count > 0)
+        {
+            var run = new Run { Text = room, FontSize = TimeRoom.Size };
+            block.Inlines.Add(run);
+            block.SetValue(RoomRunProperty, run);
+        }
+    }
+
+    /// <summary>No words any more, and no room after them.</summary>
+    private static void Empty(TextBlock block)
+    {
+        block.Inlines.Clear();
+        block.ClearValue(RoomRunProperty);
+    }
+
+    /// <summary>Copied (Ctrl+C, Ctrl+Insert), the words go without the
+    /// spaces after them.</summary>
+    private static void CopyBare(object sender, KeyRoutedEventArgs args)
+    {
+        if (sender is not TextBlock block || args.Key is not (VirtualKey.C or VirtualKey.Insert)
+            || !InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(CoreVirtualKeyStates.Down))
+        {
+            return;
+        }
+        string words = block.SelectedText;
+        string bare = TimeRoom.Bare(words);
+        // Without them in it, the text's own copying does.
+        if (bare.Length == 0 || !TimeRoom.Is(words[bare.Length..]))
+        {
+            return;
+        }
+        args.Handled = true;
+        try
+        {
+            var package = new DataPackage();
+            package.SetText(bare);
+            Clipboard.SetContent(package);
+        }
+        catch (Exception)
+        {
+            // Another program holds the clipboard.
+        }
+    }
 
     /// <summary>Whether its words are on our bubble, in the bubble's colours.</summary>
     private static bool OnOurs(TextBlock block, MessageItem message) => message.FromMe && !GetOnPane(block);
@@ -119,8 +197,11 @@ public sealed partial class RichBody : DependencyObject
             return;
         }
         // A word double-clicked and dragged on selects word by word (WordDrag).
-        WordDrag.Attach(block);
-        block.Inlines.Clear();
+        if (WordDrag.Attach(block))
+        {
+            block.PreviewKeyDown += CopyBare;
+        }
+        Empty(block);
         if (args.NewValue is not MessageItem message)
         {
             return;
@@ -130,6 +211,7 @@ public sealed partial class RichBody : DependencyObject
         if (message.TextExpanded || Shortened(text) is not string start)
         {
             PopulateTextBlock(block, message, text);
+            KeepRoom(block);
             return;
         }
         PopulateTextBlock(block, message, start);
@@ -148,11 +230,13 @@ public sealed partial class RichBody : DependencyObject
             // Still this message's (a recycled bubble has another by now).
             if (ReferenceEquals(GetMessage(block), message))
             {
-                block.Inlines.Clear();
+                Empty(block);
                 PopulateTextBlock(block, message, text);
+                KeepRoom(block);
             }
         };
         block.Inlines.Add(more);
+        KeepRoom(block);
     }
 
     /// <summary>Longer than this, a message shows its start and "Read more".</summary>

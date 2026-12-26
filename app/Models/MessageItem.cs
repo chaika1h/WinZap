@@ -311,7 +311,7 @@ public sealed partial class MessageItem : INotifyPropertyChanged
     /// (a name, "Forwarded") over it.</summary>
     public Thickness QuoteMargin => IsCardBubble
         ? new Thickness(0, 0, 0, 1)
-        : new Thickness(-9, SenderVisibility == Visibility.Visible || ForwardedVisibility == Visibility.Visible ? 2 : -5, -9, 4);
+        : new Thickness(-9, SenderVisibility == Visibility.Visible || ForwardedVisibility == Visibility.Visible ? 2 : -4, -9, 4);
 
     public bool MediaVisualShown => IsPicture || IsVideo;
     public bool PictureShown => MediaVisualShown && !IsAlbum;
@@ -781,18 +781,29 @@ public sealed partial class MessageItem : INotifyPropertyChanged
     public bool IsMediaBubble => (IsPicture || IsVideo) && !IsSticker && !IsRound;
 
     /// <summary>A bubble whose top is a card as wide as it, close to its
-    /// edge: a photo or video, or a link's preview, as WhatsApp's.</summary>
-    public bool IsCardBubble => IsMediaBubble || HasLinkPreview || Kind is "location" or "product";
+    /// edge: a photo or video, a file, or a link's preview.</summary>
+    public bool IsCardBubble => IsMediaBubble || HasLinkPreview || IsFile || Kind is "location" or "product";
 
-    public Thickness BubblePadding => IsCardBubble ? new Thickness(3) : new Thickness(12, 8, 12, 8);
+    public Thickness BubblePadding => IsCardBubble ? new Thickness(3) : new Thickness(12, 7, 12, 6);
 
     /// <summary>What sits in a media bubble beside the picture (the sender,
     /// the caption, the time, the reactions) keeps a text bubble's margin
     /// from the edge; in a text bubble the padding gives it already.</summary>
     public Thickness SenderMargin => IsCardBubble ? new Thickness(6, 3, 6, 1) : default;
     public Thickness CaptionMargin => HasLinkPreview ? new Thickness(6, 5, 6, 0) : IsCardBubble ? new Thickness(6, 3, 6, 0) : default;
-    public Thickness FooterMargin => HasLinkPreview ? new Thickness(6, 4, 6, 4) : IsCardBubble ? new Thickness(6, 0, 6, 3) : default;
-    public Thickness ReactionsMargin => IsCardBubble ? new Thickness(6, 2, 6, 3) : new Thickness(0, 4, 0, 0);
+
+    /// <summary>The foot's: raised onto the words' last line where the time
+    /// stands at the end of it (its height, and the gap between the parts).</summary>
+    public Thickness FooterMargin
+    {
+        get
+        {
+            double over = TimeInline ? -18 : HasChips ? 3 : 0;
+            return HasLinkPreview ? new Thickness(6, 4, 6, 4)
+                : IsCardBubble ? new Thickness(6, over, 6, HasChips ? 4 : 3)
+                : new Thickness(0, over, 0, 0);
+        }
+    }
 
     /// <summary>How wide a link's preview is, and so its bubble.</summary>
     private const double LinkCardWidth = 330;
@@ -1502,25 +1513,42 @@ public sealed partial class MessageItem : INotifyPropertyChanged
     /// <summary>Our own reaction; null for none.</summary>
     public string? MyReaction => _reactions.FirstOrDefault(reaction => reaction.Mine)?.Emoji;
 
-    /// <summary>"👍❤️ 3": the emoji, most given first, and how many people.</summary>
-    public string ReactionsText
-    {
-        get
-        {
-            if (_reactions.Count == 0)
-            {
-                return "";
-            }
-            string emoji = string.Concat(_reactions
-                .GroupBy(reaction => reaction.Emoji)
-                .OrderByDescending(group => group.Count())
-                .Take(3)
-                .Select(group => group.Key));
-            return _reactions.Count > 1 ? $"{emoji} {_reactions.Count}" : emoji;
-        }
-    }
+    /// <summary>The emoji given, the most given first, three at most.</summary>
+    public string ReactionEmoji => string.Concat(_reactions
+        .GroupBy(reaction => reaction.Emoji)
+        .OrderByDescending(group => group.Count())
+        .Take(3)
+        .Select(group => group.Key));
+
+    /// <summary>"👍❤️ 3": those, and how many people.</summary>
+    public string ReactionsText => _reactions.Count > 1 ? $"{ReactionEmoji} {_reactions.Count}" : ReactionEmoji;
 
     public Visibility ReactionsVisibility => _reactions.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>Who gave what, a line each, for the pointer over them.</summary>
+    internal string ReactionNames => string.Join("\n", _reactions.AsEnumerable().Reverse().Take(8)
+        .Select(reaction => $"{reaction.Emoji} {reaction.Name}")) + (_reactions.Count > 8 ? "\n…" : "");
+
+    /// <summary>Reactions or answers at its foot, which then has a line of
+    /// its own with the time at its end.</summary>
+    public bool HasChips => _reactions.Count > 0 || _replies > 0;
+
+    private static readonly string[] AtTheFoot =
+        [nameof(FooterVisibility), nameof(FooterMargin), nameof(TimeRoomText), nameof(DocClockVisibility), nameof(VoiceClockVisibility)];
+
+    /// <summary>The first reaction or answer came, or the last went: the
+    /// time's place is another.</summary>
+    private void FootChanged(bool had)
+    {
+        if (had == HasChips)
+        {
+            return;
+        }
+        foreach (string name in AtTheFoot)
+        {
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+        }
+    }
 
     // --- its thread ---------------------------------------------------------------
 
@@ -1537,52 +1565,55 @@ public sealed partial class MessageItem : INotifyPropertyChanged
             {
                 return;
             }
+            bool had = HasChips;
             _replies = Math.Max(0, value);
+            FootChanged(had);
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Replies)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(RepliesText)));
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(RepliesVisibility)));
         }
     }
 
-    public Visibility RepliesVisibility => _replies > 0 ? Visibility.Visible : Visibility.Collapsed;
+    private List<Replier> _repliers = [];
 
-    private string _lastReplyBy = "";
-
-    /// <summary>Who sent the thread's newest reply, by first name ("You"
-    /// for us).</summary>
-    public string LastReplyBy
+    /// <summary>Who wrote in the thread, the newest first, three at most.</summary>
+    internal List<Replier> Repliers
     {
-        get => _lastReplyBy;
+        get => _repliers;
         set
         {
-            if (_lastReplyBy == value)
+            if (_repliers.SequenceEqual(value))
             {
                 return;
             }
-            _lastReplyBy = value;
+            _repliers = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(RepliesText)));
         }
     }
 
-    /// <summary>"3 replies · Ali": how many, and who answered last.</summary>
-    public string RepliesText
+    /// <summary>Somebody answered: first among them now.</summary>
+    internal void Answered(Replier who)
     {
-        get
-        {
-            string count = _replies == 1 ? Strings.T("1 reply") : Strings.F($"{_replies} replies");
-            string by = _lastReplyBy == "You" ? Strings.T("You") : _lastReplyBy;
-            return by.Length > 0 ? $"{count} · {by}" : count;
-        }
+        Repliers = _repliers.Where(other => other.Mine != who.Mine || other.Id != who.Id).Prepend(who).Take(3).ToList();
+        Replies++;
     }
 
-    /// <summary>The pill under ours on the right, under theirs on the left.</summary>
-    public HorizontalAlignment RepliesAlignment => FromMe ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+    /// <summary>The picture of one of them came.</summary>
+    internal void ReplierPictured() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(RepliesText)));
 
-    public Thickness RepliesMargin => IsCardBubble ? new Thickness(6, 2, 6, 3) : new Thickness(0, 4, 0, 0);
+    internal string ReplierNames => string.Join(", ", _repliers.Select(who => who.Mine ? Strings.T("You") : who.Name));
+
+    private static List<Replier> ReadRepliers(JsonElement list) => list.EnumerateArray()
+        .Select(who => new Replier(
+            who.GetProperty("id").GetString() ?? "", who.GetProperty("name").GetString() ?? "", who.GetProperty("mine").GetBoolean()))
+        .ToList();
+
+    /// <summary>"3 replies".</summary>
+    public string RepliesText => _replies == 1 ? Strings.T("1 reply") : Strings.F($"{_replies} replies");
 
     /// <summary>The "reactions" event, or the list in a "messages" one.</summary>
     public void SetReactions(JsonElement list)
     {
+        bool had = HasChips;
         _reactions = list.EnumerateArray().Select(reaction => new Reaction
         {
             Emoji = reaction.GetProperty("emoji").GetString() ?? "",
@@ -1590,8 +1621,8 @@ public sealed partial class MessageItem : INotifyPropertyChanged
             Sender = reaction.TryGetProperty("sender", out JsonElement sender) ? sender.GetString() ?? "" : "",
             Mine = reaction.GetProperty("mine").GetBoolean(),
         }).Where(reaction => reaction.Emoji.Length > 0).ToList();
+        FootChanged(had);
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ReactionsText)));
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ReactionsVisibility)));
     }
 
     /// <summary>Set once the server's preview was asked for.</summary>
@@ -1796,6 +1827,9 @@ public sealed partial class MessageItem : INotifyPropertyChanged
 
     private static bool LightBubble(Windows.UI.Color color) => Lightness(color) > 150;
 
+    /// <summary>Whether our bubbles are of a deep colour, with light words.</summary>
+    internal static bool OwnIsDeep => !OwnBubbleIsLight;
+
     /// <summary>How light a colour looks, 0 to 255.</summary>
     internal static double Lightness(Windows.UI.Color color) =>
         0.2126 * color.R + 0.7152 * color.G + 0.0722 * color.B;
@@ -1955,6 +1989,7 @@ public sealed partial class MessageItem : INotifyPropertyChanged
         {
             _kept = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Time)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TimeRoomText)));
         }
     }
 
@@ -2012,6 +2047,7 @@ public sealed partial class MessageItem : INotifyPropertyChanged
             _starred = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Starred)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Time)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TimeRoomText)));
         }
     }
 
@@ -2165,9 +2201,44 @@ public sealed partial class MessageItem : INotifyPropertyChanged
     public Visibility RevokedSignVisibility => IsRevoked ? Visibility.Visible : Visibility.Collapsed;
     public Visibility WaitingSignVisibility => IsWaiting ? Visibility.Visible : Visibility.Collapsed;
 
-    /// <summary>The time (and ticks) under the message; a deleted one has
-    /// its time on its own line.</summary>
-    public Visibility FooterVisibility => IsRevoked || IsWaiting || IsVoice || TimeOnPicture ? Visibility.Collapsed : Visibility.Visible;
+    /// <summary>The foot: the reactions, the answers and the time. A deleted
+    /// message, a voice message and a file have the time in their own last
+    /// line, and need it only for what was given to them.</summary>
+    public Visibility FooterVisibility =>
+        (IsRevoked || IsWaiting || IsVoice || (IsFile && !HasBodyText) ? HasChips : !TimeOnPicture) ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>The time in it; a deleted message says it beside its words.</summary>
+    public Visibility FooterTimeVisibility => IsRevoked || IsWaiting ? Visibility.Collapsed : Visibility.Visible;
+
+    /// <summary>The time under a file's button, or beside a voice message's
+    /// length: at the foot instead once that has a line of its own.</summary>
+    public Visibility DocClockVisibility => IsFile && !HasBodyText && !HasChips ? Visibility.Visible : Visibility.Collapsed;
+
+    public Visibility VoiceClockVisibility => HasChips ? Visibility.Collapsed : Visibility.Visible;
+
+    private (string Text, bool Is)? _rightToLeft;
+
+    /// <summary>The time stands at the end of the words' last line: nothing
+    /// else is at the foot, and that line ends on the right.</summary>
+    private bool TimeInline
+    {
+        get
+        {
+            if (HasChips || HasLinkPreview || BodyVisibility != Visibility.Visible || !TimeRoom.Works)
+            {
+                return false;
+            }
+            string words = BodyText;
+            if (_rightToLeft is not { } known || !ReferenceEquals(known.Text, words))
+            {
+                _rightToLeft = known = (words, TimeRoom.RightToLeft(words));
+            }
+            return !known.Is;
+        }
+    }
+
+    /// <summary>The room the words leave for it there (RichBody.TimeRoom).</summary>
+    public string TimeRoomText => TimeInline ? TimeRoom.For(Time, FromMe) : "";
 
     /// <summary>The same message after it was deleted for everyone.</summary>
     public static MessageItem RevokedCopy(MessageItem old, string text) => new()
@@ -2246,8 +2317,52 @@ public sealed partial class MessageItem : INotifyPropertyChanged
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SenderLabelVisibility)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(AvatarVisibility)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(QuoteMargin)));
+            RunChanged();
         }
     }
+
+    private bool _lastInRun = true;
+
+    /// <summary>The last of them, for now.</summary>
+    public bool LastInRun
+    {
+        get => _lastInRun;
+        set
+        {
+            if (_lastInRun != value)
+            {
+                _lastInRun = value;
+                RunChanged();
+            }
+        }
+    }
+
+    private void RunChanged()
+    {
+        foreach (string name in new[] { nameof(BubbleCorner), nameof(InRowMargin), nameof(OutRowMargin), nameof(PlainRowMargin) })
+        {
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+        }
+    }
+
+    /// <summary>One person's messages in a row read as one: close to each
+    /// other, and their corners less round where they meet, on the side they
+    /// stand on.</summary>
+    public CornerRadius BubbleCorner
+    {
+        get
+        {
+            const double Round = 8, Met = 3;
+            (double top, double foot) = (_firstInRun ? Round : Met, _lastInRun ? Round : Met);
+            return FromMe ? new CornerRadius(Round, top, foot, Round) : new CornerRadius(top, Round, Round, foot);
+        }
+    }
+
+    private double RowTop => _firstInRun ? 9 : 2;
+
+    public Thickness InRowMargin => new(0, RowTop, 80, 1);
+    public Thickness OutRowMargin => new(80, RowTop, 0, 1);
+    public Thickness PlainRowMargin => new(0, RowTop, 0, 1);
 
     /// <summary>In a group, someone else's messages keep a column for the
     /// sender's picture, so a run of them lines up.</summary>
@@ -2534,9 +2649,9 @@ public sealed partial class MessageItem : INotifyPropertyChanged
         {
             item._replies = replies.GetInt32();
         }
-        if (json.TryGetProperty("last_reply_by", out JsonElement lastReply) && lastReply.ValueKind == JsonValueKind.String)
+        if (json.TryGetProperty("repliers", out JsonElement repliers) && repliers.ValueKind == JsonValueKind.Array)
         {
-            item._lastReplyBy = lastReply.GetString() ?? "";
+            item._repliers = ReadRepliers(repliers);
         }
         if (json.TryGetProperty("gif", out JsonElement gif) && gif.ValueKind == JsonValueKind.True)
         {
@@ -2677,6 +2792,12 @@ public sealed partial class MessageItem : INotifyPropertyChanged
         {
             QuoteIconGlyph = KindGlyphs.Document;
             string rest = raw["\U0001F4C4 ".Length..];
+            // Kept with its name again for a caption: once.
+            int half = rest.Length / 2;
+            if (rest.Length % 2 == 1 && half > 0 && rest[half] == ' ' && rest.AsSpan(0, half).SequenceEqual(rest.AsSpan(half + 1)))
+            {
+                rest = rest[..half];
+            }
             QuoteText = rest == "Document" ? Strings.T("Document") : rest;
             return;
         }
@@ -2801,9 +2922,9 @@ public sealed partial class MessageItem : INotifyPropertyChanged
         {
             Replies = Math.Max(Replies, replies.GetInt32());
         }
-        if (json.TryGetProperty("last_reply_by", out JsonElement lastReply) && lastReply.ValueKind == JsonValueKind.String)
+        if (json.TryGetProperty("repliers", out JsonElement repliers) && repliers.ValueKind == JsonValueKind.Array)
         {
-            LastReplyBy = lastReply.GetString() ?? "";
+            Repliers = ReadRepliers(repliers);
         }
         return true;
     }

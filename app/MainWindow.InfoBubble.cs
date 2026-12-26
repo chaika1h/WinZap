@@ -83,14 +83,14 @@ public sealed partial class MainWindow
                 MaxLines = 6,
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 Foreground = fore,
-                Margin = message.CaptionMargin,
+                Margin = message.IsMediaBubble ? message.CaptionMargin : default,
             });
         }
         if (!message.TimeOnPicture)
         {
             TextBlock stamp = TickShape.Stamp(message.Time, dim, message.Status >= 2, message.TickBrush, mine);
             stamp.HorizontalAlignment = HorizontalAlignment.Right;
-            stamp.Margin = message.FooterMargin;
+            stamp.Margin = message.IsMediaBubble ? new Thickness(6, 0, 6, 3) : default;
             content.Children.Add(stamp);
         }
         return new Border

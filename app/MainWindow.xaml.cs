@@ -1736,6 +1736,10 @@ public sealed partial class MainWindow : Window
             // A run: one person's messages in a row, the same day.
             message.FirstInRun = newDay || before is null || before.FromMe != message.FromMe
                 || before.SenderId != message.SenderId || before.IsSystem || message.IsSystem;
+            if (before is not null)
+            {
+                before.LastInRun = message.FirstInRun;
+            }
             before = message;
             if (message.FirstInRun && message.ShowSender && !message.FromMe && message.SenderId.Length > 0)
             {
@@ -1763,6 +1767,10 @@ public sealed partial class MainWindow : Window
                     message.VoiceAvatar = _open.Avatar;
                 }
             }
+        }
+        if (before is not null)
+        {
+            before.LastInRun = true;
         }
     }
 
@@ -1792,9 +1800,16 @@ public sealed partial class MainWindow : Window
         _senderAvatars[id] = picture;
         UpdateTypingAvatar(id, picture);
         ReactorPictureArrived(id, picture);
-        foreach (MessageItem message in Messages.Where(message => message.SenderId == id))
+        foreach (MessageItem message in Messages)
         {
-            message.SenderAvatar = picture;
+            if (message.SenderId == id)
+            {
+                message.SenderAvatar = picture;
+            }
+            if (picture is not null && message.Repliers.Exists(who => who.Id == id))
+            {
+                message.ReplierPictured();
+            }
         }
     }
 

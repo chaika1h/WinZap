@@ -62,7 +62,7 @@ use whatsapp_rust::waproto::whatsapp as wa;
 
 use crate::store::{
     Call, Chat, DELIVERED, Group, Label, List, Message, Original, PollTally, READ,
-    Receipt, SENT, Store,
+    Receipt, Replier, SENT, Store,
 };
 use content::*;
 use media::*;
@@ -3703,17 +3703,33 @@ impl Engine {
             message.replies = 0;
             return;
         }
-        if let Ok((count, sender, ours)) = self.store.thread_summary(chat, &message.id, 400) {
-            message.replies = count;
-            message.last_reply_by = if ours || self.is_me(&sender) {
-                "You".to_owned()
+        if let Ok(thread) = self.store.thread_summary(chat, &message.id, 400) {
+            message.replies = thread.count;
+            message.repliers = self.repliers(chat, thread.people);
+        }
+    }
+
+    /// Those who wrote in a thread, as the pill shows them: a few, us once
+    /// however our messages are filed.
+    fn repliers(&self, chat: &str, people: Vec<(String, bool)>) -> Vec<Replier> {
+        let mut shown: Vec<Replier> = Vec::new();
+        for (sender, ours) in people {
+            let replier = if ours || self.is_me(&sender) {
+                Replier { name: "You".to_owned(), mine: true, ..Replier::default() }
             } else if sender.is_empty() {
                 // A person's chat: they sent it.
-                content::first_name(&self.store.chat_name(chat))
+                Replier { id: chat.to_owned(), name: self.store.chat_name(chat), mine: false }
             } else {
-                content::first_name(&self.name_of(&sender))
+                Replier { name: self.name_of(&sender), id: sender, mine: false }
             };
+            if !shown.contains(&replier) {
+                shown.push(replier);
+            }
+            if shown.len() == 3 {
+                break;
+            }
         }
+        shown
     }
 
     fn send_text(

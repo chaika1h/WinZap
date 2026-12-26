@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 
 namespace WinZap;
@@ -48,7 +49,11 @@ public sealed partial class MainWindow
         };
         _reactionsFlyout = flyout;
         FillReactionDetails();
-        flyout.ShowAt(target);
+        // Under them: the message itself stays in sight.
+        flyout.ShowAt(target, new FlyoutShowOptions
+        {
+            Placement = message.FromMe ? FlyoutPlacementMode.BottomEdgeAlignedRight : FlyoutPlacementMode.BottomEdgeAlignedLeft,
+        });
     }
 
     /// <summary>The "reactions" event for the message whose panel is open:
@@ -88,26 +93,25 @@ public sealed partial class MainWindow
             _reactionsTab = "";
         }
 
-        // The tabs: All, then each emoji, its count beside it.
-        var tabs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Padding = new Thickness(8, 8, 8, 0) };
-        tabs.Children.Add(ReactionTab("", Strings.F($"All {message.Reactions.Count}")));
-        foreach ((string emoji, int count) in groups)
+        // The tabs: All, then each emoji, its count beside it; none for one
+        // emoji alone, which they would only repeat.
+        if (groups.Count > 1)
         {
-            tabs.Children.Add(ReactionTab(emoji, $"{emoji} {count}"));
+            var tabs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Padding = new Thickness(8, 8, 8, 0) };
+            tabs.Children.Add(ReactionTab("", Strings.F($"All {message.Reactions.Count}")));
+            foreach ((string emoji, int count) in groups)
+            {
+                tabs.Children.Add(ReactionTab(emoji, $"{emoji} {count}"));
+            }
+            _reactionsBody.Children.Add(new ScrollViewer
+            {
+                Content = tabs,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
+                HorizontalScrollMode = ScrollMode.Auto,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                VerticalScrollMode = ScrollMode.Disabled,
+            });
         }
-        _reactionsBody.Children.Add(new ScrollViewer
-        {
-            Content = tabs,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
-            HorizontalScrollMode = ScrollMode.Auto,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            VerticalScrollMode = ScrollMode.Disabled,
-        });
-        _reactionsBody.Children.Add(new Border
-        {
-            Height = 1,
-            Background = Res<Brush>("DividerStrokeColorDefaultBrush"),
-        });
 
         // Who: ours first, then the newest first, as WhatsApp lists them.
         var list = new StackPanel { Spacing = 2, Padding = new Thickness(6, 6, 6, 6) };
@@ -134,68 +138,43 @@ public sealed partial class MainWindow
                 Height = 1,
                 Background = Res<Brush>("DividerStrokeColorDefaultBrush"),
             });
-            StackPanel row = EmojiRow(message, () => { });
-            row.HorizontalAlignment = HorizontalAlignment.Center;
-            row.Margin = new Thickness(8, 6, 8, 8);
-            var more = new Button
-            {
-                Content = new FontIcon { Glyph = "\uE710", FontSize = 14 },
-                Padding = new Thickness(8, 4, 8, 4),
-                MinWidth = 0,
-                Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
-                BorderThickness = new Thickness(0),
-                VerticalAlignment = VerticalAlignment.Stretch,
-                CornerRadius = new CornerRadius(999),
-            };
-            ToolTipService.SetToolTip(more, Strings.T("More reactions"));
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(more, Strings.T("More reactions"));
-            Cursors.Hand(more);
-            MenuHover(more);
-            more.CornerRadius = new CornerRadius(999);
-            more.Click += (_, _) => ShowMoreReactions(message, more, () => { });
-            row.Children.Add(more);
+            Grid row = QuickRow(message, () => { });
+            row.Margin = new Thickness(8, 5, 8, 5);
             _reactionsBody.Children.Add(row);
         }
     }
 
-    /// <summary>A tab: its words, and under them while chosen, the accent's
-    /// short bar, as Fluent's tabs show the one selected.</summary>
-    private FrameworkElement ReactionTab(string emoji, string text)
+    /// <summary>A tab: its words, on a little of the chat's colour while
+    /// it is the one shown.</summary>
+    private Button ReactionTab(string emoji, string text)
     {
         bool chosen = _reactionsTab == emoji;
-        var label = new TextBlock
-        {
-            Text = text,
-            FontWeight = chosen ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
-            Foreground = Res<Brush>(chosen ? "TextFillColorPrimaryBrush" : "TextFillColorSecondaryBrush"),
-            HorizontalAlignment = HorizontalAlignment.Center,
-            Margin = new Thickness(0, 0, 0, 6),
-        };
-        var bar = new Border
-        {
-            Width = 16,
-            Height = 3,
-            CornerRadius = new CornerRadius(1.5),
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Bottom,
-            Background = _reactionsFor?.AccentFillBrush ?? Res<Brush>("AccentFillColorDefaultBrush"),
-            Opacity = chosen ? 1 : 0,
-        };
-        var face = new Grid { Padding = new Thickness(10, 6, 10, 0), MinWidth = 44 };
-        face.Children.Add(label);
-        face.Children.Add(bar);
+        Brush ground = chosen && _reactionsFor?.AccentFillBrush is SolidColorBrush accent
+            ? new SolidColorBrush(accent.Color) { Opacity = 0.16 }
+            : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
         var tab = new Button
         {
-            Content = face,
-            Padding = new Thickness(0),
+            Content = new TextBlock
+            {
+                Text = text,
+                FontSize = 13,
+                FontWeight = chosen ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
+                Foreground = Res<Brush>(chosen ? "TextFillColorPrimaryBrush" : "TextFillColorSecondaryBrush"),
+            },
+            Height = 30,
+            Padding = new Thickness(11, 0, 11, 0),
             MinWidth = 0,
-            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+            Background = ground,
             BorderThickness = new Thickness(0),
-            CornerRadius = new CornerRadius(4),
         };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(tab, text);
         Cursors.Hand(tab);
         MenuHover(tab);
+        tab.CornerRadius = new CornerRadius(15);
+        if (chosen)
+        {
+            tab.Resources["ButtonBackgroundPointerOver"] = ground;
+        }
         tab.Click += (_, _) =>
         {
             if (_reactionsTab == emoji)
@@ -302,16 +281,28 @@ public sealed partial class MainWindow
         {
             return picture;
         }
-        ImageSource? known = _allChats.FirstOrDefault(chat => chat.Id == sender)?.Avatar;
-        if (known is null && !_senderAvatars.TryGetValue(sender, out known))
-        {
-            _senderAvatars[sender] = null;
-            Engine.GetAvatar(sender);
-        }
-        picture.ProfilePicture = known;
+        picture.ProfilePicture = AskedPicture(sender);
         _reactorPictures.Add((sender, picture));
         return picture;
     }
+
+    /// <summary>Somebody's picture: the chat's with them, or a group member's;
+    /// asked for once when there is none yet (SenderAvatarArrived).</summary>
+    private ImageSource? AskedPicture(string id)
+    {
+        ImageSource? known = _allChats.FirstOrDefault(chat => chat.Id == id)?.Avatar;
+        if (known is null && !_senderAvatars.TryGetValue(id, out known))
+        {
+            _senderAvatars[id] = null;
+            Engine.GetAvatar(id);
+        }
+        return known;
+    }
+
+    /// <summary>The face of somebody who answered a message (BubbleChips.cs).</summary>
+    private PersonPicture ReplierFace(Replier who, double size) => who.Mine || who.Id.Length == 0
+        ? Faces.Make(_me, _meName.Text, size, _meAvatar.ProfilePicture)
+        : Faces.Make(who.Id, who.Name, size, AskedPicture(who.Id));
 
     /// <summary>Someone's picture came while their row is shown.</summary>
     private void ReactorPictureArrived(string id, ImageSource? picture)

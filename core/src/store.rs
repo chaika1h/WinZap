@@ -436,10 +436,10 @@ pub struct Message {
     /// when there are some.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub replies: u32,
-    /// Who wrote a thread's newest reply, by first name ("You" for us),
-    /// on the message it starts from.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub last_reply_by: String,
+    /// Who wrote in a thread, the newest first and a few at most, on the
+    /// message it starts from: their faces are beside the number.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub repliers: Vec<Replier>,
 }
 
 fn is_zero(count: &u32) -> bool {
@@ -466,6 +466,23 @@ pub type Found = (String, String, i64, bool, String, String, u8);
 pub struct Mentioned {
     pub id: String,
     pub name: String,
+}
+
+/// Someone who wrote in a thread, as the interface shows them.
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+pub struct Replier {
+    /// For their picture; empty for us.
+    pub id: String,
+    pub name: String,
+    pub mine: bool,
+}
+
+/// The replies under a message, and replies to those.
+#[derive(Debug, Default, PartialEq)]
+pub struct ThreadSummary {
+    pub count: u32,
+    /// Who wrote them (their id, or ours), each once, the newest first.
+    pub people: Vec<(String, bool)>,
 }
 
 /// One person's reaction, as the interface shows it.
@@ -673,7 +690,7 @@ fn shown_message(row: &rusqlite::Row) -> rusqlite::Result<Message> {
         quote_album: row.get(34)?,
         quote_photos: Vec::new(),
         quote_photo_count: 0,
-        last_reply_by: String::new(),
+        repliers: Vec::new(),
     })
 }
 
@@ -1389,13 +1406,8 @@ impl Store {
     }
 
     /// The replies under a message, and replies to those (at most `limit`):
-    /// how many, and who sent the newest (sender, ours).
-    pub fn thread_summary(
-        &self,
-        chat: &str,
-        id: &str,
-        limit: usize,
-    ) -> Result<(u32, String, bool)> {
+    /// how many, and who sent them.
+    pub fn thread_summary(&self, chat: &str, id: &str, limit: usize) -> Result<ThreadSummary> {
         let mut children = self.db.prepare_cached(
             "SELECT id, ts, sender, from_me FROM messages
              WHERE chat = ?1 AND quote_id = ?2 AND quote_id <> ''",
@@ -1403,7 +1415,7 @@ impl Store {
         let mut taken: HashSet<String> = HashSet::from([id.to_owned()]);
         let mut frontier = vec![id.to_owned()];
         let mut count = 0u32;
-        let mut newest: (i64, String, bool) = (i64::MIN, String::new(), false);
+        let mut wrote: Vec<(i64, String, bool)> = Vec::new();
         while !frontier.is_empty() && (count as usize) < limit {
             let mut next = Vec::new();
             for parent in &frontier {
@@ -1420,16 +1432,27 @@ impl Store {
                 for (child, ts, sender, from_me) in found {
                     if taken.insert(child.clone()) {
                         count += 1;
-                        if ts >= newest.0 {
-                            newest = (ts, sender, from_me);
-                        }
+                        wrote.push((ts, sender, from_me));
                         next.push(child);
                     }
                 }
             }
             frontier = next;
         }
-        Ok((count, newest.1, newest.2))
+        // Of the same second, the one found last is the newest.
+        wrote.reverse();
+        wrote.sort_by_key(|(ts, ..)| std::cmp::Reverse(*ts));
+        let mut people: Vec<(String, bool)> = Vec::new();
+        for (_, sender, ours) in wrote {
+            // Ours are filed with no sender or with our own id.
+            let known = people
+                .iter()
+                .any(|(id, mine)| *mine == ours && (ours || *id == sender));
+            if !known {
+                people.push((sender, ours));
+            }
+        }
+        Ok(ThreadSummary { count, people })
     }
 
     /// A group member's tag in that group ("captain"); empty removes it.
@@ -4959,6 +4982,49 @@ mod tests {
     use super::*;
 
     #[test]
+    fn who_wrote_in_a_thread_is_told_newest_first() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let chat = "1@g.us";
+        let say = |id: &str, ts: i64, sender: &str, from_me: bool, quote: &str| Message {
+            id: id.into(),
+            chat: chat.into(),
+            sender: sender.into(),
+            from_me,
+            ts,
+            kind: "text".into(),
+            text: id.into(),
+            quote_id: quote.into(),
+            ..Message::default()
+        };
+        let (ali, bora) = ("2@s.whatsapp.net", "3@s.whatsapp.net");
+        for message in [
+            say("a", 1, ali, false, ""),
+            say("b", 2, bora, false, "a"),
+            say("c", 3, "", true, "a"),
+            // An answer to an answer, and one more of somebody's.
+            say("d", 4, ali, false, "b"),
+            say("e", 5, "9@s.whatsapp.net", true, "a"),
+            say("f", 6, bora, false, "d"),
+        ] {
+            store.add_message(&message).unwrap();
+        }
+        let summary = store.thread_summary(chat, "a", 100).unwrap();
+        assert_eq!(summary.count, 5);
+        assert_eq!(
+            summary.people,
+            [
+                (bora.to_owned(), false),
+                ("9@s.whatsapp.net".to_owned(), true),
+                (ali.to_owned(), false),
+            ]
+        );
+        assert_eq!(
+            store.thread_summary(chat, "f", 100).unwrap(),
+            ThreadSummary::default()
+        );
+    }
+
+    #[test]
     fn a_thread_is_found_from_any_of_its_messages() {
         let store = Store::open(Path::new(":memory:")).unwrap();
         let chat = "1@g.us";
@@ -4990,11 +5056,9 @@ mod tests {
         assert_eq!(thread[0].replies, 2);
         assert_eq!(thread[1].replies, 1);
         // The whole thread under its first message: three, d the newest.
-        let (count, newest, ours) = store.thread_summary(chat, "a", 100).unwrap();
-        assert_eq!(
-            (count, newest.as_str(), ours),
-            (3, "2@s.whatsapp.net", false)
-        );
+        let summary = store.thread_summary(chat, "a", 100).unwrap();
+        assert_eq!(summary.count, 3);
+        assert_eq!(summary.people, [("2@s.whatsapp.net".to_owned(), false)]);
         assert!(store.has_message(chat, "a"));
         assert!(!store.has_message(chat, "gone"));
         let (alone, _) = store.thread(chat, "e", 100).unwrap();
