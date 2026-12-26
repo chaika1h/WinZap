@@ -29,6 +29,7 @@ public sealed partial class MainWindow
         Theme.Current = first;
         Root.RequestedTheme = first;
         ControlColours.Follow();
+        Theme.Adopt(Root);
         // Windows switched between light and dark (by hand, on a schedule,
         // or by PowerToys).
         _uiSettings.ColorValuesChanged += (_, _) => DispatcherQueue.TryEnqueue(() =>

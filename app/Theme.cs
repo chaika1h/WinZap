@@ -373,6 +373,7 @@ internal static class Theme
             return;
         }
         var cache = new Dictionary<string, Brush?>();
+        Repaint(roots, Replacement);
         Brush? Replacement(object? value)
         {
             // Only a brush of the old theme: one XAML has already moved to
@@ -387,15 +388,43 @@ internal static class Theme
             }
             if (!cache.TryGetValue(key, out Brush? replacement))
             {
-                cache[key] = replacement = Lookup(key, to) as Brush;
+                // One that follows from here on, where there is one.
+                cache[key] = replacement = to == Current && ProbeKeys.Contains(key) ? Brush(key) : Lookup(key, to) as Brush;
             }
             return ReferenceEquals(replacement, brush) ? null : replacement;
         }
+    }
+
+    /// <summary>What a window's own XAML gave the theme's brushes gets ours,
+    /// which follow the theme wherever they are: a {ThemeResource} on what
+    /// isn't seen as the theme changes ("Do Not Disturb" under the chat
+    /// list's title) can keep the old one's.</summary>
+    public static void Adopt(DependencyObject root)
+    {
+        if (new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast)
+        {
+            return;
+        }
+        var known = new Dictionary<Brush, string>(ReferenceEqualityComparer.Instance);
+        foreach (string key in ProbeKeys)
+        {
+            foreach (Brush brush in Instances(key, ElementTheme.Light).Concat(Instances(key, ElementTheme.Dark)))
+            {
+                known.TryAdd(brush, key);
+            }
+        }
+        Repaint(new[] { root }, value => value is Brush brush && known.TryGetValue(brush, out string? key) ? Brush(key) : null);
+    }
+
+    /// <summary>Other brushes for those set on what is under these roots.</summary>
+    /// <param name="replacement">The one for a value; null leaves it.</param>
+    private static void Repaint(IEnumerable<DependencyObject> roots, Func<object?, Brush?> replacement)
+    {
         void Fix(DependencyObject element, DependencyProperty property)
         {
-            if (Replacement(element.ReadLocalValue(property)) is Brush replacement)
+            if (replacement(element.ReadLocalValue(property)) is Brush brush)
             {
-                element.SetValue(property, replacement);
+                element.SetValue(property, brush);
             }
         }
         void FixInlines(InlineCollection inlines)
