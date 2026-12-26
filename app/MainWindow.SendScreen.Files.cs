@@ -54,7 +54,11 @@ public sealed partial class MainWindow
             };
             _cardAbout = InfoPieces.Words("", 13, second: true);
             _cardAbout.HorizontalAlignment = HorizontalAlignment.Center;
-            _listen = InfoPieces.Quiet(FluentIcons.Make(FluentIcons.Play, 18, 20, null, out _listenShape), 36, Strings.T("Listen"), PlayOrPause);
+            _listen = InfoPieces.Quiet(FluentIcons.Make(FluentIcons.Play, 18, 20, null, out _listenShape), 36, Strings.T("Listen"), () =>
+            {
+                TakeKeys();
+                PlayOrPause();
+            });
             _listen.Width = 36;
             _listen.CornerRadius = new CornerRadius(18);
             _listenAt = new Slider { Width = 128, Minimum = 0, Maximum = 1000, IsThumbToolTipEnabled = false, VerticalAlignment = VerticalAlignment.Center };

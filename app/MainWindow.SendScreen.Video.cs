@@ -252,6 +252,8 @@ public sealed partial class MainWindow
             try
             {
                 _whenOpened = from;
+                // The speakers chosen in Settings, as they are now.
+                _window.OnSpeaker(_player);
                 _source = MediaSource.CreateFromUri(new Uri(path));
                 _player.Source = _source;
                 _loaded = path;
@@ -457,20 +459,11 @@ public sealed partial class MainWindow
             SyncListen();
         }
 
-        /// <summary>Space plays; the arrows go a tenth of a second along
-        /// (with Shift, one), Home and End to what is sent of it; I and O make
-        /// where it is its beginning or its end.</summary>
-        private bool VideoKey(MediaDraft item, VirtualKey key, bool shift, object? focused)
+        /// <summary>The arrows go a tenth of a second along (with Shift, one),
+        /// Home and End to what is sent of it; I and O make where it is its
+        /// beginning or its end.</summary>
+        private bool VideoKey(MediaDraft item, VirtualKey key, bool shift)
         {
-            if (key == VirtualKey.Space)
-            {
-                if (focused is Button && !ReferenceEquals(focused, _play))
-                {
-                    return false;
-                }
-                PlayOrPause();
-                return true;
-            }
             if (!item.CanCut || (key is VirtualKey.Left or VirtualKey.Right && _trim.GripHasKeys))
             {
                 return false;

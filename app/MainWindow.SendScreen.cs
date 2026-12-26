@@ -239,6 +239,10 @@ public sealed partial class MainWindow
         /// left in the chat's message box, Enter would send what is in that.</summary>
         private void TakeKeyboard()
         {
+            if (_window._locked)
+            {
+                return;
+            }
             object? focused = _view.XamlRoot is XamlRoot root ? FocusManager.GetFocusedElement(root) : null;
             for (DependencyObject? at = focused as DependencyObject; at is not null; at = VisualTreeHelper.GetParent(at))
             {
@@ -270,8 +274,13 @@ public sealed partial class MainWindow
                 _window._sendScreen = null;
                 Motion.Fade(_window.ConversationView, 1, Motion.Normal, Motion.DecelerateMid);
                 _window.ConversationView.IsHitTestVisible = true;
+                // Not when another of these took its place, or WinZap was
+                // locked: the keyboard is theirs.
+                if (!_window._locked)
+                {
+                    _window.Composer.Focus(FocusState.Programmatic);
+                }
             }
-            _window.Composer.Focus(FocusState.Programmatic);
         }
 
         public void End(bool send) => _ended.TrySetResult(send);
@@ -585,11 +594,21 @@ public sealed partial class MainWindow
                 }
                 return;
             }
-            if (item.Kind == "video")
+            if (args.Key == VirtualKey.Space && (item.Kind == "video" || item.IsSound))
             {
-                args.Handled = VideoKey(item, args.Key, shift, focused);
+                // Another button's Space presses that button.
+                if (focused is not Button || ReferenceEquals(focused, _play) || ReferenceEquals(focused, _listen))
+                {
+                    PlayOrPause();
+                    args.Handled = true;
+                }
             }
-            else if (_stage.Tool == PhotoTool.None && args.Key is VirtualKey.Left or VirtualKey.Right && Many)
+            else if (item.Kind == "video")
+            {
+                args.Handled = VideoKey(item, args.Key, shift);
+            }
+            // The arrows move a sound along while its slider has them.
+            else if (_stage.Tool == PhotoTool.None && args.Key is VirtualKey.Left or VirtualKey.Right && Many && focused is not Slider)
             {
                 Select(_selected + (args.Key == VirtualKey.Right ? 1 : -1));
                 args.Handled = true;
