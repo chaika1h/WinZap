@@ -40,8 +40,10 @@ public sealed partial class Spotlight : DependencyObject
     private sealed class Light(Canvas canvas) : RowLayer(canvas)
     {
         /// <summary>From the bubble's edge to the ring's outer one: the
-        /// space between two bubbles.</summary>
-        private const double Out = 4;
+        /// space between two bubbles of one person's in a row
+        /// (<see cref="MessageItem.InRowMargin"/>). Any further, and the next
+        /// one, which is over it, hides the ring's foot.</summary>
+        private const double Out = 3;
         /// <summary>How much further out it starts.</summary>
         private const double From = 8;
 
