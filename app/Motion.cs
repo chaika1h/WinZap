@@ -25,6 +25,10 @@ internal static class Motion
     public static void SlideIn(FrameworkElement pane)
     {
         (double x, double opacity) = Stop(pane);
+        if (_going.Pane == pane)
+        {
+            (_going, _gone) = (default, null);
+        }
         pane.Visibility = Visibility.Visible;
         var storyboard = new Storyboard();
         Animate(storyboard, pane, "(UIElement.RenderTransform).(TranslateTransform.X)", x == 0 ? Distance : x, 0, Normal, decelerate: true);
@@ -42,7 +46,35 @@ internal static class Motion
         var storyboard = new Storyboard();
         Animate(storyboard, pane, "(UIElement.RenderTransform).(TranslateTransform.X)", x, Distance, Fast, decelerate: false);
         Animate(storyboard, pane, "Opacity", opacity, 0, Fast, decelerate: false);
-        Start(pane, storyboard, () => pane.Visibility = Visibility.Collapsed);
+        _going = (pane, storyboard);
+        Start(pane, storyboard, () =>
+        {
+            if (_going.Story == storyboard)
+            {
+                Action? gone = _gone;
+                (_going, _gone) = (default, null);
+                gone?.Invoke();
+            }
+            pane.Visibility = Visibility.Collapsed;
+        });
+    }
+
+    private static (FrameworkElement? Pane, Storyboard? Story) _going;
+    private static Action? _gone;
+
+    /// <summary>Something that can wait until the pane now sliding away is out
+    /// of sight, done just before it is closed: what else this thread does
+    /// meanwhile is taken from the slide, which is so short that nothing may
+    /// be left of it, and the pane is gone at once. Left undone when the pane
+    /// comes back instead. False when none is sliding away.</summary>
+    public static bool OnceGone(Action action)
+    {
+        if (_going is not { Pane: { } pane, Story: { } story } || !Running.TryGetValue(pane, out Storyboard? now) || now != story)
+        {
+            return false;
+        }
+        _gone = action;
+        return true;
     }
 
     /// <summary>From one page to the next inside a pane (Settings' pages, a
@@ -169,7 +201,7 @@ internal static class Motion
         storyboard.Children.Add(Tween(size, "ScaleY", 1, 0.95, Faster, EasyEase));
         storyboard.Children.Add(Tween(card, "Opacity", 1, 0, Faster, EasyEase));
         storyboard.Completed += (_, _) => done();
-        storyboard.Begin();
+        BeginAfterLayout(card, storyboard, () => true);
     }
 
     /// <summary>A bar there is no more need of closes up, and what is under it
@@ -364,7 +396,14 @@ internal static class Motion
             done?.Invoke();
         };
         Running[element] = storyboard;
-        storyboard.Begin();
+        if (done is null)
+        {
+            storyboard.Begin();
+            return;
+        }
+        // Something is going, and what goes with it is let go of now too: its
+        // time counts from when it is seen, or it would be gone at once.
+        BeginAfterLayout(element, storyboard, () => Running.TryGetValue(element, out Storyboard? now) && now == storyboard);
     }
 
     /// <summary>The accent bar beside a list's picked row (its render
@@ -757,7 +796,7 @@ internal static class Motion
         };
         Running[element] = storyboard;
         Goers.Add(storyboard, element);
-        storyboard.Begin();
+        BeginAfterLayout(element, storyboard, () => Running.TryGetValue(element, out Storyboard? now) && now == storyboard);
     }
 
     /// <summary>On its way out (<see cref="Leave"/>), though still seen.</summary>
@@ -1021,7 +1060,7 @@ internal static class Motion
             }
             storyboard.Stop();
         };
-        storyboard.Begin();
+        BeginAfterLayout(pane, storyboard, () => Running.TryGetValue(pane, out Storyboard? now) && now == storyboard);
     }
 
     /// <summary>A pane's slide let go of, and where it had got to: the next

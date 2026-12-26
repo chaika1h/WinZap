@@ -46,7 +46,7 @@ public sealed partial class MainWindow
     /// after WinUI's own click, selection, and popup-close focus transitions.</summary>
     private void ScheduleComposerFocusRestore()
     {
-        if (_composerFocusPending)
+        if (_composerFocusPending || Motion.OnceGone(RestoreComposerFocusIfIdle))
         {
             return;
         }
