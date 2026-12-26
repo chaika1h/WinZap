@@ -61,13 +61,13 @@ jobs:
           if (-not $env:UPDATE_KEY) { throw 'The variable UPDATE_KEY is not set: this WinZap could not update itself.' }
           $folder = New-Item -ItemType Directory -Force "$env:USERPROFILE\.winzap-release"
           Set-Content "$folder\signing-public.txt" $env:UPDATE_KEY -NoNewline
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
       - name: Build
         shell: pwsh
         run: ./build.ps1 -Engine -Aot -Installer
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: installer
           path: installer/Output/WinZap-Setup-*.exe
