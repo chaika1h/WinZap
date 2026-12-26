@@ -974,7 +974,7 @@ public sealed partial class MainWindow
                 VideoCodecArrived(json);
                 break;
             case "notice":
-                Toast(Strings.T(json.GetProperty("text").GetString() ?? ""), ToastKind.Success);
+                Toast(Strings.Said(json.GetProperty("text").GetString() ?? ""), ToastKind.Success);
                 break;
             case "invite_link":
                 InviteLinkArrived(json);

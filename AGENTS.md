@@ -43,7 +43,7 @@ cargo test --locked --manifest-path installer/Cargo.toml
 
 - **Native AOT.** Nothing found by reflection at run time: no `dynamic`, no serializing of anonymous types. JSON goes through `JsonObject` and `JsonDocument`, or a generated context as `SettingsJson` is.
 - A list handed to WinUI is an array or a `List<T>`. `[a, b]` where an `IEnumerable<T>` or `IReadOnlyList<T>` is wanted makes a type WinRT doesn't know.
-- **Words.** Write them in English in the code, through `Strings.T("…")`, or `Strings.F($"…")` with values in them. Then put the Turkish in the first table of `Strings.Turkish.cs`, `Turkish`, not in `TurkishBusinessCategories` below it. Each key once: a second one silently wins. Turkish says "siz".
+- **Words.** Write them in English in the code, through `Strings.T("…")`, or `Strings.F($"…")` with values in them. Then put the Turkish in the first table of `Strings.Turkish.cs`, `Turkish`, not in `TurkishBusinessCategories` below it. Each key once: a second one silently wins. Turkish says "siz". A sentence the engine shows (a `Notice` or an `Error` event) also goes in `Strings.Said.cs`, with `{0}` for what changes in it.
 - **Colours.** `Theme.Brush` for the theme's, `Theme.Paired` for WinZap's own light and dark. A colour set any other way stays as it was when the theme changes. A name in `ControlColours` that WinUI doesn't have stops the app as it starts.
 - **Look for the piece before making one:** `HeadedDialog` and `SendDialog` (windows), `RowList` and `ListRow` (lists), `PanelSearch`, `InfoTile`, `SettingRow`, `Chip`, `Fold`, `Faces` (pictures of people), `Motion` (every animation), `FluentIcons` (icons).
 - A part of the main window is a file of its own, `MainWindow.<Part>.cs`.

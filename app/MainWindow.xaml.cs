@@ -468,7 +468,7 @@ public sealed partial class MainWindow : Window
                 break;
             }
             case "error":
-                Toast(json.GetProperty("text").GetString() ?? "", ToastKind.Error);
+                Toast(Strings.Said(json.GetProperty("text").GetString() ?? ""), ToastKind.Error);
                 CommunityAskFailed(json.GetProperty("text").GetString() ?? "");
                 if (_compacting)
                 {
@@ -505,7 +505,7 @@ public sealed partial class MainWindow : Window
                 }
                 else
                 {
-                    ShowLoading(detail.Length > 0 ? detail + "…" : Strings.T("Connecting to WhatsApp…"), busy: true);
+                    ShowLoading(detail.Length > 0 ? Strings.Said(detail) + "…" : Strings.T("Connecting to WhatsApp…"), busy: true);
                 }
                 break;
             case "pairing":
@@ -589,7 +589,7 @@ public sealed partial class MainWindow : Window
                 break;
             case "failed":
                 StopWarmUp();
-                ShowLoading(detail, busy: false);
+                ShowLoading(Strings.Said(detail), busy: false);
                 break;
         }
     }

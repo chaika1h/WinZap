@@ -178,7 +178,7 @@ public sealed partial class MainWindow
 
         if (!ok)
         {
-            Toast(err.Length > 0 ? Strings.Engine(err) : Strings.T("Backup operation failed."), ToastKind.Error);
+            Toast(err.Length > 0 ? Strings.Said(err) : Strings.T("Backup operation failed."), ToastKind.Error);
             return;
         }
         if (action == "export")
