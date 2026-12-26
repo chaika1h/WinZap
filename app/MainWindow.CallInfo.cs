@@ -62,6 +62,7 @@ public sealed partial class MainWindow
         };
         // Under what scrolls, not over it.
         Grid.SetRow(foot, 1);
+        foot.SizeChanged += (_, args) => _callsSide.Over(args.NewSize.Height + foot.Margin.Top + foot.Margin.Bottom);
         return new Grid
         {
             RowDefinitions =
@@ -78,6 +79,7 @@ public sealed partial class MainWindow
     private sealed class StartSide
     {
         private readonly FrameworkElement[] _parts;
+        private readonly StackPanel _column;
 
         public ScrollViewer View { get; }
 
@@ -92,13 +94,23 @@ public sealed partial class MainWindow
             FrameworkElement emblem = Logo.Emblem(64);
             emblem.HorizontalAlignment = HorizontalAlignment.Center;
             emblem.Margin = new Thickness(0, 0, 0, 10);
-            View = MiddleColumn(new StackPanel
+            _column = new StackPanel
             {
                 Spacing = 14,
-                Margin = new Thickness(24, 24, 24, 40),
                 VerticalAlignment = VerticalAlignment.Center,
                 Children = { emblem, InfoPieces.Tiles(buttons), under },
-            }, StartWidth);
+            };
+            Over(0);
+            View = MiddleColumn(_column, StartWidth);
+        }
+
+        /// <summary>A line of this height is under the side: what it shows
+        /// stays as high as on a side without one, so that the emblem doesn't
+        /// jump from one section to another.</summary>
+        public void Over(double line)
+        {
+            const double top = 24, bottom = 40;
+            _column.Margin = new Thickness(24, top + Math.Max(0, line - bottom), 24, Math.Max(0, bottom - line));
         }
 
         /// <summary>The side is empty again: they come one after another.</summary>
