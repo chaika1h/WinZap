@@ -42,18 +42,11 @@ public sealed partial class MainWindow
                 if (!_syncing && Item is MediaDraft item)
                 {
                     item.Caption = _caption.Text;
-                    SuggestMentions();
                     SyncTiles();
                 }
             };
-            _caption.SelectionChanged += (_, _) => SuggestMentions();
-            _caption.LostFocus += (_, _) => _window.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
-            {
-                if (_caption.FocusState == FocusState.Unfocused && !_mentions.Pressed)
-                {
-                    HideMentions();
-                }
-            });
+            _mentions = new MentionPicker(_window, _caption, () => _chat, () => _syncing || _sending || _closed ? null : Item?.Mentions);
+            _mentions.Prepare();
             _caption.PreviewKeyDown += CaptionKey;
             _caption.Paste += async (_, args) =>
             {
@@ -140,11 +133,6 @@ public sealed partial class MainWindow
                 Translation = new System.Numerics.Vector3(0, 0, 24),
                 Child = row,
             };
-            _mentions = new SuggestList(_ => PickMention());
-            if (_chat.IsGroup && !_window._mentionMembers.ContainsKey(_chat.Id) && _window._mentionAsked.Add(_chat.Id))
-            {
-                Engine.MentionMembers(_chat.Id);
-            }
         }
 
         private void SyncCaption(MediaDraft item)
@@ -174,107 +162,29 @@ public sealed partial class MainWindow
                 _caption.Text = item.Caption;
                 _caption.SelectionStart = item.Caption.Length;
                 _syncing = false;
-                HideMentions();
+                _mentions.Hide();
             }
         }
 
         private void CaptionKey(object sender, KeyRoutedEventArgs args)
         {
-            if (_mentions.Open)
+            if (_mentions.Key(args.Key))
             {
-                switch (args.Key)
-                {
-                    case VirtualKey.Down or VirtualKey.Up:
-                        _mentions.Move(args.Key == VirtualKey.Down ? 1 : -1);
-                        args.Handled = true;
-                        return;
-                    case VirtualKey.Enter or VirtualKey.Tab:
-                        PickMention();
-                        args.Handled = true;
-                        return;
-                    case VirtualKey.Escape:
-                        DismissMentions();
-                        args.Handled = true;
-                        return;
-                }
+                args.Handled = true;
+                return;
             }
-            if (args.Key == VirtualKey.Enter && _window._settings.EnterSends && !Down(VirtualKey.Shift))
+            if (args.Key == VirtualKey.Enter && _window.EnterMeansSend())
             {
                 args.Handled = true;
                 Send();
             }
         }
 
-        // --- people named with "@", in a group ------------------------------------------
+        /// <summary>People named with "@", in a group.</summary>
+        private MentionPicker _mentions = null!;
 
-        private SuggestList _mentions = null!;
-        private List<(string Id, string Name, string Number)> _mentioned = new();
-        private (int Start, int End)? _mentionAt;
-        private int _mentionDismissed = -1;
-
-        private void HideMentions()
-        {
-            _mentions.Hide();
-            _mentionAt = null;
-            _mentioned = new();
-        }
-
-        private void DismissMentions()
-        {
-            _mentionDismissed = _mentionAt?.Start ?? -1;
-            HideMentions();
-        }
-
-        private void PickMention()
-        {
-            if (_mentionAt is not (int start, int end) || _mentions.Selected >= _mentioned.Count || Item is not MediaDraft item)
-            {
-                return;
-            }
-            (string id, string name, _) = _mentioned[_mentions.Selected];
-            string label = name.TrimStart('~');
-            string text = _caption.Text;
-            end = Math.Clamp(end, start, text.Length);
-            HideMentions();
-            item.Mentions.RemoveAll(mention => mention.Id == id);
-            item.Mentions.Add((label, id));
-            string inserted = "@" + label + " ";
-            _caption.Text = text[..start] + inserted + text[end..];
-            _caption.SelectionStart = start + inserted.Length;
-            _caption.SelectionLength = 0;
-            _caption.Focus(FocusState.Programmatic);
-        }
-
-        /// <summary>Who may be meant by what is typed after an "@"; again
-        /// when the group's people come.</summary>
-        public void SuggestMentions()
-        {
-            if (!_chat.IsGroup || _syncing || _sending || _closed || Item is not MediaDraft item)
-            {
-                HideMentions();
-                return;
-            }
-            string text = _caption.Text;
-            int caret = _caption.SelectionLength == 0 ? _caption.SelectionStart : -1;
-            (int Start, string Query)? mention = ActiveMention(text, caret);
-            if (mention is (int pickedAt, _) && AlreadyPicked(text, pickedAt, item.Mentions))
-            {
-                mention = null;
-            }
-            if (_mentionDismissed >= 0 && mention?.Start != _mentionDismissed)
-            {
-                _mentionDismissed = -1;
-            }
-            if (mention is not (int at, string who) || at == _mentionDismissed
-                || _window.MatchMentionMembers(_chat, who) is not { Count: > 0 } people)
-            {
-                HideMentions();
-                return;
-            }
-            _mentioned = people;
-            _mentionAt = (at, caret);
-            _mentions.Show("people", people.ConvertAll(person => person.Id), row => _window.MentionRow(_chat, people[row], who), _caption, at);
-        }
+        /// <summary>The group's people came.</summary>
+        public void SuggestMentions() => _mentions.Look();
 
         // --- the small pictures of several --------------------------------------------
 
@@ -359,7 +269,7 @@ public sealed partial class MainWindow
                 return;
             }
             Use(PhotoTool.None, focus: false);
-            HideMentions();
+            _mentions.Hide();
             if (_drafts.TrueForAll(Ready))
             {
                 End(true);

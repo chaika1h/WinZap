@@ -300,7 +300,7 @@ public sealed partial class MainWindow
             }
             else if (_mentions.Open)
             {
-                DismissMentions();
+                _mentions.Dismiss();
             }
             else if (_stage.Tool != PhotoTool.None)
             {
@@ -534,9 +534,6 @@ public sealed partial class MainWindow
 
         // --- the keyboard ------------------------------------------------------------
 
-        private static bool Down(VirtualKey key) => Microsoft.UI.Input.InputKeyboardSource
-            .GetKeyStateForCurrentThread(key).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
-
         private void KeyPressed(object sender, KeyRoutedEventArgs args)
         {
             if (_sending)
@@ -546,7 +543,7 @@ public sealed partial class MainWindow
                 return;
             }
             object? focused = _view.XamlRoot is XamlRoot root ? FocusManager.GetFocusedElement(root) : null;
-            bool control = Down(VirtualKey.Control), shift = Down(VirtualKey.Shift), alt = Down(VirtualKey.Menu);
+            bool control = IsDown(VirtualKey.Control), shift = IsDown(VirtualKey.Shift), alt = IsDown(VirtualKey.Menu);
             if (control && !alt && !shift)
             {
                 args.Handled = args.Key switch
