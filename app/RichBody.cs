@@ -85,6 +85,30 @@ public sealed partial class RichBody : DependencyObject
         block.ClearValue(RoomRunProperty);
     }
 
+    /// <summary>What is selected ends with the last word: the spaces after it
+    /// were coloured too, under the time. Dragged from there, it starts at
+    /// that word's end (a selection is given its fixed end first).</summary>
+    private static void LeaveRoom(TextBlock block)
+    {
+        if (block.GetValue(RoomRunProperty) is not Run { Text.Length: > 0 } room)
+        {
+            return;
+        }
+        try
+        {
+            TextPointer edge = room.ContentStart;
+            if (block.SelectionStart is not TextPointer from || block.SelectionEnd is not TextPointer to || to.Offset <= edge.Offset)
+            {
+                return;
+            }
+            block.Select(from.Offset < edge.Offset ? from : edge, edge);
+        }
+        catch (Exception)
+        {
+            // The text changed under it (a bubble reused): nothing to do.
+        }
+    }
+
     /// <summary>Copied (Ctrl+C, Ctrl+Insert), the words go without the
     /// spaces after them.</summary>
     private static void CopyBare(object sender, KeyRoutedEventArgs args)
@@ -200,6 +224,11 @@ public sealed partial class RichBody : DependencyObject
         if (WordDrag.Attach(block))
         {
             block.PreviewKeyDown += CopyBare;
+            block.SelectionChanged += (_, _) => LeaveRoom(block);
+            // A press there starts a selection with nothing in it, which isn't
+            // told of: once the text's own handling of it is done.
+            block.AddHandler(UIElement.PointerPressedEvent,
+                new PointerEventHandler((_, _) => block.DispatcherQueue.TryEnqueue(() => LeaveRoom(block))), true);
         }
         Empty(block);
         if (args.NewValue is not MessageItem message)
