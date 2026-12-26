@@ -34,7 +34,8 @@ internal static class MemoryUse
 
     /// <summary>A line of the log.</summary>
     /// <param name="when">What was just done.</param>
-    public static void Note(string when)
+    /// <param name="made">How much of what is on screen there is.</param>
+    public static void Note(string when, string made)
     {
         try
         {
@@ -44,7 +45,7 @@ internal static class MemoryUse
             double all = self.PrivateMemorySize64 / Mb;
             double ours = net.TotalCommittedBytes / Mb;
             string line = FormattableString.Invariant(
-                $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {when}: {all:0} MB, of it .NET {ours:0} ({GC.GetTotalMemory(false) / Mb:0} in use), heaps {held:0} ({used:0} in use), the rest {all - ours - held:0}; in RAM {self.WorkingSet64 / Mb:0}, handles {self.HandleCount}, threads {self.Threads.Count}")
+                $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {when}: {all:0} MB, of it .NET {ours:0} ({GC.GetTotalMemory(false) / Mb:0} in use), heaps {held:0} ({used:0} in use), the rest {all - ours - held:0}; in RAM {self.WorkingSet64 / Mb:0}, handles {self.HandleCount}, threads {self.Threads.Count}, {made}")
                 + Environment.NewLine;
             if (new FileInfo(FilePath) is { Exists: true, Length: > MaxLogBytes })
             {

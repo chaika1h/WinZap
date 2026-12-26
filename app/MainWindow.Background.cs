@@ -145,7 +145,7 @@ public sealed partial class MainWindow
     private void EnterBackground()
     {
         _inBackground = true;
-        MemoryUse.Note("going out of sight");
+        NoteMemory("going out of sight");
         Engine.SetBackground(true);
         SyncMovingPictures();
         _popupTimer?.Stop();

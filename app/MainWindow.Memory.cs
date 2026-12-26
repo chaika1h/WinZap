@@ -188,7 +188,7 @@ public sealed partial class MainWindow
         if (!deep)
         {
             GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, blocking: false);
-            _ = Task.Run(() => MemoryUse.Note("in use"));
+            NoteMemory("in use");
             return;
         }
         // Twice: what WinUI holds for a .NET object goes once that has been
@@ -213,6 +213,15 @@ public sealed partial class MainWindow
         {
             Efficiency.EmptyWorkingSet();
         }
-        _ = Task.Run(() => MemoryUse.Note("out of sight"));
+        NoteMemory("out of sight");
+    }
+
+    /// <summary>A line of memory.log (MemoryUse.cs), with what the open chat
+    /// has made.</summary>
+    private void NoteMemory(string when)
+    {
+        int rows = MessageList.ItemsPanelRoot is Panel panel ? panel.Children.Count : 0;
+        string made = $"rows {rows}, GIFs {GifPlayer.Open}";
+        _ = Task.Run(() => MemoryUse.Note(when, made));
     }
 }
