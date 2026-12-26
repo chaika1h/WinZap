@@ -228,10 +228,15 @@ impl Engine {
         let sea = include_bytes!("../demo/sea_t.jpg").as_slice();
         let hills = include_bytes!("../demo/hills_t.jpg").as_slice();
 
-        // The group the pictures are taken of: a bit of everything.
+        // The group the pictures are taken of: a bit of everything, and the
+        // photo near the end, where the chat opens.
         let trip = group(1);
         let trip_people = ["101", "102", "103", "104"];
         self.demo_group(&trip, "Lake weekend", &trip_people, &files["a_lake"], now);
+        let list = include_bytes!("../demo/packing.pdf").as_slice();
+        let list_path = self.dir.join("demo").join("Packing list.pdf");
+        let _ = std::fs::write(&list_path, list);
+        let t = now - 74 * MIN;
         let mut say = Teller {
             store: &self.store,
             chat: trip.clone(),
@@ -248,16 +253,25 @@ impl Engine {
             now - DAY - 3 * HOUR + 6 * MIN,
             "In. I'll bring the big tent ⛺",
         );
-        let t = now - 74 * MIN;
-        let view = say.say(
+        say.say(
             "101",
             t,
-            "📷 Photo",
-            photo("lake", lake, "This was the view at six this morning"),
+            "📄 Packing list.pdf",
+            Message {
+                kind: "document".to_owned(),
+                file_name: "Packing list.pdf".to_owned(),
+                file_size: list.len() as u64,
+                duration: 2,
+                media_path: list_path.to_string_lossy().into_owned(),
+                ..Message::default()
+            },
         );
-        say.react(&view, "102", "😍", t + 60);
-        say.react(&view, "103", "😍", t + 70);
-        say.react(&view, "", "❤️", t + 80);
+        self.demo_poll(&trip, "103", t + 2 * MIN);
+        let mut say = Teller {
+            store: &self.store,
+            chat: trip.clone(),
+            count: 50,
+        };
         let where_to = say.text(
             "103",
             t + 4 * MIN,
@@ -266,12 +280,12 @@ impl Engine {
         say.answer(
             "",
             t + 6 * MIN,
-            "Together, I have room for four. I'll pick you all up at 8",
+            "Together, I'll pick you all up at 8",
             (&where_to, "103", "Are we meeting there or going together?"),
         );
-        let coffee = say.text("104", t + 7 * MIN, "8 in the *morning*? On a Saturday?");
-        say.react(&coffee, "101", "😂", t + 8 * MIN);
-        say.react(&coffee, "", "😂", t + 8 * MIN);
+        let early = say.text("104", t + 7 * MIN, "8 in the *morning*? On a Saturday?");
+        say.react(&early, "101", "😂", t + 8 * MIN);
+        say.react(&early, "", "😂", t + 8 * MIN);
         let spoken = say.say("102", t + 11 * MIN, "🎤 Voice message", voice(23, 3));
         say.answer(
             "",
@@ -279,28 +293,16 @@ impl Engine {
             "Good point, let's take the coast road then",
             (&spoken, "102", "🎤 Voice message"),
         );
-        self.demo_poll(&trip, "103", t + 15 * MIN);
-        let mut say = Teller {
-            store: &self.store,
-            chat: trip.clone(),
-            count: 50,
-        };
-        say.say(
+        let view = say.say(
             "101",
             t + 18 * MIN,
-            "📄 Packing list.pdf",
-            Message {
-                kind: "document".to_owned(),
-                file_name: "Packing list.pdf".to_owned(),
-                file_size: 184_320,
-                duration: 2,
-                ..Message::default()
-            },
+            "📷 Photo",
+            photo("lake", lake, "This was the view at six this morning"),
         );
-        say.text("", t + 20 * MIN, "Perfect, thank you 🙌");
-        let last = say.text("103", t + 21 * MIN, "Can't wait!");
-        say.react(&last, "101", "🎉", t + 22 * MIN);
-        say.react(&last, "104", "🎉", t + 22 * MIN);
+        say.react(&view, "102", "😍", t + 19 * MIN);
+        say.react(&view, "103", "😍", t + 19 * MIN);
+        say.react(&view, "", "❤️", t + 20 * MIN);
+        say.text("", t + 20 * MIN, "Can't wait! 🙌");
 
         // The others, for the list; each opens to a few lines of its own.
         self.demo_chat(
