@@ -51,6 +51,7 @@ public sealed partial class MainWindow
         UpdateDays();
         ApplyChatTheme();
         SettleTypingRoom();
+        StopRowSlide();
         FollowingRows.CatchUp(ShownMessages, Messages);
         InvalidateNearRows();
         RestartSettling();

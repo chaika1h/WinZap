@@ -518,7 +518,7 @@ public sealed partial class MainWindow
             double end = Math.Max(0, scroll.ExtentHeight - scroll.ViewportHeight);
             if (end - scroll.VerticalOffset > 0.5)
             {
-                scroll.ChangeView(null, end, null, true);
+                SlideRows(() => scroll.ChangeView(null, end, null, true));
             }
         }
         DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, Again);

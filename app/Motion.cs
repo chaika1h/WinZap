@@ -258,15 +258,9 @@ internal static class Motion
         {
             return true;
         }
-        if (!Entering.TryGetValue(element, out Visual? visual))
+        if (Movable(element) is not Visual visual)
         {
-            if (element.Translation != Vector3.Zero || element.Shadow is not null)
-            {
-                return false;
-            }
-            ElementCompositionPreview.SetIsTranslationEnabled(element, true);
-            visual = ElementCompositionPreview.GetElementVisual(element);
-            Entering.Add(element, visual);
+            return false;
         }
         Compositor compositor = visual.Compositor;
         Vector3KeyFrameAnimation glide = compositor.CreateVector3KeyFrameAnimation();
@@ -287,8 +281,49 @@ internal static class Motion
         return true;
     }
 
-    /// <summary>What <see cref="Enter"/> has moved, with the visual it moves
-    /// it by: an opacity and an offset of their own, over the element's.</summary>
+    /// <summary>A list's rows, just put elsewhere all together: drawn from
+    /// where they were seen, they go to their new place. Evenly slower, not on
+    /// Fluent's curves, half of whose way is gone in two frames: that is right
+    /// for what comes new, but what is being read then seems to jump.</summary>
+    /// <param name="from">Where that was, from their new place, downwards.</param>
+    public static void GlideFrom(FrameworkElement rows, double from)
+    {
+        Cancel(rows);
+        if (!Enabled || Movable(rows) is not Visual visual)
+        {
+            return;
+        }
+        Vector3KeyFrameAnimation glide = visual.Compositor.CreateVector3KeyFrameAnimation();
+        glide.InsertKeyFrame(0, new Vector3(0, (float)from, 0));
+        // This curve is 1 - (1 - t)³, which GlideLeft goes by.
+        glide.InsertKeyFrame(1, Vector3.Zero, Ease(visual.Compositor, (1 / 3.0, 1, 2 / 3.0, 1)));
+        glide.Duration = TimeSpan.FromMilliseconds(Slow);
+        visual.StartAnimation("Translation", glide);
+    }
+
+    /// <summary>How much of its way a <see cref="GlideFrom"/> has left after
+    /// so long.</summary>
+    public static double GlideLeft(TimeSpan since) => Math.Pow(1 - Math.Clamp(since.TotalMilliseconds / Slow, 0, 1), 3);
+
+    /// <summary>What Windows' compositor moves an element by; null for one
+    /// with a translation of its own.</summary>
+    private static Visual? Movable(FrameworkElement element)
+    {
+        if (!Entering.TryGetValue(element, out Visual? visual))
+        {
+            if (element.Translation != Vector3.Zero || element.Shadow is not null)
+            {
+                return null;
+            }
+            ElementCompositionPreview.SetIsTranslationEnabled(element, true);
+            visual = ElementCompositionPreview.GetElementVisual(element);
+            Entering.Add(element, visual);
+        }
+        return visual;
+    }
+
+    /// <summary>What <see cref="Movable"/> gave a visual to be moved by: an
+    /// opacity and an offset of their own, over the element's.</summary>
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<FrameworkElement, Visual> Entering = new();
 
     private static CompositionEasingFunction Ease(Compositor compositor, (double X1, double Y1, double X2, double Y2) curve) =>

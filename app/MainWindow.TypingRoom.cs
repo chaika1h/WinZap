@@ -1,16 +1,15 @@
-using System.Diagnostics;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
 
 namespace WinZap;
 
 /// <summary>
 /// Where it is said that somebody types in the open chat, so that no message
-/// is under it. At the chat's end the messages move up a line and the pill
-/// (MainWindow.Typing.cs) stands in the room under them; what they sent then
-/// takes that room, in the same go. Further up the chat's header says it, in
-/// the place of the line under the name.
+/// is under it. At the chat's end the messages glide up a line
+/// (MainWindow.RowSlide.cs) and the pill (MainWindow.Typing.cs) stands in the
+/// room under them; what they sent then takes that room, in the same go.
+/// Further up the chat's header says it, in the place of the line under the
+/// name.
 /// </summary>
 public sealed partial class MainWindow
 {
@@ -25,20 +24,18 @@ public sealed partial class MainWindow
     /// and goes on would have the chat going up and down.</summary>
     private const int TypingRoomKeptMs = 1500;
 
-    /// <summary>The room there is now, and the one gone to.</summary>
+    /// <summary>The room there is, and the one there is to be: another while
+    /// the chat just left is still on screen.</summary>
     private double _typingRoom, _typingRoomTo;
 
-    private double _typingRoomFrom;
-    private long _typingRoomSince;
-    private bool _typingRoomMoving;
     private DispatcherTimer? _typingRoomKept;
 
     /// <summary>Who types in the open chat, in words; empty for nobody.</summary>
     private string _typingText = "";
 
     /// <summary>The room for the pill, or none.</summary>
-    /// <param name="still">At once: the chat opens so, or a message comes in
-    /// its place.</param>
+    /// <param name="still">At once: the chat opens so, or the rows glide for
+    /// more than this (a message comes in its place).</param>
     private void MakeTypingRoom(bool wanted, bool still)
     {
         _typingRoomKept?.Stop();
@@ -48,73 +45,33 @@ public sealed partial class MainWindow
             _typingPill.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
             room = Math.Max(TypingRoomLeast, Math.Ceiling(_typingPill.DesiredSize.Height));
         }
-        if (room == _typingRoomTo && (_typingRoomMoving ? !still : room == _typingRoom))
-        {
-            return;
-        }
         _typingRoomTo = room;
-        if (_rowsHeld)
+        // While the rows of the chat just left are still on screen, it waits
+        // for those that come after them (ShowRows).
+        if (_rowsHeld || room == _typingRoom)
         {
-            // The rows of the chat just left are still on screen: it is for
-            // those that come after them (ShowRows).
-            StopTypingRoom();
             return;
         }
         // Out of sight, under what the reader is at, nothing is seen to move.
-        if (still || !Motion.Enabled || !_stickToEnd || _moreNewer)
+        if (still || !_stickToEnd || _moreNewer)
         {
-            StopTypingRoom();
-            GiveTypingRoom(room);
+            SettleTypingRoom();
             return;
         }
-        _typingRoomFrom = _typingRoom;
-        _typingRoomSince = Stopwatch.GetTimestamp();
-        if (!_typingRoomMoving)
+        SlideRows(SettleTypingRoom);
+        if (ReaderScrolling)
         {
-            _typingRoomMoving = true;
-            CompositionTarget.Rendering += TypingRoomTick;
-        }
-    }
-
-    /// <summary>The list, kept to its end, follows each step (ExtentChanged).</summary>
-    private void TypingRoomTick(object? sender, object e)
-    {
-        double t = Math.Clamp(Stopwatch.GetElapsedTime(_typingRoomSince).TotalMilliseconds / Motion.Normal, 0, 1);
-        if (t >= 1)
-        {
-            StopTypingRoom();
-            GiveTypingRoom(_typingRoomTo);
             // It doesn't follow for a moment after the reader moved it.
-            Ui.Later(700, ExtentChanged);
-            return;
-        }
-        GiveTypingRoom(_typingRoomFrom + ((_typingRoomTo - _typingRoomFrom) * (1 - Math.Pow(1 - t, 3))));
-    }
-
-    private void StopTypingRoom()
-    {
-        if (_typingRoomMoving)
-        {
-            _typingRoomMoving = false;
-            CompositionTarget.Rendering -= TypingRoomTick;
+            Later(700, () => SlideRows(ExtentChanged));
         }
     }
 
-    private void GiveTypingRoom(double room)
-    {
-        if (room != _typingRoom)
-        {
-            _typingRoom = room;
-            MessageList.Padding = new Thickness(ListFoot, ListFoot, ListFoot, ListFoot + room);
-        }
-    }
-
-    /// <summary>The room the chat's rows, just put in, are to have.</summary>
     private void SettleTypingRoom()
     {
-        if (!_typingRoomMoving)
+        if (_typingRoom != _typingRoomTo)
         {
-            GiveTypingRoom(_typingRoomTo);
+            _typingRoom = _typingRoomTo;
+            MessageList.Padding = new Thickness(ListFoot, ListFoot, ListFoot, ListFoot + _typingRoom);
         }
     }
 

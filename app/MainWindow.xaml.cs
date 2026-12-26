@@ -759,17 +759,20 @@ public sealed partial class MainWindow : Window
         }
         else
         {
-            TakeTypingRoom();
-            if (Messages.Count > 0 && Messages[^1] is MessageItem last
-                && CanJoinAlbum(last, last.IsAlbum ? last.AlbumItems[^1] : last, message))
+            SlideRows(() =>
             {
-                last.AppendToAlbum(message);
-                MessageNear(message);
-            }
-            else
-            {
-                Messages.Add(message);
-            }
+                TakeTypingRoom();
+                if (Messages.Count > 0 && Messages[^1] is MessageItem last
+                    && CanJoinAlbum(last, last.IsAlbum ? last.AlbumItems[^1] : last, message))
+                {
+                    last.AppendToAlbum(message);
+                    MessageNear(message);
+                }
+                else
+                {
+                    Messages.Add(message);
+                }
+            });
             // At the end as the list stands, too: the flag kept for it could
             // say otherwise while the reader sat at the end all along.
             bool atEnd = _messageScroll is ScrollViewer here && AtEnd(here);

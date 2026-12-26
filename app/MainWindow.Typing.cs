@@ -158,7 +158,6 @@ public sealed partial class MainWindow
         _typingSweepTimer?.Stop();
         _typingIdle?.Stop();
         _typingRoomKept?.Stop();
-        StopTypingRoom();
         _activeTypers.Clear();
     }
 
@@ -247,7 +246,7 @@ public sealed partial class MainWindow
         }
         if (changed)
         {
-            RefreshTyping(chat, animate: !arrived);
+            RefreshTyping(chat, animate: !arrived, arrived);
         }
     }
 
@@ -310,7 +309,7 @@ public sealed partial class MainWindow
             : Strings.F($"{first}, {second} and {others} others are typing…");
     }
 
-    private void RefreshTyping(string chat, bool animate)
+    private void RefreshTyping(string chat, bool animate, bool arrived = false)
     {
         bool isGroup = chat.EndsWith("@g.us", StringComparison.Ordinal);
         List<TypingEntry> entries = ActiveTypersFor(chat);
@@ -321,7 +320,7 @@ public sealed partial class MainWindow
         }
         if (_open?.Id == chat)
         {
-            UpdateTypingBarForOpenChat(animate);
+            UpdateTypingBarForOpenChat(animate, arrived);
         }
     }
 
@@ -544,7 +543,9 @@ public sealed partial class MainWindow
         ConversationView.Children.Add(_typingBar);
     }
 
-    private void UpdateTypingBarForOpenChat(bool animate)
+    /// <param name="arrived">What was typed is about to be added, and takes
+    /// the room itself (TakeTypingRoom).</param>
+    private void UpdateTypingBarForOpenChat(bool animate, bool arrived = false)
     {
         if (_typingBar is null || _typingPill is null || _typingLabel is null || _typingWave is null || _typingMicIcon is null)
         {
@@ -554,7 +555,7 @@ public sealed partial class MainWindow
         if (_open is null || entries.Count == 0)
         {
             _typingText = "";
-            if (animate)
+            if (animate || arrived)
             {
                 LeaveTypingRoom();
             }
