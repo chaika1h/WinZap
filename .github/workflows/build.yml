@@ -2,8 +2,7 @@ name: Build
 
 # Builds the engine and the app on Windows and uploads a folder that runs as
 # it is (Actions run page -> Artifacts -> WinZap-windows-x64). Run by hand
-# only (Actions -> Build -> Run workflow): a Windows runner uses the free
-# monthly minutes twice as fast, and builds are made locally anyway.
+# only (Actions -> Build -> Run workflow): builds are made locally.
 on:
   workflow_dispatch:
 

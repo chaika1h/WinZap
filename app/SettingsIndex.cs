@@ -198,11 +198,13 @@ internal static class SettingsIndex
             new("trouble", Strings.T("If something goes wrong"),
             [
                 new("data", Strings.T("Open the data folder"), Strings.T("engine.log, crash.log and links.log say what happened."), Strings.T("log")),
+                new("problem", Strings.T("Report a problem"), Strings.T("On GitHub, where everyone can read it."), Strings.T("github bug issue")),
                 new("help", Strings.T("WhatsApp Help Center"), "", Strings.T("help questions")),
                 new("contact", Strings.T("Write to WhatsApp"), Strings.T("For questions about WhatsApp itself."), Strings.T("help support")),
             ]),
             new("legal", Strings.T("Legal"),
             [
+                new("source", Strings.T("Source code"), Strings.T("On GitHub, under the MIT License."), Strings.T("github")),
                 new("licenses", Strings.T("Open source licenses")),
                 new("terms", Strings.T("WhatsApp's terms and privacy policy")),
             ]),

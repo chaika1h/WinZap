@@ -88,31 +88,6 @@ public sealed partial class MainWindow
         }
     }
 
-    // About the key, without being asked: every few days at most.
-    private void TellAboutUpdateKey(string notice)
-    {
-        long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        if (Math.Abs(now - _settings.UpdateKeyToldAt) < 3 * 24 * 60 * 60)
-        {
-            return;
-        }
-        _settings.UpdateKeyToldAt = now;
-        _settings.Save();
-        TellAboutUpdates(notice);
-    }
-
-    /// <summary>That the key built in runs out soon; empty when it doesn't.
-    /// A version published with a new key in time brings that key along.</summary>
-    private static string UpdateKeyEndsSoon()
-    {
-        if (Updater.KeyEnds is not DateOnly day || day > DateOnly.FromDateTime(DateTime.UtcNow).AddDays(14))
-        {
-            return "";
-        }
-        string when = day.ToString("d MMMM yyyy", System.Globalization.CultureInfo.CurrentCulture);
-        return Strings.F($"WinZap's update key runs out on {when}: publish a version with a new key before then.");
-    }
-
     private void StopUpdates()
     {
         _updateTimer?.Stop();
@@ -155,21 +130,11 @@ public sealed partial class MainWindow
             UpdateManifest? found = await Updater.FindAsync(cancel);
             if (found is null)
             {
-                string ends = UpdateKeyEndsSoon();
                 _updateLookedAt = DateTime.Now;
                 // The page it was asked from says so itself.
-                if (_updateAsked && ends.Length == 0 && _settingsPage?.Key == SettingsIndex.About)
+                if (_updateAsked && _settingsPage?.Key != SettingsIndex.About)
                 {
-                    return;
-                }
-                if (_updateAsked)
-                {
-                    string newest = Strings.F($"You're up to date (WinZap {Updater.Current.ToString(3)}).");
-                    Toast($"{newest} {ends}".TrimEnd(), ends.Length > 0 ? ToastKind.Info : ToastKind.Success);
-                }
-                else if (ends.Length > 0)
-                {
-                    TellAboutUpdateKey(ends);
+                    Toast(Strings.F($"You're up to date (WinZap {Updater.Current.ToString(3)})."), ToastKind.Success);
                 }
                 return;
             }
@@ -199,19 +164,6 @@ public sealed partial class MainWindow
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested)
         {
-        }
-        catch (UpdateKeyException error)
-        {
-            string refused = Strings.T("GitHub no longer takes WinZap's update key (it ran out or was revoked), so WinZap can't update itself. Install the next version by hand.");
-            if (_updateAsked)
-            {
-                Toast(refused, ToastKind.Error);
-            }
-            else
-            {
-                CrashLog.WriteMessage("update", error.Message);
-                TellAboutUpdateKey(refused);
-            }
         }
         catch (Exception error) when (error is HttpRequestException or OperationCanceledException or IOException)
         {

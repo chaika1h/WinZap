@@ -11,31 +11,33 @@
 #                          (needs the Visual Studio C++ build tools, as the
 #                          engine does; on trial: if it won't start, build without)
 #
-# Updates (WinZap's updater, app\Updater.cs), from the private repository of
-# installers, chaika1h/WinZap-releases:
+# Updates (WinZap's updater, app\Updater.cs), from the releases of
+# chaika1h/WinZap on GitHub:
 #   .\build.ps1 -NewSigningKey
 #                          once, ever: makes the key that signs updates, in
 #                          %USERPROFILE%\.winzap-release. Keep a copy of that
 #                          folder somewhere safe: without signing-private.txt
 #                          no update can reach the WinZaps already installed.
-#                          Put the read-only token for WinZap-releases in the
-#                          same folder, as update-token.txt.
 #   .\build.ps1 -Aot -Publish [-Notes "What's new"]
 #                          builds the installer (as -Installer) and publishes
 #                          it there as a release, signed, for every WinZap to
-#                          find. Raise <Version> in app\WinZap.csproj first.
+#                          find: from main, as it is on GitHub. Raise <Version>
+#                          in app\WinZap.csproj first.
+#   ... -Publish -AlsoOld  puts it in chaika1h/WinZap-releases too, the private
+#                          repository where the WinZaps up to 0.14.0 look. This
+#                          version looks here, so once is enough for them.
 param(
     [switch]$Engine, [switch]$Installer, [switch]$ReadyToRun, [switch]$Aot,
-    [switch]$Publish, [string]$Notes = '', [switch]$NewSigningKey)
+    [switch]$Publish, [switch]$AlsoOld, [string]$Notes = '', [switch]$NewSigningKey)
 
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 
 $releaseDir = Join-Path $env:USERPROFILE '.winzap-release'
-$releaseRepo = 'chaika1h/WinZap-releases'
+$releaseRepo = 'chaika1h/WinZap'
+$oldReleaseRepo = 'chaika1h/WinZap-releases'
 $signingPrivate = Join-Path $releaseDir 'signing-private.txt'
 $signingPublic = Join-Path $releaseDir 'signing-public.txt'
-$updateToken = Join-Path $releaseDir 'update-token.txt'
 
 # The signing key: ECDSA on P-256, kept as base64 (private: D, X, Y; public:
 # X, Y), the form app\Updater.cs reads.
@@ -80,16 +82,15 @@ function Get-UpdateSignature([byte[]]$data) {
 if ($NewSigningKey) {
     New-UpdateSigningKey
     Write-Host "Made the signing key in $releaseDir."
-    Write-Host 'Keep a copy of that folder somewhere safe, and put the token for'
-    Write-Host "$releaseRepo (read-only) there as update-token.txt."
+    Write-Host 'Keep a copy of that folder somewhere safe.'
     return
 }
 
-# Before a long build, all that publishing needs: the key, a token that can
-# read the releases (or WinZaps couldn't update), and GitHub's gh, signed in.
+# Before a long build, all that publishing needs: the key, GitHub's gh, signed
+# in, and the source as everyone can read it.
 if ($Publish) {
     $Installer = $true
-    foreach ($needed in $signingPrivate, $signingPublic, $updateToken) {
+    foreach ($needed in $signingPrivate, $signingPublic) {
         if (-not (Test-Path $needed)) {
             throw "Publishing needs $needed (see -NewSigningKey at the top of build.ps1)."
         }
@@ -103,36 +104,63 @@ if ($Publish) {
     } finally {
         $check.Dispose()
     }
-    $token = [IO.File]::ReadAllText($updateToken).Trim()
-    # Windows PowerShell 5.1: TLS 1.2 for GitHub, and its User-Agent only
-    # through -UserAgent.
-    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-    try {
-        $answer = Invoke-WebRequest -UseBasicParsing -Uri "https://api.github.com/repos/$releaseRepo/releases?per_page=1" -UserAgent 'WinZap-build' -Headers @{
-            Authorization = "Bearer $token"
-        }
-    } catch {
-        throw "The token in $updateToken can't read $releaseRepo, so WinZap couldn't update from it: $($_.Exception.Message)"
-    }
-    # The day it runs out ("2027-03-01 09:30:00 UTC"), if it does: every WinZap
-    # with it built in stops updating then.
-    $header = $answer.Headers.Keys | Where-Object { $_ -eq 'GitHub-Authentication-Token-Expiration' } | Select-Object -First 1
-    $ends = [datetime]::MinValue
-    if ($header -and "$($answer.Headers[$header])" -match '\d{4}-\d\d-\d\d' -and
-        [datetime]::TryParseExact($Matches[0], 'yyyy-MM-dd', [cultureinfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$ends)) {
-        $left = ($ends - [datetime]::UtcNow.Date).Days
-        if ($left -le 30) {
-            Write-Warning "The token in $updateToken runs out in $left days ($($Matches[0])). Put a new one there before publishing: the WinZaps in use take it with this version, as long as theirs still works."
-        } else {
-            Write-Host "The update token is good for $left more days ($($Matches[0]))."
-        }
-    }
     if (-not (Get-Command gh -ErrorAction SilentlyContinue)) {
         throw 'Publishing uses GitHub CLI: winget install GitHub.cli, then gh auth login.'
     }
     $publisher = gh api user --jq .login
     if ($LASTEXITCODE -ne 0) { throw 'GitHub CLI is not signed in: gh auth login.' }
+    # What is given out is what the source says: main, as it is on GitHub.
+    $changes = @(git status --porcelain)
+    if ($changes.Count -gt 0) { throw "These are not committed: $($changes -join ', ')" }
+    git fetch --quiet origin main
+    if ($LASTEXITCODE -ne 0) { throw 'GitHub could not be asked for main.' }
+    $releaseCommit = "$(git rev-parse HEAD)".Trim()
+    if ($releaseCommit -ne "$(git rev-parse FETCH_HEAD)".Trim()) {
+        throw 'Publishing is done from main as it is on GitHub: git checkout main, then git pull.'
+    }
+    if ((gh api "repos/$releaseRepo" --jq .private) -eq 'true') {
+        Write-Warning "$releaseRepo is private: no WinZap can find what is published there until it is public."
+    }
+    if ($AlsoOld -and (gh api "repos/$oldReleaseRepo" --jq .permissions.push) -ne 'true') {
+        throw "$publisher can't publish to $oldReleaseRepo."
+    }
     Write-Host "Will publish to $releaseRepo as $publisher."
+}
+
+# Compilers write where they were run into what they make (Rust and C for their
+# errors, the linker for the symbols), so the name of whoever builds, that of
+# their folder in C:\Users, would be in every copy given out. It is written over
+# with x's, as many as it has letters: nothing else in the file moves.
+function Hide-UserFolder([string[]]$files) {
+    $latin = [Text.Encoding]::GetEncoding(28591)
+    $folderName = $env:USERPROFILE.TrimEnd('\')
+    $kept = $folderName.LastIndexOf('\') + 1
+    $folders = foreach ($folder in $folderName, $folderName.Replace('\', '/')) {
+        foreach ($letters in [Text.Encoding]::UTF8, [Text.Encoding]::Unicode) {
+            , @($latin.GetString($letters.GetBytes($folder)), $letters.GetByteCount($folder.Substring(0, $kept)), $letters.GetByteCount('x'))
+        }
+    }
+    foreach ($file in $files) {
+        $bytes = [IO.File]::ReadAllBytes($file)
+        $text = $latin.GetString($bytes)
+        $found = 0
+        foreach ($folder in $folders) {
+            $written, $from, $step = $folder
+            $at = $text.IndexOf($written, [StringComparison]::OrdinalIgnoreCase)
+            while ($at -ge 0) {
+                for ($i = $at + $from; $i -lt $at + $written.Length; $i += $step) {
+                    $bytes[$i] = 0x78
+                    if ($step -eq 2) { $bytes[$i + 1] = 0 }
+                }
+                $found++
+                $at = $text.IndexOf($written, $at + $written.Length, [StringComparison]::OrdinalIgnoreCase)
+            }
+        }
+        if ($found -gt 0) {
+            [IO.File]::WriteAllBytes($file, $bytes)
+            Write-Host "Took your folder's name out of $(Split-Path $file -Leaf) ($found times)."
+        }
+    }
 }
 
 $builtEngine = 'core\target\release\winzap_core.dll'
@@ -249,6 +277,7 @@ for ($try = 1; (Test-Path dist) -and $try -le 10; $try++) {
 Copy-Item $output dist -Recurse
 # Debug symbols aren't needed to run it.
 Get-ChildItem dist -Recurse -Filter *.pdb | Remove-Item -Force
+Hide-UserFolder (Get-ChildItem dist -Recurse -File -Include *.exe, *.dll).FullName
 
 if ($Installer) {
     if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
@@ -269,8 +298,14 @@ if ($Installer) {
     $outDir = 'installer\Output'
     New-Item -ItemType Directory -Force $outDir | Out-Null
     $setupPath = Join-Path $outDir "WinZap-Setup-$version.exe"
-    & 'installer\target\release\winzap-pack.exe' 'installer\target\release\winzap-setup.exe' 'dist' $setupPath $version
-    if ($LASTEXITCODE -ne 0) { throw 'Failed to pack the Fluent installer.' }
+    # A copy, so what cargo made stays as it made it.
+    $stub = Join-Path $outDir 'winzap-setup.exe'
+    Copy-Item 'installer\target\release\winzap-setup.exe' $stub -Force
+    Hide-UserFolder (Get-Item $stub).FullName
+    & 'installer\target\release\winzap-pack.exe' $stub 'dist' $setupPath $version
+    $packed = $LASTEXITCODE
+    Remove-Item $stub
+    if ($packed -ne 0) { throw 'Failed to pack the Fluent installer.' }
 
     $setup = Get-Item $setupPath
     Write-Host ''
@@ -300,11 +335,19 @@ if ($Installer) {
 
         Write-Host ''
         Write-Host "Publishing WinZap $version to $releaseRepo..."
-        gh release create "v$version" --repo $releaseRepo --title "WinZap $version" --notes-file $notesPath $setup.FullName $manifestPath $signaturePath
+        gh release create "v$version" --repo $releaseRepo --target $releaseCommit --title "WinZap $version" --notes-file $notesPath $setup.FullName $manifestPath $signaturePath
         if ($LASTEXITCODE -ne 0) {
             throw "Publishing failed (is there a v$version release already? Raise <Version> in app\WinZap.csproj)."
         }
-        Write-Host "Published. Every WinZap with the updater finds $version within a few hours, or at once from Settings, Help, Check for updates."
+        if ($AlsoOld) {
+            # The same files: the key that signs them is the one those check with.
+            gh release create "v$version" --repo $oldReleaseRepo --title "WinZap $version" --notes-file $notesPath $setup.FullName $manifestPath $signaturePath
+            if ($LASTEXITCODE -ne 0) {
+                throw "It is in $releaseRepo, but not in ${oldReleaseRepo}: make a v$version release there by hand, with $($setup.FullName) and the two latest.json files of $stage."
+            }
+            Write-Host "In $oldReleaseRepo too, for the WinZaps that still look there."
+        }
+        Write-Host "Published. Every WinZap with the updater finds $version within a few hours, or at once from Settings, About WinZap, Check for updates."
     }
     return
 }

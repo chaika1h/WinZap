@@ -94,35 +94,29 @@
     </ItemGroup>
     <Copy SourceFiles="@(_WinZapCompiledXaml)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
   </Target>
-  <!-- The updater's keys (Updater.cs): the read-only token for the private
-       repository of installers and the public half of the key that signs
-       them, read at build time from a folder outside the repository, so
-       neither is ever in git. A build without them has no updater. The
+  <!-- The updater's key (Updater.cs): the public half of the one that signs
+       the installers, read at build time from a folder outside the
+       repository. A build without it, anyone else's, has no updater. The
        folder is made by build.ps1 -NewSigningKey (see its notes). -->
   <PropertyGroup>
     <WinZapReleaseDir Condition="'$(WinZapReleaseDir)' == ''">$(USERPROFILE)\.winzap-release</WinZapReleaseDir>
   </PropertyGroup>
-  <Target Name="WinZapUpdateKeys" BeforeTargets="BeforeBuild;CoreCompile">
-    <ReadLinesFromFile File="$(WinZapReleaseDir)\update-token.txt" Condition="Exists('$(WinZapReleaseDir)\update-token.txt')">
-      <Output TaskParameter="Lines" PropertyName="_WinZapUpdateToken" />
-    </ReadLinesFromFile>
+  <Target Name="WinZapUpdateKey" BeforeTargets="BeforeBuild;CoreCompile">
     <ReadLinesFromFile File="$(WinZapReleaseDir)\signing-public.txt" Condition="Exists('$(WinZapReleaseDir)\signing-public.txt')">
       <Output TaskParameter="Lines" PropertyName="_WinZapUpdateKey" />
     </ReadLinesFromFile>
     <PropertyGroup>
       <!-- Set by the SDK only after this file is read: known here, not above. -->
       <_WinZapUpdateKeysFile>$(IntermediateOutputPath)UpdaterKeys.g.cs</_WinZapUpdateKeysFile>
-      <_WinZapUpdateToken>$([System.Text.RegularExpressions.Regex]::Replace('$(_WinZapUpdateToken)', '[^A-Za-z0-9_]', ''))</_WinZapUpdateToken>
       <_WinZapUpdateKey>$([System.Text.RegularExpressions.Regex]::Replace('$(_WinZapUpdateKey)', '[^A-Za-z0-9+/=]', ''))</_WinZapUpdateKey>
     </PropertyGroup>
     <ItemGroup>
-      <_WinZapUpdateKeysLine Include="// Made by WinZap.csproj (WinZapUpdateKeys) from $(WinZapReleaseDir): not to be committed." />
+      <_WinZapUpdateKeysLine Include="// Made by WinZap.csproj (WinZapUpdateKey) from .winzap-release: not to be committed." />
       <_WinZapUpdateKeysLine Include="namespace WinZap%3B" />
       <_WinZapUpdateKeysLine Include="internal static partial class Updater" />
       <_WinZapUpdateKeysLine Include="{" />
-      <_WinZapUpdateKeysLine Include="    static partial void BuiltIn(ref string token, ref string publicKey)" />
+      <_WinZapUpdateKeysLine Include="    static partial void BuiltIn(ref string publicKey)" />
       <_WinZapUpdateKeysLine Include="    {" />
-      <_WinZapUpdateKeysLine Include="        token = &quot;$(_WinZapUpdateToken)&quot;%3B" />
       <_WinZapUpdateKeysLine Include="        publicKey = &quot;$(_WinZapUpdateKey)&quot;%3B" />
       <_WinZapUpdateKeysLine Include="    }" />
       <_WinZapUpdateKeysLine Include="}" />

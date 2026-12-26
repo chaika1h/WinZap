@@ -257,9 +257,11 @@ public sealed partial class MainWindow
         void Site(string link) => _ = Launcher.LaunchUriAsync(new Uri(link));
         page.Card("trouble",
             page.Go("data", () => _ = Launcher.LaunchFolderPathAsync(App.DataDir), outside: true),
+            page.Go("problem", () => Site("https://github.com/chaika1h/WinZap/issues"), outside: true),
             page.Go("help", () => Site("https://faq.whatsapp.com/"), outside: true),
             page.Go("contact", () => Site("https://www.whatsapp.com/contact/"), outside: true));
         page.Card("legal",
+            page.Go("source", () => Site("https://github.com/chaika1h/WinZap"), outside: true),
             page.Go("licenses", () => _ = OpenLicensesAsync(), outside: true),
             page.Go("terms", () => Site("https://www.whatsapp.com/legal/"), outside: true));
         page.End(Strings.T("WinZap isn't made by WhatsApp, nor connected with it."));

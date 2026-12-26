@@ -85,7 +85,7 @@ WinZap links to your phone as WhatsApp Web does, and then works as a Windows app
 
 You need Windows 10 (version 1809 or later) or Windows 11, 64-bit (x64), and WhatsApp on your phone.
 
-1. [Build the installer](#building) and run it.
+1. Download `WinZap-Setup` from the [latest release](https://github.com/chaika1h/WinZap/releases/latest) and run it, or [build it yourself](#building). The installer isn't signed with a certificate, so Windows may say that it protected your PC: **More info › Run anyway**.
 2. On your phone, open WhatsApp and go to **Settings › Linked devices › Link a device**.
 3. Scan the code WinZap shows. Your chats appear within moments, and go on filling in for a while: keep WhatsApp open on the phone until they are there.
 
@@ -105,7 +105,7 @@ Besides WhatsApp itself, it speaks only to:
 | Hugging Face, NuGet | Once, when you turn transcription on | The speech models and what runs them |
 | GIPHY | When you look for GIFs with a key of your own | The search |
 | A site you link to | When you type its address | The link's preview. Can be turned off in **Settings › Privacy** |
-| GitHub | Every few hours, in builds that update themselves | A newer version |
+| GitHub | Soon after the start and every four hours, in the WinZap from the releases | A newer version |
 
 ## Building
 
@@ -121,6 +121,8 @@ This makes the app, the engine and the installer, which ends up in `installer\Ou
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\build.ps1 -Aot -Engine -Installer
 ```
+
+A WinZap you built doesn't update itself, so your changes stay.
 
 To try a change to the app alone, this builds it into `dist`, with the engine built before:
 

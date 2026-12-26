@@ -5,55 +5,44 @@ using System.Text.Json;
 namespace WinZap;
 
 /// <summary>A newer WinZap, as its signed latest.json describes it.</summary>
-internal sealed record UpdateManifest(Version Version, string File, long Size, string Sha256, string Notes, string AssetUrl);
-
-/// <summary>GitHub doesn't take the key built in: it ran out or was
-/// revoked, or it can't read the releases.</summary>
-internal sealed class UpdateKeyException(System.Net.HttpStatusCode answer)
-    : Exception($"GitHub doesn't take the update key ({(int)answer}).");
+internal sealed record UpdateManifest(Version Version, string File, long Size, string Sha256, string Notes, string Url);
 
 /// <summary>
-/// Updates from a private GitHub repository of installers (never the
-/// source's). Each release there holds the installer, a latest.json naming
-/// it (version, size, SHA-256, notes) and latest.json.sig, an ECDSA P-256
-/// signature of latest.json's bytes made by build.ps1 -Publish with a key
-/// that never leaves the machine that publishes. The token built in can
-/// only read that repository, and anyone who has WinZap could find it; the
-/// signature is what makes an installer trusted, so a file that doesn't
-/// match it is never run.
+/// Updates from WinZap's own releases on GitHub, which anyone can read. Each
+/// holds the installer, a latest.json naming it (version, size, SHA-256,
+/// notes) and latest.json.sig, an ECDSA P-256 signature of latest.json's
+/// bytes made by build.ps1 -Publish with a key that never leaves the machine
+/// that publishes. The signature is what makes an installer trusted, wherever
+/// it came from: a file that doesn't match it is never run.
 /// </summary>
 internal static partial class Updater
 {
-    public const string Repository = "chaika1h/WinZap-releases";
+    private const string Releases = "https://github.com/chaika1h/WinZap/releases";
     private const string ManifestName = "latest.json";
     private const string SignatureName = "latest.json.sig";
 
     // Built in from %USERPROFILE%\.winzap-release by the project file (see
-    // WinZap.csproj, WinZapUpdateKeys): a build without them has no updater.
-    static partial void BuiltIn(ref string token, ref string publicKey);
+    // WinZap.csproj, WinZapUpdateKey): a build without it, anyone else's, has
+    // no updater, which would put this one in its place.
+    static partial void BuiltIn(ref string publicKey);
 
-    private static readonly (string Token, string PublicKey) Keys = LoadKeys();
+    private static readonly string PublicKey = LoadKey();
 
-    private static (string, string) LoadKeys()
+    private static string LoadKey()
     {
-        string token = "";
         string publicKey = "";
-        BuiltIn(ref token, ref publicKey);
-        return (token.Trim(), publicKey.Trim());
+        BuiltIn(ref publicKey);
+        return publicKey.Trim();
     }
 
-    public static bool Enabled => Keys.Token.Length > 0 && Keys.PublicKey.Length > 0;
+    public static bool Enabled => PublicKey.Length > 0;
 
-    private static readonly HttpClient Api = new() { Timeout = TimeSpan.FromSeconds(20), MaxResponseContentBufferSize = 4 * 1024 * 1024 };
+    private static readonly HttpClient Small = new() { Timeout = TimeSpan.FromSeconds(20), MaxResponseContentBufferSize = 1024 * 1024 };
     private static readonly HttpClient Files = new() { Timeout = Timeout.InfiniteTimeSpan };
 
     public static Version Current { get; } = typeof(Updater).Assembly.GetName().Version is Version v
         ? new Version(v.Major, v.Minor, Math.Max(0, v.Build))
         : new Version(0, 0, 0);
-
-    /// <summary>The day the key built in runs out, as GitHub's last answer
-    /// said; null when it doesn't (or hasn't been asked yet).</summary>
-    public static DateOnly? KeyEnds { get; private set; }
 
     /// <summary>A download that brings nothing for this long is given up.</summary>
     private static readonly TimeSpan Stalled = TimeSpan.FromSeconds(60);
@@ -63,87 +52,28 @@ internal static partial class Updater
 
     /// <summary>The newest release when it is newer than this WinZap and
     /// its latest.json carries a good signature; null when up to date.
-    /// Throws when GitHub can't be asked or a release is malformed, and
-    /// <see cref="UpdateKeyException"/> when it doesn't take the key.</summary>
+    /// Throws when GitHub can't be asked or a release is malformed.</summary>
     public static async Task<UpdateManifest?> FindAsync(CancellationToken cancel)
     {
         if (!Enabled)
         {
             return null;
         }
-        using HttpRequestMessage ask = Request($"https://api.github.com/repos/{Repository}/releases/latest", "application/vnd.github+json");
-        using HttpResponseMessage answer = await Api.SendAsync(ask, cancel);
-        if (answer.StatusCode == System.Net.HttpStatusCode.NotFound)
+        byte[]? manifest = await DownloadSmallAsync($"{Releases}/latest/download/{ManifestName}", cancel);
+        if (manifest is null)
         {
-            // Nothing published yet, or a repository this key may not see:
-            // GitHub says the same of both. The list of releases tells them
-            // apart, empty or refused.
-            using HttpRequestMessage askList = Request($"https://api.github.com/repos/{Repository}/releases?per_page=1", "application/vnd.github+json");
-            using HttpResponseMessage releases = await Api.SendAsync(askList, cancel);
-            if (releases.StatusCode == System.Net.HttpStatusCode.NotFound)
-            {
-                throw new UpdateKeyException(releases.StatusCode);
-            }
-            CheckKey(releases);
-            releases.EnsureSuccessStatusCode();
+            // Nothing published yet.
             return null;
         }
-        CheckKey(answer);
-        answer.EnsureSuccessStatusCode();
-        using JsonDocument release = JsonDocument.Parse(await answer.Content.ReadAsStreamAsync(cancel));
-
-        var assets = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        if (release.RootElement.TryGetProperty("assets", out JsonElement list) && list.ValueKind == JsonValueKind.Array)
-        {
-            foreach (JsonElement asset in list.EnumerateArray())
-            {
-                if (asset.TryGetProperty("name", out JsonElement name) && name.GetString() is string assetName
-                    && asset.TryGetProperty("url", out JsonElement url) && url.GetString() is string assetUrl)
-                {
-                    assets[assetName] = assetUrl;
-                }
-            }
-        }
-        if (!assets.TryGetValue(ManifestName, out string? manifestUrl) || !assets.TryGetValue(SignatureName, out string? signatureUrl))
-        {
-            throw new InvalidDataException("The latest release has no signed latest.json.");
-        }
-        byte[] manifest = await DownloadSmallAsync(manifestUrl, cancel);
-        string signature = System.Text.Encoding.ASCII.GetString(await DownloadSmallAsync(signatureUrl, cancel)).Trim();
-        if (!Verify(manifest, signature, Keys.PublicKey))
+        byte[] signature = await DownloadSmallAsync($"{Releases}/latest/download/{SignatureName}", cancel)
+            ?? throw new InvalidDataException("The latest release has no signature.");
+        if (!Verify(manifest, System.Text.Encoding.ASCII.GetString(signature).Trim(), PublicKey))
         {
             throw new InvalidDataException("latest.json is not signed with WinZap's key.");
         }
-        UpdateManifest found = Parse(manifest, assets);
+        UpdateManifest found = Parse(manifest);
         return found.Version > Current ? found : null;
     }
-
-    /// <summary>Throws when the key was refused; notes when it runs out.</summary>
-    private static void CheckKey(HttpResponseMessage answer)
-    {
-        // A 403 is also how GitHub asks for a pause.
-        bool pause = answer.Headers.RetryAfter is not null
-            || (answer.Headers.TryGetValues("X-RateLimit-Remaining", out IEnumerable<string>? left) && left.FirstOrDefault() == "0");
-        if (answer.StatusCode == System.Net.HttpStatusCode.Unauthorized
-            || (answer.StatusCode == System.Net.HttpStatusCode.Forbidden && !pause))
-        {
-            throw new UpdateKeyException(answer.StatusCode);
-        }
-        if (answer.IsSuccessStatusCode)
-        {
-            KeyEnds = answer.Headers.TryGetValues("GitHub-Authentication-Token-Expiration", out IEnumerable<string>? ends)
-                ? Day(ends.FirstOrDefault())
-                : null;
-        }
-    }
-
-    // "2027-03-01 09:30:00 UTC", or with an offset: the day will do.
-    private static DateOnly? Day(string? time) =>
-        time?.Trim() is { Length: >= 10 } text
-        && DateOnly.TryParseExact(text[..10], "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
-            System.Globalization.DateTimeStyles.None, out DateOnly day)
-            ? day
-            : null;
 
     /// <summary>What the installer noted when it couldn't install an update
     /// (installer/src/install.rs): the version and why. Told once.</summary>
@@ -182,7 +112,7 @@ internal static partial class Updater
         // connection that dies silently would keep it waiting for ever.
         using var stalled = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         stalled.CancelAfter(Stalled);
-        using (HttpRequestMessage ask = Request(update.AssetUrl, "application/octet-stream"))
+        using (HttpRequestMessage ask = Request(update.Url))
         using (HttpResponseMessage answer = await Files.SendAsync(ask, HttpCompletionOption.ResponseHeadersRead, stalled.Token))
         {
             answer.EnsureSuccessStatusCode();
@@ -310,7 +240,7 @@ internal static partial class Updater
         }
     }
 
-    private static UpdateManifest Parse(byte[] manifest, Dictionary<string, string> assets)
+    private static UpdateManifest Parse(byte[] manifest)
     {
         using JsonDocument doc = JsonDocument.Parse(manifest);
         JsonElement root = doc.RootElement;
@@ -321,12 +251,14 @@ internal static partial class Updater
         string notes = root.TryGetProperty("notes", out JsonElement n) ? n.GetString() ?? "" : "";
         if (!Version.TryParse(versionText, out Version? version)
             || file.Length == 0 || file != Path.GetFileName(file) || !file.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
-            || size <= 0 || sha256.Length != 64
-            || !assets.TryGetValue(file, out string? url))
+            || size <= 0 || sha256.Length != 64)
         {
-            throw new InvalidDataException("latest.json doesn't describe an installer in its release.");
+            throw new InvalidDataException("latest.json doesn't describe an installer.");
         }
-        return new UpdateManifest(new Version(version.Major, version.Minor, Math.Max(0, version.Build)), file, size, sha256, notes, url);
+        version = new Version(version.Major, version.Minor, Math.Max(0, version.Build));
+        // In the release of that version (build.ps1 names its tag so).
+        string url = $"{Releases}/download/v{version.ToString(3)}/{Uri.EscapeDataString(file)}";
+        return new UpdateManifest(version, file, size, sha256, notes, url);
     }
 
     // WinZap-Setup-0.11.0.exe → 0.11.0
@@ -337,29 +269,23 @@ internal static partial class Updater
         return dash >= 0 && Version.TryParse(stem[(dash + 1)..], out Version? version) ? version : null;
     }
 
-    private static async Task<byte[]> DownloadSmallAsync(string assetUrl, CancellationToken cancel)
+    /// <summary>A small file of a release; null when there is none.</summary>
+    private static async Task<byte[]?> DownloadSmallAsync(string url, CancellationToken cancel)
     {
-        using HttpRequestMessage ask = Request(assetUrl, "application/octet-stream");
-        using HttpResponseMessage answer = await Api.SendAsync(ask, cancel);
+        using HttpRequestMessage ask = Request(url);
+        using HttpResponseMessage answer = await Small.SendAsync(ask, cancel);
+        if (answer.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return null;
+        }
         answer.EnsureSuccessStatusCode();
         return await answer.Content.ReadAsByteArrayAsync(cancel);
     }
 
-    // GitHub answers an asset's download with a redirect to its file store,
-    // which the client follows without the token (.NET drops Authorization
-    // on a redirect), as that store wants.
-    private static HttpRequestMessage Request(string url, string accept)
+    private static HttpRequestMessage Request(string url)
     {
-        // The token goes to GitHub, whatever address a release names.
-        if (!url.StartsWith("https://api.github.com/", StringComparison.Ordinal))
-        {
-            throw new InvalidDataException("A release names an address that isn't GitHub's.");
-        }
         var ask = new HttpRequestMessage(HttpMethod.Get, url);
         ask.Headers.UserAgent.Add(new ProductInfoHeaderValue("WinZap", Current.ToString(3)));
-        ask.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(accept));
-        ask.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Keys.Token);
-        ask.Headers.Add("X-GitHub-Api-Version", "2022-11-28");
         return ask;
     }
 }

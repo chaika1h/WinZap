@@ -46,9 +46,6 @@ public sealed class Settings
     /// <summary>"light", "dark", or "system" (Windows' own, followed live).</summary>
     public string Theme { get; set; } = "system";
 
-    /// <summary>When the update key's end was last spoken of (Unix seconds).</summary>
-    public long UpdateKeyToldAt { get; set; }
-
     /// <summary>Photos sent in HD (up to 4096 pixels) instead of standard (1600).</summary>
     public bool HdPhotos { get; set; }
 

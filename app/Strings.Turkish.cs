@@ -1026,8 +1026,6 @@ internal static partial class Strings
         ["Couldn't check for updates right now."] = "Şu anda güncellemeler denetlenemedi.",
         ["The update couldn't be downloaded. WinZap tries again later."] = "Güncelleme indirilemedi. WinZap daha sonra yeniden dener.",
         ["WinZap {0} couldn't be installed. The version you had is still in place; crash.log says why."] = "WinZap {0} yüklenemedi. Elinizdeki sürüm yerinde duruyor; nedeni crash.log'da yazıyor.",
-        ["WinZap's update key runs out on {0}: publish a version with a new key before then."] = "WinZap'in güncelleme anahtarı {0} tarihinde doluyor: o günden önce yeni anahtarla bir sürüm yayınlayın.",
-        ["GitHub no longer takes WinZap's update key (it ran out or was revoked), so WinZap can't update itself. Install the next version by hand."] = "GitHub, WinZap'in güncelleme anahtarını artık kabul etmiyor (süresi dolmuş veya iptal edilmiş); WinZap kendini güncelleyemez. Sonraki sürümü elle yükleyin.",
         ["Archive is already up to date — no new messages to restore."] = "Arşiv zaten güncel — geri yüklenecek yeni mesaj yok.",
         ["Backup operation failed."] = "Yedekleme işlemi başarısız oldu.",
         ["Backup password"] = "Yedek parolası",
@@ -1717,6 +1715,12 @@ internal static partial class Strings
         ["Write at least two options"] = "En az iki seçenek yazın",
         ["Write your question first"] = "Önce sorunuzu yazın",
         ["{0} h"] = "{0} sa",
+        ["Report a problem"] = "Sorun bildir",
+        ["On GitHub, where everyone can read it."] = "GitHub'da, herkesin okuyabildiği yerde.",
+        ["github bug issue"] = "github hata sorun bildir",
+        ["Source code"] = "Kaynak kodu",
+        ["On GitHub, under the MIT License."] = "GitHub'da, MIT Lisansı ile.",
+        ["github"] = "github kod",
     };
 
     /// <summary>WhatsApp Business category names returned in English by the
