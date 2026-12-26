@@ -35,6 +35,7 @@ mod search;
 mod sections;
 mod security;
 mod settings;
+mod shop;
 mod sticker_sound;
 mod sticker_twins;
 mod voice;
@@ -103,6 +104,15 @@ pub enum Command {
         text: String,
         #[serde(default)]
         index: u32,
+        /// The one of its cards it was on.
+        #[serde(default)]
+        card: Option<u32>,
+    },
+    /// An order's lines, from WhatsApp: answered with an `order` event (and
+    /// an `order_picture` for each picture), or `order_failed`.
+    GetOrder {
+        chat: String,
+        id: String,
     },
     /// A link typed in the message box: its page's preview, as a
     /// `link_preview` event.
@@ -1277,6 +1287,27 @@ enum Event<'a> {
         id: &'a str,
         why: &'a str,
     },
+    /// An order's lines, asked for with `get_order`.
+    Order {
+        chat: &'a str,
+        id: &'a str,
+        lines: &'a [shop::OrderLine],
+        total: Option<&'a shop::Money>,
+    },
+    /// The picture of one of them (JPEG, base64), after them.
+    OrderPicture {
+        chat: &'a str,
+        id: &'a str,
+        line: usize,
+        picture: &'a str,
+    },
+    /// Why they didn't come: `offline`, `gone` (the message doesn't say
+    /// which order it is) or `failed`.
+    OrderFailed {
+        chat: &'a str,
+        id: &'a str,
+        why: &'a str,
+    },
     /// How much of one of our photos, videos or files has uploaded (0–99).
     Uploading {
         chat: &'a str,
@@ -1962,7 +1993,7 @@ pub fn run(dir: PathBuf, commands: mpsc::UnboundedReceiver<Command>, emit: Emitt
         content::forget_call_addresses(&store);
         content::fill_old_gifs(&store);
         content::fill_old_sticker_sounds(&store);
-        content::fill_old_buttons(&store);
+        content::fill_old_business(&store);
         let _ = store.drop_false_creations();
         // Channels aren't in WinZap: any kept from before go.
         let _ = store.forget_channels();
@@ -3364,7 +3395,9 @@ impl Engine {
                 button,
                 text,
                 index,
-            } => self.press_button(chat, id, button, text, index),
+                card,
+            } => self.press_button(chat, id, button, text, index, card),
+            Command::GetOrder { chat, id } => self.get_order(chat, id),
             Command::MentionMembers { chat } => self.mention_members(&chat),
             Command::Star { chat, id, starred } => self.star(chat, id, starred),
             Command::GetContacts => self.send_contacts(),
@@ -5100,13 +5133,23 @@ impl Engine {
     /// auto-fetches: stickers always use their own higher-concurrency lane and
     /// skip slow phone re-uploads when fetched automatically.
     fn get_media(&mut self, chat: String, id: String, ahead: bool) {
+        // One card's picture is asked for as "message#card".
+        let found = match shop::card_named(&id) {
+            Some((message, card)) => self.card_media(&chat, message, card),
+            None => self.store.media(&chat, &id).ok().flatten(),
+        };
         // Nothing kept to download it with: said, so the app doesn't wait.
-        let Ok(Some((kind, media, saved))) = self.store.media(&chat, &id) else {
+        let Some((kind, media, saved)) = found else {
             return self.emit.emit(&Event::MediaFailed {
                 chat: &chat,
                 id: &id,
                 why: "missing",
             });
+        };
+        // A product's picture is a photo as any other.
+        let kind = match kind.as_str() {
+            "product" | "phone" => "image".to_owned(),
+            _ => kind,
         };
         let is_sticker = kind == "sticker";
         let sticker_hash = if is_sticker {
@@ -5170,11 +5213,12 @@ impl Engine {
         // from WhatsApp's servers. Skipped for automatic sticker fetches so
         // scrolling the picker never stalls waiting on the phone.
         let skip_reupload = ahead && is_sticker;
+        let message = shop::card_named(&id).map_or(id.as_str(), |(message, _)| message);
         let origin = if skip_reupload {
             None
         } else {
             self.store
-                .original(&chat, &id)
+                .original(&chat, message)
                 .ok()
                 .flatten()
                 .and_then(|original| {
@@ -5196,6 +5240,7 @@ impl Engine {
             self.media_slots.clone()
         };
         let inputs = self.inputs.clone();
+        let message = message.to_owned();
         tokio::spawn(async move {
             let mut refreshed = None;
             // A dropped connection or a busy server is tried again a few
@@ -5227,7 +5272,7 @@ impl Engine {
             if result.is_err()
                 && !media::too_large(&first)
                 && let Some(origin) = origin
-                && let Some(again) = match reupload(&client, &kind, &media, &id, &origin).await {
+                && let Some(again) = match reupload(&client, &kind, &media, &message, &origin).await {
                     Ok(again) => Some(again),
                     Err(answer) => {
                         phone = answer;
@@ -5703,7 +5748,13 @@ impl Engine {
             );
             return Ok(false);
         }
-        let Some(content) = content(message) else {
+        // One of a kind WinZap doesn't know yet, from somebody else: said to
+        // have come, as WhatsApp does.
+        let Some(content) = content(message).or_else(|| {
+            (!source.is_from_me && chat_server != STATUS_CHAT)
+                .then(|| shop::unread(message))
+                .flatten()
+        }) else {
             return Ok(false);
         };
         let message = Message {

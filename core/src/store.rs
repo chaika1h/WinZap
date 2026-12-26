@@ -3585,28 +3585,50 @@ impl Store {
         Ok(())
     }
 
-    /// Business messages archived before their buttons were kept: given
-    /// their words and buttons, as `read` makes them from the message as it
-    /// came. Returns how many.
-    pub fn fill_buttons(&self, read: impl Fn(&[u8]) -> Option<(String, String)>) -> Result<usize> {
-        let mut found: Vec<(i64, String, String)> = Vec::new();
+    /// Messages archived as mere text that `read`, given each as it came,
+    /// now makes more of: a photo over their words, buttons, cards. Returns
+    /// how many were.
+    pub fn read_texts_again(&self, read: impl Fn(&[u8]) -> Option<Message>) -> Result<usize> {
+        let mut found: Vec<(i64, Message)> = Vec::new();
         {
             let mut statement = self.db.prepare(
-                "SELECT rowid, proto FROM messages WHERE kind = 'text' AND buttons = '' AND proto IS NOT NULL",
+                "SELECT rowid, proto, text, buttons FROM messages
+                 WHERE kind = 'text' AND proto IS NOT NULL",
             )?;
             let mut rows = statement.query([])?;
             while let Some(row) = rows.next()? {
                 let proto: Vec<u8> = row.get(1)?;
-                if let Some((text, buttons)) = read(&proto) {
-                    found.push((row.get(0)?, text, buttons));
+                if let Some(message) = read(&proto)
+                    && (message.kind != "text"
+                        || message.buttons != row.get::<_, String>(3)?
+                        || message.text != row.get::<_, String>(2)?)
+                {
+                    found.push((row.get(0)?, message));
                 }
             }
         }
         let transaction = self.db.unchecked_transaction()?;
-        for (rowid, text, buttons) in &found {
+        for (rowid, message) in &found {
             transaction.execute(
-                "UPDATE messages SET text = ?2, buttons = ?3 WHERE rowid = ?1",
-                params![rowid, text, buttons],
+                "UPDATE messages SET text = ?2, kind = ?3, caption = ?4, width = ?5, height = ?6,
+                    thumb = ?7, duration = ?8, file_name = ?9, file_size = ?10, gif = ?11,
+                    buttons = ?12, media = ?13
+                 WHERE rowid = ?1",
+                params![
+                    rowid,
+                    message.text,
+                    message.kind,
+                    message.caption,
+                    message.width,
+                    message.height,
+                    message.thumb,
+                    message.duration,
+                    message.file_name,
+                    message.file_size as i64,
+                    message.gif,
+                    message.buttons,
+                    (!message.media.is_empty()).then_some(&message.media),
+                ],
             )?;
         }
         transaction.commit()?;

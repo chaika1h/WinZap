@@ -3,7 +3,8 @@
 //! read from whichever kind of message carries them (buttons, a template,
 //! an interactive message, a list), kept with the message for the
 //! interface, and a press is answered as WhatsApp answers it: a reply of
-//! the matching kind, quoting the message, with the button's id.
+//! the matching kind, quoting the message, with the button's id. What else
+//! such a message has (cards, a product, an order) is in shop.rs.
 
 use super::*;
 use serde_json::json;
@@ -13,14 +14,19 @@ use serde_json::json;
 pub(super) struct Button {
     pub id: String,
     pub text: String,
-    /// "reply", "url", "call", "copy", or "list" (opens [`Buttons::list`]).
+    /// "reply", "url", "call", "copy", "list" (opens [`Buttons::list`]), or
+    /// "phone": one only the phone can answer.
     pub kind: String,
-    /// The address, number or code ("url", "call", "copy").
+    /// The address, number or code ("url", "call", "copy"); what the phone
+    /// does with it ("form", "pay", "catalog", or nothing more is known).
     #[serde(default)]
     pub value: String,
     /// A template button's place, which its reply says.
     #[serde(default)]
     pub index: u32,
+    /// What is to be paid.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sum: Option<shop::Money>,
 }
 
 /// A list to pick one row from, as a list or an interactive message has.
@@ -44,12 +50,22 @@ pub(super) struct ListRow {
     pub description: String,
 }
 
-/// A message's buttons, as kept with it (JSON) and sent to the interface.
+/// A message's buttons, and what else a business sends, as kept with it
+/// (JSON) and sent to the interface.
 #[derive(Debug, Default, Clone, Serialize, Deserialize, PartialEq)]
 pub(super) struct Buttons {
     pub buttons: Vec<Button>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub list: Option<List>,
+    /// Cards to swipe through, each with buttons of its own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub deck: Vec<shop::Card>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub product: Option<shop::Product>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<shop::Order>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phone: Option<shop::OnPhone>,
 }
 
 /// A business message's buttons; `None` when it has none.
@@ -57,6 +73,13 @@ pub(super) fn buttons_of(base: &wa::Message) -> Option<Buttons> {
     let mut found = Buttons::default();
     if let Some(message) = base.buttons_message.as_option() {
         for button in &message.buttons {
+            if let Some(flow) = button.native_flow_info.as_option() {
+                let (button, list) =
+                    flow_button(flow.name.as_deref(), flow.params_json.as_deref(), 0);
+                found.buttons.extend(button);
+                found.list = list.or(found.list);
+                continue;
+            }
             let text = button
                 .button_text
                 .as_option()
@@ -73,20 +96,8 @@ pub(super) fn buttons_of(base: &wa::Message) -> Option<Buttons> {
             });
         }
     }
-    if let Some(template) = base.template_message.as_option() {
-        let hydrated = template
-            .hydrated_template
-            .as_option()
-            .or(match &template.format {
-                Some(wa::message::template_message::Format::HydratedFourRowTemplate(hydrated)) => {
-                    Some(&**hydrated)
-                }
-                _ => None,
-            });
-        for button in hydrated
-            .map(|hydrated| &hydrated.hydrated_buttons[..])
-            .unwrap_or_default()
-        {
+    if let Some(hydrated) = shop::hydrated(base) {
+        for button in &hydrated.hydrated_buttons {
             use wa::hydrated_template_button::HydratedButton;
             let index = button.index.unwrap_or(0);
             let (kind, id, text, value) = match &button.hydrated_button {
@@ -119,102 +130,21 @@ pub(super) fn buttons_of(base: &wa::Message) -> Option<Buttons> {
                 kind: kind.to_owned(),
                 value,
                 index,
+                ..Button::default()
             });
         }
     }
-    if let Some(interactive) = base.interactive_message.as_option()
-        && let Some(wa::message::interactive_message::InteractiveMessage::NativeFlowMessage(flow)) =
-            &interactive.interactive_message
-    {
-        for button in &flow.buttons {
-            let params: serde_json::Value = button
-                .button_params_json
-                .as_deref()
-                .and_then(|json| serde_json::from_str(json).ok())
-                .unwrap_or_default();
-            let text_of = |key: &str| params[key].as_str().unwrap_or_default().to_owned();
-            match button.name.as_deref().unwrap_or_default() {
-                "quick_reply" => found.buttons.push(Button {
-                    id: text_of("id"),
-                    text: text_of("display_text"),
-                    kind: "reply".to_owned(),
-                    ..Button::default()
-                }),
-                "cta_url" => found.buttons.push(Button {
-                    text: text_of("display_text"),
-                    kind: "url".to_owned(),
-                    value: text_of("url"),
-                    ..Button::default()
-                }),
-                "cta_call" => found.buttons.push(Button {
-                    text: text_of("display_text"),
-                    kind: "call".to_owned(),
-                    value: text_of("phone_number"),
-                    ..Button::default()
-                }),
-                "cta_copy" => found.buttons.push(Button {
-                    id: text_of("id"),
-                    text: text_of("display_text"),
-                    kind: "copy".to_owned(),
-                    value: text_of("copy_code"),
-                    ..Button::default()
-                }),
-                "single_select" => {
-                    let list = List {
-                        title: text_of("title"),
-                        sections: params["sections"]
-                            .as_array()
-                            .map(|sections| {
-                                sections
-                                    .iter()
-                                    .map(|section| ListSection {
-                                        title: section["title"]
-                                            .as_str()
-                                            .unwrap_or_default()
-                                            .to_owned(),
-                                        rows: section["rows"]
-                                            .as_array()
-                                            .map(|rows| {
-                                                rows.iter()
-                                                    .map(|row| ListRow {
-                                                        id: row["id"]
-                                                            .as_str()
-                                                            .unwrap_or_default()
-                                                            .to_owned(),
-                                                        title: row["title"]
-                                                            .as_str()
-                                                            .unwrap_or_default()
-                                                            .to_owned(),
-                                                        description: row["description"]
-                                                            .as_str()
-                                                            .unwrap_or_default()
-                                                            .to_owned(),
-                                                    })
-                                                    .collect()
-                                            })
-                                            .unwrap_or_default(),
-                                    })
-                                    .collect()
-                            })
-                            .unwrap_or_default(),
-                    };
-                    found.buttons.push(Button {
-                        text: if list.title.is_empty() {
-                            "Select".to_owned()
-                        } else {
-                            list.title.clone()
-                        },
-                        kind: "list".to_owned(),
-                        ..Button::default()
-                    });
-                    found.list = Some(list);
-                }
-                _ => {}
-            }
-        }
-        found.buttons.retain(|button| !button.text.is_empty());
+    if let Some(interactive) = shop::interactive(base) {
+        let (buttons, list) = flow_buttons(interactive);
+        found.buttons.extend(buttons);
+        found.list = list.or(found.list);
     }
-    if let Some(list) = base.list_message.as_option() {
+    if let Some(list) = base.list_message.as_option()
+        && list.product_list_info.is_set()
+    {
+        // Products to pick from the shop's catalog, not rows of its own.
+        found.buttons.push(on_phone("catalog", String::new(), None));
+    } else if let Some(list) = base.list_message.as_option() {
         let picked = List {
             title: list.button_text.clone().unwrap_or_default(),
             sections: list
@@ -248,22 +178,174 @@ pub(super) fn buttons_of(base: &wa::Message) -> Option<Buttons> {
     (!found.buttons.is_empty()).then_some(found)
 }
 
-/// The buttons as kept with the message (empty when none).
+/// An interactive message's buttons, or one of its cards'; and the list one
+/// of them opens.
+pub(super) fn flow_buttons(
+    message: &wa::message::InteractiveMessage,
+) -> (Vec<Button>, Option<List>) {
+    use wa::message::interactive_message::InteractiveMessage;
+    let mut buttons = Vec::new();
+    let mut picked = None;
+    match &message.interactive_message {
+        Some(InteractiveMessage::NativeFlowMessage(flow)) => {
+            for (place, button) in flow.buttons.iter().enumerate() {
+                let (button, list) = flow_button(
+                    button.name.as_deref(),
+                    button.button_params_json.as_deref(),
+                    u32::try_from(place).unwrap_or(0),
+                );
+                buttons.extend(button);
+                picked = list.or(picked);
+            }
+        }
+        Some(
+            InteractiveMessage::ShopStorefrontMessage(_) | InteractiveMessage::CollectionMessage(_),
+        ) => buttons.push(on_phone("catalog", String::new(), None)),
+        _ => {}
+    }
+    (buttons, picked)
+}
+
+/// A button only the phone can answer: `what` it does there.
+fn on_phone(what: &str, text: String, sum: Option<shop::Money>) -> Button {
+    Button {
+        text,
+        kind: "phone".to_owned(),
+        value: what.to_owned(),
+        sum,
+        ..Button::default()
+    }
+}
+
+/// Whether a button of this name opens a form to fill in.
+pub(super) fn is_form(name: &str) -> bool {
+    matches!(name, "flow" | "galaxy_message" | "address_message")
+}
+
+/// One of WhatsApp's "native flow" buttons, by its name; none for one that
+/// only says how an order or a payment is going, as the words do.
+fn flow_button(
+    name: Option<&str>,
+    params: Option<&str>,
+    index: u32,
+) -> (Option<Button>, Option<List>) {
+    let params: serde_json::Value = params
+        .and_then(|json| serde_json::from_str(json).ok())
+        .unwrap_or_default();
+    let text_of = |key: &str| params[key].as_str().unwrap_or_default().to_owned();
+    let made = |kind: &str, id: String, value: String| Button {
+        id,
+        text: text_of("display_text"),
+        kind: kind.to_owned(),
+        value,
+        index,
+        sum: None,
+    };
+    let button = match name.unwrap_or_default() {
+        "quick_reply" => made("reply", text_of("id"), String::new()),
+        "cta_url" => made("url", String::new(), text_of("url")),
+        "cta_call" => made("call", String::new(), text_of("phone_number")),
+        "cta_copy" => made("copy", text_of("id"), text_of("copy_code")),
+        "single_select" => {
+            let list = List {
+                title: text_of("title"),
+                sections: params["sections"]
+                    .as_array()
+                    .map(|sections| sections.iter().map(section_of).collect())
+                    .unwrap_or_default(),
+            };
+            let button = Button {
+                text: if list.title.is_empty() {
+                    "Select".to_owned()
+                } else {
+                    list.title.clone()
+                },
+                kind: "list".to_owned(),
+                index,
+                ..Button::default()
+            };
+            return (Some(button), Some(list));
+        }
+        "" | "order_status" | "review_order" | "payment_status" => return (None, None),
+        name if is_form(name) => return (Some(on_phone("form", text_of("flow_cta"), None)), None),
+        "review_and_pay" | "payment_info" | "order_details" | "payment_method"
+        | "payment_request" => {
+            let sum = shop::Money::of_flow(&params);
+            return (Some(on_phone("pay", String::new(), sum)), None);
+        }
+        "cta_catalog"
+        | "catalog_message"
+        | "view_catalog"
+        | "automated_greeting_message_view_catalog"
+        | "mpm"
+        | "spm"
+        | "product_list" => {
+            return (
+                Some(on_phone("catalog", text_of("display_text"), None)),
+                None,
+            );
+        }
+        _ => return (Some(on_phone("", text_of("display_text"), None)), None),
+    };
+    ((!button.text.is_empty()).then_some(button), None)
+}
+
+fn section_of(section: &serde_json::Value) -> ListSection {
+    let text_of =
+        |json: &serde_json::Value, key: &str| json[key].as_str().unwrap_or_default().to_owned();
+    ListSection {
+        title: text_of(section, "title"),
+        rows: section["rows"]
+            .as_array()
+            .map(|rows| {
+                rows.iter()
+                    .map(|row| ListRow {
+                        id: text_of(row, "id"),
+                        title: text_of(row, "title"),
+                        description: text_of(row, "description"),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+    }
+}
+
+/// The buttons and all else as kept with the message (empty when there is
+/// nothing of the kind).
 pub(super) fn buttons_json(base: &wa::Message) -> String {
-    buttons_of(base)
-        .and_then(|buttons| serde_json::to_string(&buttons).ok())
-        .unwrap_or_default()
+    let mut found = buttons_of(base).unwrap_or_default();
+    found.deck = shop::deck(base);
+    match shop::shown(base) {
+        Some(shop::Shown::Product(product)) => {
+            // The product is on the card: opening the shop for it isn't
+            // a button beside it too.
+            found.buttons.retain(|button| button.kind != "phone");
+            found.product = Some(product);
+        }
+        Some(shop::Shown::Order(order)) => found.order = Some(order),
+        Some(shop::Shown::Phone(phone)) => {
+            // The card says what its buttons would.
+            found.buttons.clear();
+            found.phone = Some(phone);
+        }
+        None => {}
+    }
+    if found == Buttons::default() {
+        return String::new();
+    }
+    serde_json::to_string(&found).unwrap_or_default()
 }
 
 /// The answer to a press, as WhatsApp sends it: of the kind the message
 /// was (a buttons, template, list or interactive reply), with the button's
-/// id and words, quoting the message (`context`). `None` for a message
-/// that has no such button.
+/// id and words, quoting the message (`context`); `card`, the one of its
+/// cards it was on. `None` for a message that has no such button.
 pub(super) fn reply_to(
     original: &wa::Message,
     id: &str,
     text: &str,
     index: u32,
+    card: Option<u32>,
     context: wa::ContextInfo,
 ) -> Option<wa::Message> {
     use whatsapp_rust::waproto::protobuf::MessageField;
@@ -285,6 +367,7 @@ pub(super) fn reply_to(
         answer.selected_id = Some(id.to_owned());
         answer.selected_display_text = Some(text.to_owned());
         answer.selected_index = Some(index);
+        answer.selected_carousel_card_index = card;
         answer.context_info = MessageField::some(context);
         reply.template_button_reply_message = MessageField::some(answer);
         return Some(reply);
@@ -349,6 +432,7 @@ impl Engine {
         button: String,
         text: String,
         index: u32,
+        card: Option<u32>,
     ) {
         let Some(client) = self.client.clone() else {
             return self.error("Not connected to WhatsApp");
@@ -365,7 +449,7 @@ impl Engine {
         let Some(context) = self.quote(&chat, &id) else {
             return;
         };
-        let Some(mut reply) = reply_to(&message, &button, &text, index, context) else {
+        let Some(mut reply) = reply_to(&message, &button, &text, index, card, context) else {
             return self.error("That button can't be answered here");
         };
         let expiration = self.store.ephemeral(&chat);
@@ -428,7 +512,15 @@ mod tests {
         assert_eq!(found.buttons[1].value, "https://a.example");
         assert_eq!(found.list.as_ref().unwrap().sections[0].rows[0].id, "r1");
 
-        let reply = reply_to(&message, "yes", "✅ Evet", 0, wa::ContextInfo::default()).unwrap();
+        let reply = reply_to(
+            &message,
+            "yes",
+            "✅ Evet",
+            0,
+            None,
+            wa::ContextInfo::default(),
+        )
+        .unwrap();
         let answer = reply.interactive_response_message.as_option().unwrap();
         assert_eq!(
             answer.body.as_option().unwrap().text.as_deref(),
@@ -441,7 +533,7 @@ mod tests {
         };
         assert_eq!(flow.name.as_deref(), Some("quick_reply"));
         assert_eq!(flow.params_json.as_deref(), Some(r#"{"id":"yes"}"#));
-        let picked = reply_to(&message, "r1", "Bir", 0, wa::ContextInfo::default()).unwrap();
+        let picked = reply_to(&message, "r1", "Bir", 0, None, wa::ContextInfo::default()).unwrap();
         let Some(wa::message::interactive_response_message::InteractiveResponseMessage::NativeFlowResponseMessage(flow)) =
             &picked.interactive_response_message.as_option().unwrap().interactive_response_message
         else {
@@ -463,7 +555,15 @@ mod tests {
         let mut message = wa::Message::default();
         message.buttons_message = MessageField::some(buttons);
         assert_eq!(buttons_of(&message).unwrap().buttons[0].text, "Sorgula");
-        let reply = reply_to(&message, "ask", "Sorgula", 0, wa::ContextInfo::default()).unwrap();
+        let reply = reply_to(
+            &message,
+            "ask",
+            "Sorgula",
+            0,
+            None,
+            wa::ContextInfo::default(),
+        )
+        .unwrap();
         let answer = reply.buttons_response_message.as_option().unwrap();
         assert_eq!(answer.selected_button_id.as_deref(), Some("ask"));
     }

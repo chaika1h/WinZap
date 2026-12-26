@@ -67,6 +67,14 @@ pub(super) fn content(message: &wa::Message) -> Option<Message> {
                 let (kind, thumb) = quoted_media(quoted);
                 shown.quote_kind = kind;
                 shown.quote_thumb = thumb;
+                // One card of several answered: that one, not all of them.
+                if let Some((text, thumb)) =
+                    super::shop::answered_card(message.get_base_message(), quoted)
+                {
+                    shown.quote_text = text;
+                    shown.quote_kind = if thumb.is_empty() { "" } else { "image" }.to_owned();
+                    shown.quote_thumb = thumb;
+                }
             }
         }
     }
@@ -153,11 +161,33 @@ pub(super) fn quoted_media(message: &wa::Message) -> (String, Vec<u8>) {
     {
         return ("link".to_owned(), thumb.clone());
     }
+    // A business's photo, video or document over its words.
+    if let Some(attached) = super::shop::attached(base) {
+        use super::shop::Attached;
+        let (kind, thumb) = match attached {
+            Attached::Image(image) => ("image", &image.jpeg_thumbnail),
+            Attached::Video(video) => ("video", &video.jpeg_thumbnail),
+            Attached::Document(document) => ("document", &document.jpeg_thumbnail),
+        };
+        return (kind.to_owned(), thumb.clone().unwrap_or_default());
+    }
     let kind = card_kind(base);
     if kind != "text" {
-        return (kind.to_owned(), Vec::new());
+        return (kind.to_owned(), card_picture(base));
     }
     (String::new(), Vec::new())
+}
+
+/// The small picture of a product or an order.
+fn card_picture(base: &wa::Message) -> Vec<u8> {
+    super::shop::Shown::picture(base)
+        .and_then(|image| image.jpeg_thumbnail.clone())
+        .or_else(|| {
+            base.order_message
+                .as_option()
+                .and_then(|order| order.thumbnail.clone())
+        })
+        .unwrap_or_default()
 }
 
 /// Extracts `(quote_kind, quote_thumb)` from a reply's encoded `proto`, used as
@@ -209,35 +239,75 @@ pub(super) fn sent_input(chat: String, sent: &whatsapp_rust::SendResult) -> Inpu
     }
 }
 
+fn of_image(image: &wa::message::ImageMessage, text: String, caption: String) -> Message {
+    Message {
+        text,
+        kind: "image".to_owned(),
+        caption,
+        width: image.width.unwrap_or(0),
+        height: image.height.unwrap_or(0),
+        thumb: image.jpeg_thumbnail.clone().unwrap_or_default(),
+        media: image.encode_to_vec(),
+        ..Message::default()
+    }
+}
+
+fn of_video(video: &wa::message::VideoMessage, text: String, caption: String) -> Message {
+    Message {
+        text,
+        kind: "video".to_owned(),
+        caption,
+        width: video.width.unwrap_or(0),
+        height: video.height.unwrap_or(0),
+        thumb: video.jpeg_thumbnail.clone().unwrap_or_default(),
+        duration: video.seconds.unwrap_or(0),
+        file_size: video.file_length.unwrap_or(0),
+        media: video.encode_to_vec(),
+        // A GIF: WhatsApp sends one as a short video to loop, silent.
+        gif: video.gif_playback == Some(true),
+        ..Message::default()
+    }
+}
+
+fn of_document(document: &wa::message::DocumentMessage, text: String, caption: String) -> Message {
+    Message {
+        text,
+        kind: "document".to_owned(),
+        caption,
+        thumb: document.jpeg_thumbnail.clone().unwrap_or_default(),
+        file_name: document
+            .file_name
+            .clone()
+            .or(document.title.clone())
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| "Document".to_owned()),
+        file_size: document.file_length.unwrap_or(0),
+        // A document has no length: its page count goes there ("5 pages").
+        duration: document.page_count.unwrap_or(0),
+        media: document.encode_to_vec(),
+        ..Message::default()
+    }
+}
+
 pub(super) fn picture_or_text(message: &wa::Message) -> Option<Message> {
     let text = describe(message)?;
     let base = message.get_base_message();
     if let Some(image) = base.image_message.as_option() {
-        return Some(Message {
-            text,
-            kind: "image".to_owned(),
-            caption: image.caption.clone().unwrap_or_default(),
-            width: image.width.unwrap_or(0),
-            height: image.height.unwrap_or(0),
-            thumb: image.jpeg_thumbnail.clone().unwrap_or_default(),
-            media: image.encode_to_vec(),
-            ..Message::default()
-        });
+        let caption = image.caption.clone().unwrap_or_default();
+        return Some(of_image(image, text, caption));
     }
     if let Some(video) = base.video_message.as_option() {
-        return Some(Message {
-            text,
-            kind: "video".to_owned(),
-            caption: video.caption.clone().unwrap_or_default(),
-            width: video.width.unwrap_or(0),
-            height: video.height.unwrap_or(0),
-            thumb: video.jpeg_thumbnail.clone().unwrap_or_default(),
-            duration: video.seconds.unwrap_or(0),
-            file_size: video.file_length.unwrap_or(0),
-            media: video.encode_to_vec(),
-            // A GIF: WhatsApp sends one as a short video to loop, silent.
-            gif: video.gif_playback == Some(true),
-            ..Message::default()
+        let caption = video.caption.clone().unwrap_or_default();
+        return Some(of_video(video, text, caption));
+    }
+    // A business's words under its photo, video or document: as a caption.
+    if let Some(attached) = super::shop::attached(base) {
+        use super::shop::Attached;
+        let words = business_text(base).unwrap_or_default();
+        return Some(match attached {
+            Attached::Image(image) => of_image(image, text, words),
+            Attached::Video(video) => of_video(video, text, words),
+            Attached::Document(document) => of_document(document, text, words),
         });
     }
     // A video note: round, recorded in the chat.
@@ -274,23 +344,8 @@ pub(super) fn picture_or_text(message: &wa::Message) -> Option<Message> {
         });
     }
     if let Some(document) = base.document_message.as_option() {
-        return Some(Message {
-            text,
-            kind: "document".to_owned(),
-            caption: document.caption.clone().unwrap_or_default(),
-            thumb: document.jpeg_thumbnail.clone().unwrap_or_default(),
-            file_name: document
-                .file_name
-                .clone()
-                .or(document.title.clone())
-                .filter(|name| !name.is_empty())
-                .unwrap_or_else(|| "Document".to_owned()),
-            file_size: document.file_length.unwrap_or(0),
-            // A document has no length: its page count goes there ("5 pages").
-            duration: document.page_count.unwrap_or(0),
-            media: document.encode_to_vec(),
-            ..Message::default()
-        });
+        let caption = document.caption.clone().unwrap_or_default();
+        return Some(of_document(document, text, caption));
     }
     // Animated (Lottie) stickers are not pictures; they keep their label.
     if let Some(sticker) = base.sticker_message.as_option()
@@ -331,6 +386,19 @@ pub(super) fn picture_or_text(message: &wa::Message) -> Option<Message> {
 /// record separator); a poll's options in `caption` (one a line) and how
 /// many can be picked in `duration` (0 any number).
 fn card_details(base: &wa::Message) -> Message {
+    if super::shop::shown(base).is_some() {
+        // The rest of it is with its buttons (`Buttons`).
+        let picture = super::shop::Shown::picture(base);
+        return Message {
+            thumb: card_picture(base),
+            width: picture.and_then(|image| image.width).unwrap_or(0),
+            height: picture.and_then(|image| image.height).unwrap_or(0),
+            media: picture
+                .map(|image| image.encode_to_vec())
+                .unwrap_or_default(),
+            ..Message::default()
+        };
+    }
     let coords = |lat: Option<f64>, long: Option<f64>| match (lat, long) {
         (Some(lat), Some(long)) => format!("{lat:.6},{long:.6}"),
         _ => String::new(),
@@ -639,7 +707,8 @@ fn wrapped(message: &wa::Message) -> Option<&wa::Message> {
 
 /// What a message the engine writes the words of is (the app shows them
 /// as a card): a location, a contact, a poll, an event, a group's invite, a
-/// call; "card" for the rest of them; "text" for anything else.
+/// call; a product, an order, or what only the phone opens (shop.rs); "card"
+/// for the rest of them; "text" for anything else.
 pub(super) fn card_kind(base: &wa::Message) -> &'static str {
     if base.location_message.is_set() || base.live_location_message.is_set() {
         "location"
@@ -664,7 +733,7 @@ pub(super) fn card_kind(base: &wa::Message) -> &'static str {
     {
         "card"
     } else {
-        "text"
+        super::shop::shown(base).map_or("text", |shown| shown.kind())
     }
 }
 
@@ -680,16 +749,29 @@ fn business_text(base: &wa::Message) -> Option<String> {
             .collect();
         (!kept.is_empty()).then(|| kept.join("\n"))
     }
-    if let Some(template) = base.template_message.as_option() {
-        let hydrated = template.hydrated_template.as_option()?;
+    if let Some(hydrated) = super::shop::hydrated(base) {
+        use wa::message::template_message::hydrated_four_row_template::Title;
+        let title = match &hydrated.title {
+            Some(Title::HydratedTitleText(title)) => Some(title.as_str()),
+            Some(Title::LocationMessage(place)) => place.name.as_deref(),
+            _ => None,
+        };
         return lines(&[
+            title,
             hydrated.hydrated_content_text.as_deref(),
             hydrated.hydrated_footer_text.as_deref(),
         ]);
     }
     // The buttons themselves go under the message (business.rs).
     if let Some(buttons) = base.buttons_message.as_option() {
+        use wa::message::buttons_message::Header;
+        let title = match &buttons.header {
+            Some(Header::Text(title)) => Some(title.as_str()),
+            Some(Header::LocationMessage(place)) => place.name.as_deref(),
+            _ => None,
+        };
         return lines(&[
+            title,
             buttons.content_text.as_deref(),
             buttons.footer_text.as_deref(),
         ]);
@@ -701,21 +783,12 @@ fn business_text(base: &wa::Message) -> Option<String> {
             list.footer_text.as_deref(),
         ]);
     }
-    if let Some(interactive) = base.interactive_message.as_option() {
-        return lines(&[
-            interactive
-                .header
-                .as_option()
-                .and_then(|header| header.title.as_deref()),
-            interactive
-                .body
-                .as_option()
-                .and_then(|body| body.text.as_deref()),
-            interactive
-                .footer
-                .as_option()
-                .and_then(|footer| footer.text.as_deref()),
-        ]);
+    if let Some(interactive) = super::shop::interactive(base) {
+        // Cards with nothing said over them: what the first one says.
+        return lines(&super::shop::words(interactive)).or_else(|| {
+            let first = super::shop::deck(base).into_iter().next()?;
+            lines(&[Some(&first.title), Some(&first.text)])
+        });
     }
     if let Some(reply) = base.buttons_response_message.as_option() {
         use wa::message::buttons_response_message::Response;
@@ -932,29 +1005,32 @@ pub(super) fn fill_old_link_previews(store: &Store) {
     }
 }
 
-/// Once per archive: businesses' messages archived before their buttons
-/// were kept get them, and their words without the buttons written in.
-pub(super) fn fill_old_buttons(store: &Store) {
-    const DONE: &str = "buttons_kept";
+/// Once per archive: businesses' messages archived before all that is in
+/// them was kept (their buttons, the photo over their words, their cards)
+/// are read again from the message as it came.
+pub(super) fn fill_old_business(store: &Store) {
+    const DONE: &str = "business_kept";
     if store.meta(DONE).as_deref() == Some("1") {
         return;
     }
-    let result = store.fill_buttons(|proto| {
+    let result = store.read_texts_again(|proto| {
         let message = wa::Message::decode_from_slice(proto).ok()?;
-        let buttons = super::business::buttons_json(message.get_base_message());
-        if buttons.is_empty() {
-            return None;
-        }
-        Some((describe(&message)?, buttons))
+        let base = wrapped(&message).unwrap_or(&message).get_base_message();
+        let business = base.template_message.is_set()
+            || base.buttons_message.is_set()
+            || base.list_message.is_set()
+            || base.interactive_message.is_set()
+            || base.interactive_response_message.is_set();
+        business.then(|| content(&message)).flatten()
     });
     match result {
         Ok(count) => {
             if count > 0 {
-                log::info!("{count} older business messages given their buttons");
+                log::info!("{count} older business messages read again");
             }
             let _ = store.set_meta(DONE, "1");
         }
-        Err(error) => log::warn!("older business messages not given their buttons: {error}"),
+        Err(error) => log::warn!("older business messages not read again: {error}"),
     }
 }
 
@@ -1423,6 +1499,27 @@ pub(super) fn describe(message: &wa::Message) -> Option<String> {
             text.push_str(part.trim());
         }
         Some(text)
+    } else if let Some(shown) = super::shop::shown(base) {
+        Some(shown.label())
+    } else if let Some(attached) = super::shop::attached(base) {
+        use super::shop::Attached;
+        let label = match attached {
+            Attached::Image(_) => "📷 Photo".to_owned(),
+            Attached::Video(_) => "🎥 Video".to_owned(),
+            Attached::Document(document) => format!(
+                "📄 {}",
+                document
+                    .file_name
+                    .as_deref()
+                    .or(document.title.as_deref())
+                    .filter(|name| !name.is_empty())
+                    .unwrap_or("Document")
+            ),
+        };
+        Some(match business_text(base) {
+            Some(words) => format!("{label} {words}"),
+            None => label,
+        })
     } else if let Some(text) = business_text(base) {
         Some(text)
     } else if let Some(call) = base.call_log_messsage.as_option() {

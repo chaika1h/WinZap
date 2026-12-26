@@ -94,6 +94,21 @@ impl Engine {
                 .map(|canon| canon.starts_with(root))
                 .unwrap_or(false)
         };
+        // The files of their cards, which the archive doesn't list.
+        let gone: HashSet<String> = expired
+            .iter()
+            .map(|(chat, id, _)| file_stem(chat, id))
+            .collect();
+        for file in std::fs::read_dir(self.dir.join("media"))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            let name = file.file_name();
+            if shop::card_file_of(&name.to_string_lossy()).is_some_and(|of| gone.contains(of)) {
+                let _ = std::fs::remove_file(file.path());
+            }
+        }
         let mut by_chat: HashMap<String, Vec<String>> = HashMap::new();
         for (chat, id, path) in expired {
             // Only a file WinZap downloaded itself inside media/.
