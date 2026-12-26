@@ -6785,12 +6785,17 @@ fn voice_wav(path: &str) -> Result<String, String> {
     let wav = source.with_extension("play.wav");
     if !wav.exists() {
         let bytes = std::fs::read(source).map_err(|e| e.to_string())?;
-        let decoded = voice::decode(&bytes)?;
         // Whole or not at all: whoever sees it there reads it at once.
         static MADE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let count = MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let part = source.with_extension(format!("play.{count}.part"));
-        std::fs::write(&part, decoded).map_err(|e| e.to_string())?;
+        let made = std::fs::File::create(&part)
+            .map_err(|e| e.to_string())
+            .and_then(|file| voice::decode(&bytes, std::io::BufWriter::new(file)));
+        if let Err(error) = made {
+            let _ = std::fs::remove_file(&part);
+            return Err(error);
+        }
         if let Err(error) = std::fs::rename(&part, &wav) {
             let _ = std::fs::remove_file(&part);
             // Made by another at the same time, and in use already.

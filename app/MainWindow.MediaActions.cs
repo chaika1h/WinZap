@@ -94,11 +94,7 @@ public sealed partial class MainWindow
         {
             string folder = DownloadsFolder();
             Directory.CreateDirectory(folder);
-            string name = message.FileName.Length > 0 ? message.FileName : Path.GetFileName(path);
-            foreach (char bad in Path.GetInvalidFileNameChars())
-            {
-                name = name.Replace(bad, '_');
-            }
+            string name = FileNames.Safe(message.FileName.Length > 0 ? message.FileName : Path.GetFileName(path), "WinZap");
             string target = Path.Combine(folder, name);
             for (int number = 1; File.Exists(target); number++)
             {
@@ -146,7 +142,7 @@ public sealed partial class MainWindow
     {
         string extension = Path.GetExtension(path);
         string name = message.IsFile && message.FileName.Length > 0
-            ? Path.GetFileNameWithoutExtension(message.FileName)
+            ? Path.GetFileNameWithoutExtension(FileNames.Safe(message.FileName, "WinZap"))
             : $"WinZap {DateTimeOffset.FromUnixTimeSeconds(message.Ts).LocalDateTime:yyyy-MM-dd HH.mm.ss}";
         var picker = new FileSavePicker { SuggestedFileName = name };
         if (message.IsSticker)

@@ -157,8 +157,8 @@ public sealed partial class MainWindow
             return;
         }
         string extension = Path.GetExtension(_picturePath);
-        string cleanName = string.Concat(_pictureName.Text.Where(ch => !Path.GetInvalidFileNameChars().Contains(ch))).Trim();
-        string suggested = cleanName.Length > 0 ? cleanName : $"WinZap {DateTime.Now:yyyy-MM-dd HH.mm.ss}";
+        // A person's name, not a file's: a dot in it begins no kind of file.
+        string suggested = FileNames.Safe(_pictureName.Text.Replace('.', ' '), $"WinZap {DateTime.Now:yyyy-MM-dd HH.mm.ss}");
         var picker = new Windows.Storage.Pickers.FileSavePicker { SuggestedFileName = suggested };
         picker.FileTypeChoices.Add((extension.Length > 1 ? extension.TrimStart('.').ToUpperInvariant() : Strings.T("All")) + " file",
             new List<string> { extension.Length > 1 ? extension : ".jpg" });

@@ -468,31 +468,22 @@ public sealed partial class MainWindow
                 };
             }
 
-            string rawName = row.Kind == "document" && row.FileName.Length > 0
-                ? Path.GetFileNameWithoutExtension(row.FileName)
-                : $"{DateTimeOffset.FromUnixTimeSeconds(row.Ts).LocalDateTime:yyyy-MM-dd HH.mm.ss}";
-            if (row.Kind == "document" && row.FileName.Length > 0)
+            string when = $"{DateTimeOffset.FromUnixTimeSeconds(row.Ts).LocalDateTime:yyyy-MM-dd HH.mm.ss}";
+            string safe = row.Kind == "document" && row.FileName.Length > 0 ? FileNames.Safe(row.FileName, $"media_{row.Ts}", longest: 100) : when + ext;
+            if (Path.GetExtension(safe) is { Length: > 1 } kind)
             {
-                string docExt = Path.GetExtension(row.FileName);
-                if (docExt.Length > 1)
-                {
-                    ext = docExt;
-                }
-            }
-            string safeBase = SanitizeExportFileName(rawName);
-            if (safeBase.Length == 0)
-            {
-                safeBase = $"media_{row.Ts}";
+                ext = kind;
+                safe = safe[..^kind.Length];
             }
 
             string destPath;
             lock (ExportFileLock)
             {
-                destPath = Path.Combine(dir, safeBase + ext);
+                destPath = Path.Combine(dir, safe + ext);
                 int suffix = 1;
                 while (File.Exists(destPath))
                 {
-                    destPath = Path.Combine(dir, $"{safeBase} ({suffix++}){ext}");
+                    destPath = Path.Combine(dir, $"{safe} ({suffix++}){ext}");
                 }
                 // Reserve the unique path inside the lock by copying directly.
                 File.Copy(sourcePath, destPath, overwrite: false);
@@ -503,13 +494,5 @@ public sealed partial class MainWindow
         {
             return false;
         }
-    }
-
-    private static string SanitizeExportFileName(string name)
-    {
-        char[] invalid = Path.GetInvalidFileNameChars();
-        string clean = new(name.Select(c => Array.IndexOf(invalid, c) >= 0 ? '_' : c).ToArray());
-        clean = clean.Trim().TrimEnd('.');
-        return clean.Length > 100 ? clean[..100] : clean;
     }
 }

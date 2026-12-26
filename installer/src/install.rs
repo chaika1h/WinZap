@@ -35,48 +35,84 @@ pub enum ProgressEvent {
     Failed(String),
 }
 
-pub fn default_install_dir() -> PathBuf {
-    let local = std::env::var_os("LOCALAPPDATA")
+/// One of the user's own folders, as Windows says it: moved (a desktop kept in
+/// OneDrive), it isn't where the environment's variables lead. With neither
+/// there is nowhere to install to, and nothing is put anywhere others can
+/// write.
+fn user_folder(id: &windows::core::GUID, variable: &str, under: &str) -> PathBuf {
+    use windows::Win32::System::Com::CoTaskMemFree;
+    use windows::Win32::UI::Shell::{KF_FLAG_DEFAULT, SHGetKnownFolderPath};
+    // SAFETY: Windows' own string, read once and freed.
+    let known = unsafe {
+        SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None)
+            .ok()
+            .and_then(|found| {
+                let path = found.to_string().ok();
+                CoTaskMemFree(Some(found.0 as *const _));
+                path
+            })
+    };
+    let folder = known
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(r"C:\Users\Public"));
-    local.join("Programs").join(APP_NAME)
+        .or_else(|| std::env::var_os(variable).map(|base| PathBuf::from(base).join(under)))
+        .filter(|folder| folder.is_absolute());
+    folder.unwrap_or_else(|| std::process::exit(1))
+}
+
+fn local_app_data() -> PathBuf {
+    user_folder(
+        &windows::Win32::UI::Shell::FOLDERID_LocalAppData,
+        "LOCALAPPDATA",
+        "",
+    )
+}
+
+pub fn default_install_dir() -> PathBuf {
+    local_app_data().join("Programs").join(APP_NAME)
 }
 
 pub fn app_data_dir() -> PathBuf {
-    let local = std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(r"C:\Users\Public"));
-    local.join(APP_NAME)
+    local_app_data().join(APP_NAME)
 }
 
 pub fn start_menu_shortcut_path() -> PathBuf {
-    let roaming = std::env::var_os("APPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(r"C:\Users\Public"));
-    roaming
-        .join("Microsoft")
-        .join("Windows")
-        .join("Start Menu")
-        .join("Programs")
-        .join(format!("{APP_NAME}.lnk"))
+    user_folder(
+        &windows::Win32::UI::Shell::FOLDERID_Programs,
+        "APPDATA",
+        r"Microsoft\Windows\Start Menu\Programs",
+    )
+    .join(format!("{APP_NAME}.lnk"))
 }
 
 pub fn desktop_shortcut_path() -> PathBuf {
-    let profile = std::env::var_os("USERPROFILE")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(r"C:\Users\Public"));
-    profile.join("Desktop").join(format!("{APP_NAME}.lnk"))
+    user_folder(
+        &windows::Win32::UI::Shell::FOLDERID_Desktop,
+        "USERPROFILE",
+        "Desktop",
+    )
+    .join(format!("{APP_NAME}.lnk"))
+}
+
+/// Where the desktop's shortcut was put before it was asked where that is.
+fn old_desktop_shortcut_path() -> Option<PathBuf> {
+    let profile = std::env::var_os("USERPROFILE")?;
+    let path = PathBuf::from(profile)
+        .join("Desktop")
+        .join(format!("{APP_NAME}.lnk"));
+    (!paths_equal(&path, &desktop_shortcut_path())).then_some(path)
+}
+
+fn has_desktop_shortcut() -> bool {
+    desktop_shortcut_path().exists() || old_desktop_shortcut_path().is_some_and(|old| old.exists())
 }
 
 pub fn send_to_shortcut_path() -> PathBuf {
-    let roaming = std::env::var_os("APPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(r"C:\Users\Public"));
-    roaming
-        .join("Microsoft")
-        .join("Windows")
-        .join("SendTo")
-        .join(format!("{APP_NAME}.lnk"))
+    user_folder(
+        &windows::Win32::UI::Shell::FOLDERID_SendTo,
+        "APPDATA",
+        r"Microsoft\Windows\SendTo",
+    )
+    .join(format!("{APP_NAME}.lnk"))
 }
 
 #[cfg(windows)]
@@ -98,7 +134,7 @@ pub fn detect_existing() -> Option<ExistingInstall> {
             // WinZap.exe itself can be away when an update was cut off.
             if dir.join(APP_EXE).exists() || payload::was_interrupted(&dir) {
                 let version = reg_get_string(key, "DisplayVersion").unwrap_or_default();
-                let has_desktop = desktop_shortcut_path().exists();
+                let has_desktop = has_desktop_shortcut();
                 let start_win =
                     reg_get_string(r"Software\Microsoft\Windows\CurrentVersion\Run", APP_NAME)
                         .is_some();
@@ -118,7 +154,7 @@ pub fn detect_existing() -> Option<ExistingInstall> {
         return Some(ExistingInstall {
             version: String::new(),
             install_dir: def,
-            has_desktop_shortcut: desktop_shortcut_path().exists(),
+            has_desktop_shortcut: has_desktop_shortcut(),
             start_with_windows: reg_get_string(
                 r"Software\Microsoft\Windows\CurrentVersion\Run",
                 APP_NAME,
@@ -264,6 +300,9 @@ where
     // Remove shortcuts.
     let _ = std::fs::remove_file(start_menu_shortcut_path());
     let _ = std::fs::remove_file(desktop_shortcut_path());
+    if let Some(old) = old_desktop_shortcut_path() {
+        let _ = std::fs::remove_file(old);
+    }
     let _ = std::fs::remove_file(send_to_shortcut_path());
 
     // Clean up registry keys (matching WinZap.iss).
@@ -330,7 +369,14 @@ fn remove_dir_except(dir: &Path, skip_file: Option<&Path>) {
                 continue;
             }
         }
-        if path.is_dir() {
+        // What it is itself: a link to a folder elsewhere goes, not what is in
+        // that folder.
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if kind.is_symlink() {
+            let _ = std::fs::remove_dir(&path).or_else(|_| std::fs::remove_file(&path));
+        } else if kind.is_dir() {
             remove_dir_except(&path, skip_file);
             let _ = std::fs::remove_dir(&path);
         } else {
@@ -349,21 +395,27 @@ fn paths_equal(a: &Path, b: &Path) -> bool {
 fn schedule_self_delete(dir: &Path, self_exe: Option<&Path>) {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let sanitize = |p: &Path| {
-        p.display()
-            .to_string()
-            .replace(['"', '&', '|', '%', '^', '<', '>'], "")
-    };
-    let dir_str = sanitize(dir);
+    // Windows' own, by their whole paths: a bare name is looked for beside
+    // this program and in the current folder first.
+    let system = user_folder(
+        &windows::Win32::UI::Shell::FOLDERID_System,
+        "SystemRoot",
+        "System32",
+    );
     let exe_path = self_exe
         .map(PathBuf::from)
         .unwrap_or_else(|| dir.join(UNINSTALL_EXE));
-    let exe_str = sanitize(&exe_path);
     // Only delete Uninstall.exe and remove the install dir if it is now empty (no /s).
-    let cmd =
-        format!(r#"ping 127.0.0.1 -n 3 >nul & del /f /q "{exe_str}" 2>nul & rd "{dir_str}" 2>nul"#);
-    let _ = std::process::Command::new("cmd.exe")
-        .args(["/C", &cmd])
+    // The paths are handed over as they are, in variables: nothing in them is
+    // read as part of the command.
+    let _ = std::process::Command::new(system.join("cmd.exe"))
+        .raw_arg(
+            r#"/D /S /C ""%WZ_PING%" 127.0.0.1 -n 3 >nul & del /f /q "%WZ_EXE%" 2>nul & rd "%WZ_DIR%" 2>nul""#,
+        )
+        .env("WZ_PING", system.join("ping.exe"))
+        .env("WZ_EXE", &exe_path)
+        .env("WZ_DIR", dir)
+        .current_dir(&system)
         .creation_flags(CREATE_NO_WINDOW)
         .spawn();
 }

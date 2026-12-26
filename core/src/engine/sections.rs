@@ -2297,12 +2297,13 @@ const PICTURE_MAX_BYTES: u64 = 16 * 1024 * 1024;
 fn picture_agent() -> &'static ureq::Agent {
     static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
     AGENT.get_or_init(|| {
-        ureq::Agent::config_builder()
-            .timeout_global(Some(std::time::Duration::from_secs(30)))
-            .max_redirects(0)
-            .http_status_as_error(false)
-            .build()
-            .into()
+        super::link_preview::public_agent(
+            ureq::Agent::config_builder()
+                .timeout_global(Some(std::time::Duration::from_secs(30)))
+                .max_redirects(0)
+                .http_status_as_error(false)
+                .build(),
+        )
     })
 }
 
@@ -2380,6 +2381,9 @@ async fn fetch_picture(
     })
     .await
     .map_err(|error| error.to_string())??;
+    if !crate::shape::bearable(&bytes, crate::shape::MOST_PIXELS) {
+        return Err("the picture has too many pixels".to_owned());
+    }
     std::fs::create_dir_all(folder).map_err(|error| error.to_string())?;
     let name = if full { "full" } else { "avatar" };
     let path = folder.join(format!("{}.jpg", file_stem(id, name)));

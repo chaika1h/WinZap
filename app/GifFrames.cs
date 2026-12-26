@@ -94,6 +94,9 @@ internal sealed class GifFrames : IDisposable
         }
     }
 
+    /// <summary>The most pixels a frame is drawn with, along its longer side.</summary>
+    private const uint Widest = 1280;
+
     private void OnFrame(MediaPlayer sender, object args)
     {
         if (_disposed || _paused)
@@ -123,6 +126,10 @@ internal sealed class GifFrames : IDisposable
             {
                 return;
             }
+            // A GIF is drawn small: one that says it is huge takes no more.
+            double fit = Math.Min(1, (double)Widest / Math.Max(width, height));
+            width = Math.Max(1, (uint)(width * fit));
+            height = Math.Max(1, (uint)(height * fit));
             if (_frame is null || _frame.SizeInPixels.Width != width || _frame.SizeInPixels.Height != height)
             {
                 _frame?.Dispose();

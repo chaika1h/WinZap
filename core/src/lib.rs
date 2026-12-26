@@ -17,6 +17,7 @@ mod cipher;
 mod engine;
 mod h264;
 mod picture;
+mod shape;
 mod store;
 mod upright;
 mod vault;

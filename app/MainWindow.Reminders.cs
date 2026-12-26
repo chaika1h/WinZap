@@ -100,7 +100,7 @@ public sealed partial class MainWindow
     private void OpenReminderMessage(string chatId, string messageId)
     {
         ShowFromBackground();
-        if (_allChats.Count == 0)
+        if (_allChats.Count == 0 || _locked)
         {
             _pendingReminderJump = (chatId, messageId);
             return;
@@ -124,7 +124,7 @@ public sealed partial class MainWindow
 
     private void RetryPendingReminderJump()
     {
-        if (_pendingReminderJump is { } pending && _allChats.Count > 0)
+        if (_pendingReminderJump is { } pending && _allChats.Count > 0 && !_locked)
         {
             _pendingReminderJump = null;
             OpenReminderMessage(pending.ChatId, pending.MessageId);

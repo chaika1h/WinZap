@@ -127,7 +127,11 @@ impl Engine {
         let inputs = self.inputs.clone();
         tokio::spawn(async move {
             let _slot = slots.acquire_owned().await;
-            let limits = whatsapp_rust::download::DownloadLimits::default();
+            // A host that fails midway, and another from the start.
+            let limits = whatsapp_rust::download::DownloadLimits::new(
+                THUMB_MAX_BYTES * 2 + 4096,
+                THUMB_MAX_BYTES * 2,
+            );
             let mut bytes = client.download(&thumb, limits).await;
             if bytes.is_err()
                 && thumb.media_type != whatsapp_rust::download::MediaType::LinkThumbnail

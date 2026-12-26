@@ -48,7 +48,8 @@ internal static class SendTo
             }
             var psi = new ProcessStartInfo
             {
-                FileName = "powershell.exe",
+                // By its whole path: a bare name is looked for in the current folder first.
+                FileName = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"),
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 RedirectStandardOutput = true,

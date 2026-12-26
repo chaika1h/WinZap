@@ -28,6 +28,16 @@ internal static partial class Pdfium
     [LibraryImport(Library)]
     internal static partial int FPDF_GetPageCount(IntPtr document);
 
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct PageSize
+    {
+        public float Width;
+        public float Height;
+    }
+
+    [LibraryImport(Library)]
+    internal static partial int FPDF_GetPageSizeByIndexF(IntPtr document, int index, out PageSize size);
+
     [LibraryImport(Library)]
     internal static partial IntPtr FPDF_LoadPage(IntPtr document, int index);
 
@@ -194,7 +204,48 @@ internal static partial class Pdfium
     /// <summary>The size a page shows at, in points. PDFium's width and height
     /// already account for the page's built-in /Rotate entry.</summary>
     internal static (double Width, double Height) ShownSize(IntPtr page) =>
-        (Math.Max(1, FPDF_GetPageWidthF(page)), Math.Max(1, FPDF_GetPageHeightF(page)));
+        (Sane(FPDF_GetPageWidthF(page)), Sane(FPDF_GetPageHeightF(page)));
+
+    /// <summary>A side as a number that can be reckoned with, whatever the
+    /// file says (the format's own most is 14400).</summary>
+    private static double Sane(float points) => float.IsFinite(points) ? Math.Clamp(points, 1, 20000) : 612;
+
+    /// <summary>A PDF's pages by their sizes, without loading what is on them.
+    /// The first so many: no document has more, only a file made to keep
+    /// this busy.</summary>
+    internal static List<(double Width, double Height)> PageSizes(IntPtr document)
+    {
+        const int most = 20_000;
+        int count = Math.Clamp(FPDF_GetPageCount(document), 0, most);
+        var pages = new List<(double, double)>(count);
+        for (int index = 0; index < count; index++)
+        {
+            pages.Add(FPDF_GetPageSizeByIndexF(document, index, out PageSize size) != 0 ? (Sane(size.Width), Sane(size.Height)) : (612, 792));
+        }
+        return pages;
+    }
+
+    /// <summary>A file in memory PDFium can keep, read straight there. The one
+    /// who asked frees it.</summary>
+    internal static (IntPtr Memory, int Length) ReadIn(string path)
+    {
+        using FileStream file = File.OpenRead(path);
+        int length = checked((int)Math.Min(file.Length, Array.MaxLength));
+        IntPtr memory = Marshal.AllocHGlobal(Math.Max(1, length));
+        try
+        {
+            unsafe
+            {
+                file.ReadExactly(new Span<byte>((void*)memory, length));
+            }
+            return (memory, length);
+        }
+        catch
+        {
+            Marshal.FreeHGlobal(memory);
+            throw;
+        }
+    }
 
     /// <summary>Renders an already-loaded page onto a white BGRA bitmap, optionally
     /// returning only its upper rows (when <paramref name="maxHeightRatio"/> is set).</summary>
@@ -233,6 +284,10 @@ internal static partial class Pdfium
             FPDF_RenderPageBitmap(bitmap, page, left, top, fullWidth, fullHeight, 0, RenderAnnotations);
             int stride = FPDFBitmap_GetStride(bitmap);
             IntPtr buffer = FPDFBitmap_GetBuffer(bitmap);
+            if (buffer == IntPtr.Zero || stride < width * 4)
+            {
+                return null;
+            }
             byte[] pixels = new byte[width * height * 4];
             for (int row = 0; row < height; row++)
             {
@@ -253,8 +308,14 @@ internal static partial class Pdfium
         var pictures = new List<PdfArea>();
         int across = (int)Math.Round(pageWidth * 8);
         int down = (int)Math.Round(pageHeight * 8);
+        // A form can hold another many times over: so many are looked at.
+        int looks = 20_000;
         void Look(IntPtr item, Matrix[] into)
         {
+            if (--looks < 0)
+            {
+                return;
+            }
             int kind = item == IntPtr.Zero ? 0 : FPDFPageObj_GetType(item);
             if (kind == FormObject && into.Length < 8 && FPDFPageObj_GetMatrix(item, out Matrix matrix))
             {
@@ -263,7 +324,7 @@ internal static partial class Pdfium
                 inner[0] = matrix;
                 into.CopyTo(inner, 1);
                 int count = FPDFFormObj_CountObjects(item);
-                for (int index = 0; index < count; index++)
+                for (int index = 0; index < count && looks > 0; index++)
                 {
                     Look(FPDFFormObj_GetObject(item, (uint)index), inner);
                 }
@@ -293,7 +354,7 @@ internal static partial class Pdfium
             }
         }
         int items = FPDFPage_CountObjects(page);
-        for (int index = 0; index < items; index++)
+        for (int index = 0; index < items && looks > 0; index++)
         {
             Look(FPDFPage_GetObject(page, index), Array.Empty<Matrix>());
         }
@@ -350,14 +411,12 @@ internal sealed class PdfiumDocument : IDisposable
     /// locked one) when it can't.</summary>
     public static Task<PdfiumDocument> OpenAsync(string path, string? password = null) => Pdfium.Run(() =>
     {
-        byte[] file = File.ReadAllBytes(path);
-        IntPtr memory = Marshal.AllocHGlobal(Math.Max(1, file.Length));
-        Marshal.Copy(file, 0, memory, file.Length);
+        (IntPtr memory, int length) = Pdfium.ReadIn(path);
         IntPtr secret = password is null ? IntPtr.Zero : Marshal.StringToCoTaskMemUTF8(password);
         IntPtr document;
         try
         {
-            document = Pdfium.FPDF_LoadMemDocument64(memory, (nuint)file.Length, secret);
+            document = Pdfium.FPDF_LoadMemDocument64(memory, (nuint)length, secret);
         }
         finally
         {
@@ -372,26 +431,15 @@ internal sealed class PdfiumDocument : IDisposable
             Marshal.FreeHGlobal(memory);
             throw new PdfiumException(code);
         }
-        var pages = new List<(double, double)>();
-        int count = Pdfium.FPDF_GetPageCount(document);
-        for (int index = 0; index < count; index++)
-        {
-            IntPtr page = Pdfium.FPDF_LoadPage(document, index);
-            if (page == IntPtr.Zero)
-            {
-                pages.Add((612, 792));
-                continue;
-            }
-            pages.Add(Pdfium.ShownSize(page));
-            Pdfium.FPDF_ClosePage(page);
-        }
-        return new PdfiumDocument(document, memory, pages);
+        return new PdfiumDocument(document, memory, Pdfium.PageSizes(document));
     });
 
     /// <summary>Renders only a PDF's first page without loading every page's
     /// metadata — used for chat bubble and send-preview thumbnails.</summary>
     public static async Task<PdfBitmap?> RenderFirstPageAsync(string path, int width, double maxHeightRatio = 0) =>
         (await RenderFirstPageWithCountAsync(path, width, maxHeightRatio, lowPriority: true))?.Bitmap;
+
+    private const long LargestByItself = 128L * 1024 * 1024;
 
     /// <summary>Renders a PDF's first page along with its total page count.</summary>
     public static Task<(PdfBitmap Bitmap, int PageCount)?> RenderFirstPageWithCountAsync(
@@ -400,10 +448,13 @@ internal sealed class PdfiumDocument : IDisposable
         double maxHeightRatio = 0,
         bool lowPriority = true) => Pdfium.Run<(PdfBitmap Bitmap, int PageCount)?>(() =>
     {
-        byte[] file = File.ReadAllBytes(path);
-        IntPtr memory = Marshal.AllocHGlobal(Math.Max(1, file.Length));
-        Marshal.Copy(file, 0, memory, file.Length);
-        IntPtr document = Pdfium.FPDF_LoadMemDocument64(memory, (nuint)file.Length, IntPtr.Zero);
+        // Drawn by itself, for a file that only just came: not a huge one.
+        if (lowPriority && new FileInfo(path).Length > LargestByItself)
+        {
+            return null;
+        }
+        (IntPtr memory, int length) = Pdfium.ReadIn(path);
+        IntPtr document = Pdfium.FPDF_LoadMemDocument64(memory, (nuint)length, IntPtr.Zero);
         if (document == IntPtr.Zero)
         {
             Marshal.FreeHGlobal(memory);
@@ -510,7 +561,7 @@ internal sealed class PdfiumDocument : IDisposable
             {
                 return PdfText.Empty;
             }
-            int count = Math.Max(0, Pdfium.FPDFText_CountChars(text));
+            int count = Math.Clamp(Pdfium.FPDFText_CountChars(text), 0, 2_000_000);
             var letters = new char[count];
             float[] boxes = new float[count * 4];
             // Places worked out on a page this many times its size in points,

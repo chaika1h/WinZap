@@ -1144,7 +1144,7 @@ public sealed partial class MainWindow
         string name = item.Message?.FileName ?? "";
         if (item.Kind == "document" && name.Length > 0)
         {
-            return System.IO.Path.GetFileNameWithoutExtension(name);
+            return System.IO.Path.GetFileNameWithoutExtension(FileNames.Safe(name, "WinZap"));
         }
         return $"WinZap {DateTime.Now:yyyy-MM-dd HH.mm.ss}";
     }

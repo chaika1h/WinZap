@@ -3,6 +3,20 @@
 
 use super::*;
 
+/// Folders by the path they really have (those that are there).
+fn canonical(folders: &[std::path::PathBuf]) -> Vec<std::path::PathBuf> {
+    folders
+        .iter()
+        .filter_map(|folder| std::fs::canonicalize(folder).ok())
+        .collect()
+}
+
+/// Whether a file is there and really in one of these folders, wherever a
+/// link or `..` in its path leads.
+fn lies_in(file: &std::path::Path, roots: &[std::path::PathBuf]) -> bool {
+    std::fs::canonicalize(file).is_ok_and(|real| roots.iter().any(|root| real.starts_with(root)))
+}
+
 impl Engine {
     pub(super) fn set_name(&mut self, name: String) {
         let name = name.trim().to_owned();
@@ -253,38 +267,20 @@ impl Engine {
                 .unwrap_or(0);
             now.saturating_sub(i64::from(days) * 86_400)
         });
-        let Ok(data_root) = std::fs::canonicalize(&self.dir) else {
-            self.send_storage_stats(0, false);
-            return;
-        };
-        let stickers_root = std::fs::canonicalize(self.dir.join("stickers")).ok();
-        let stickers_dir = self.dir.join("stickers");
-        let is_inside_stickers = |candidate: &std::path::Path| -> bool {
-            if let Some(ref root) = stickers_root
-                && let Ok(canon) = std::fs::canonicalize(candidate)
-                && canon.starts_with(root)
-            {
-                return true;
-            }
-            candidate.starts_with(&stickers_dir)
-        };
-        let is_inside_data = |candidate: &std::path::Path| -> bool {
-            std::fs::canonicalize(candidate)
-                .map(|canon| canon.starts_with(&data_root))
-                .unwrap_or(false)
-        };
-        let data_dir = self.dir.clone();
+        // Files that came or were sent, and nothing else that is WinZap's: a
+        // path in the archive may say anything (it can come from a backup),
+        // and the archive's own key is in the folder above.
+        let folders = [self.dir.join("media"), self.dir.join("outbox")];
+        let roots = canonical(&folders);
+        let is_media = |candidate: &std::path::Path| lies_in(candidate, &roots);
         let is_managed = |candidate: &std::path::Path| -> bool {
-            if is_inside_stickers(candidate) {
-                return false;
-            }
-            if is_inside_data(candidate) {
+            if is_media(candidate) {
                 return true;
             }
             // If the cached file was already removed manually, still clear stale DB entries
-            // whose recorded path lives under WinZap's data folder (with no `..` segments).
+            // whose recorded path lives under WinZap's media folders (with no `..` segments).
             !candidate.exists()
-                && candidate.starts_with(&data_dir)
+                && folders.iter().any(|folder| candidate.starts_with(folder))
                 && !candidate
                     .components()
                     .any(|c| matches!(c, std::path::Component::ParentDir))
@@ -304,14 +300,14 @@ impl Engine {
         let mut freed: u64 = 0;
         for raw in paths {
             let path = std::path::Path::new(&raw);
-            if is_inside_data(path)
+            if is_media(path)
                 && let Ok(meta) = std::fs::metadata(path)
                 && std::fs::remove_file(path).is_ok()
             {
                 freed = freed.saturating_add(meta.len());
             }
             let wav_sibling = path.with_extension("play.wav");
-            if is_inside_data(&wav_sibling)
+            if is_media(&wav_sibling)
                 && let Ok(meta) = std::fs::metadata(&wav_sibling)
                 && std::fs::remove_file(&wav_sibling).is_ok()
             {
@@ -408,9 +404,11 @@ impl Engine {
 
     pub(super) fn backup_opened(&mut self, outcome: Result<Vec<u8>, String>) {
         let restored = outcome.and_then(|mut plain| {
+            // A file's path is taken only where it is one of ours, still there.
+            let roots = canonical(&["media", "outbox", "stickers"].map(|name| self.dir.join(name)));
             let result = self
                 .store
-                .import_snapshot(&plain)
+                .import_snapshot(&plain, &|path| lies_in(std::path::Path::new(path), &roots))
                 .map_err(|e| format!("Could not restore archive backup: {e}"));
             crate::backup::zeroize_vec(&mut plain);
             result

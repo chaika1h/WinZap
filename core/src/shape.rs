@@ -1,0 +1,131 @@
+//! How large a picture is, told from the first bytes of its file, before
+//! anything decodes it. A few kilobytes can hold a picture of a billion
+//! pixels in one colour, which would take gigabytes of memory to show.
+
+/// The most a photo or sticker may have: far more than WhatsApp's own apps
+/// send, and 200 MB once decoded.
+pub(crate) const MOST_PIXELS: u64 = 50_000_000;
+/// The most a small preview may have.
+pub(crate) const MOST_PREVIEW_PIXELS: u64 = 4_000_000;
+
+/// Whether a picture can be decoded without worry. One of a kind that isn't
+/// known here is left to whatever decodes it.
+pub(crate) fn bearable(bytes: &[u8], most: u64) -> bool {
+    size(bytes).is_none_or(|(wide, high)| u64::from(wide) * u64::from(high) <= most)
+}
+
+/// A JPEG's, PNG's, WebP's, GIF's or BMP's width and height.
+pub(crate) fn size(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.starts_with(&[0xFF, 0xD8]) {
+        return jpeg(bytes);
+    }
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Some((big32(bytes, 16)?, big32(bytes, 20)?));
+    }
+    if bytes.starts_with(b"GIF8") {
+        return Some((little16(bytes, 6)?, little16(bytes, 8)?));
+    }
+    if bytes.starts_with(b"BM") {
+        let wide = little32(bytes, 18)? as i32;
+        let high = little32(bytes, 22)? as i32;
+        return Some((wide.unsigned_abs(), high.unsigned_abs()));
+    }
+    if bytes.starts_with(b"RIFF") && bytes.get(8..12)? == b"WEBP" {
+        return webp(bytes);
+    }
+    None
+}
+
+/// Its frame's header comes after however many other parts (the camera's
+/// notes, a colour profile, a smaller picture).
+fn jpeg(bytes: &[u8]) -> Option<(u32, u32)> {
+    let mut at = 2;
+    loop {
+        while *bytes.get(at)? != 0xFF {
+            at += 1;
+        }
+        while *bytes.get(at)? == 0xFF {
+            at += 1;
+        }
+        let kind = bytes[at];
+        at += 1;
+        match kind {
+            0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF => {
+                return Some((big16(bytes, at + 5)?, big16(bytes, at + 3)?));
+            }
+            // With nothing in them.
+            0x01 | 0xD0..=0xD8 => {}
+            // The picture itself, with no header before it.
+            0xD9 | 0xDA => return None,
+            _ => at += big16(bytes, at)? as usize,
+        }
+    }
+}
+
+fn webp(bytes: &[u8]) -> Option<(u32, u32)> {
+    match bytes.get(12..16)? {
+        b"VP8X" => Some((little24(bytes, 24)? + 1, little24(bytes, 27)? + 1)),
+        b"VP8L" => {
+            let packed = little32(bytes, 21)?;
+            Some(((packed & 0x3FFF) + 1, (packed >> 14 & 0x3FFF) + 1))
+        }
+        b"VP8 " => Some((little16(bytes, 26)? & 0x3FFF, little16(bytes, 28)? & 0x3FFF)),
+        _ => None,
+    }
+}
+
+fn big16(bytes: &[u8], at: usize) -> Option<u32> {
+    Some(u32::from(*bytes.get(at)?) << 8 | u32::from(*bytes.get(at + 1)?))
+}
+
+fn big32(bytes: &[u8], at: usize) -> Option<u32> {
+    Some(big16(bytes, at)? << 16 | big16(bytes, at + 2)?)
+}
+
+fn little16(bytes: &[u8], at: usize) -> Option<u32> {
+    Some(u32::from(*bytes.get(at)?) | u32::from(*bytes.get(at + 1)?) << 8)
+}
+
+fn little24(bytes: &[u8], at: usize) -> Option<u32> {
+    Some(little16(bytes, at)? | u32::from(*bytes.get(at + 2)?) << 16)
+}
+
+fn little32(bytes: &[u8], at: usize) -> Option<u32> {
+    Some(little16(bytes, at)? | little16(bytes, at + 2)? << 16)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_kind_says_its_size() {
+        let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+        png.extend_from_slice(&[0, 1, 0, 0, 0, 0, 0x80, 0]);
+        assert_eq!(size(&png), Some((65536, 32768)));
+        assert_eq!(size(b"GIF89a\x40\x01\xF0\x00"), Some((320, 240)));
+        // The camera's notes first, with a smaller picture's header in them.
+        let mut jpeg = vec![0xFF, 0xD8, 0xFF, 0xE1, 0, 13];
+        jpeg.extend_from_slice(&[0xFF, 0xC0, 0, 17, 8, 0, 10, 0, 10, 3, 1]);
+        jpeg.extend_from_slice(&[0xFF, 0xFF, 0xC2, 0, 17, 8, 0x04, 0x38, 0x07, 0x80, 3]);
+        assert_eq!(size(&jpeg), Some((1920, 1080)));
+        let mut webp = b"RIFF\0\0\0\0WEBPVP8X\x0A\0\0\0\0\0\0\0".to_vec();
+        webp.extend_from_slice(&[0xFF, 0x3F, 0, 0xFF, 0x3F, 0]);
+        assert_eq!(size(&webp), Some((16384, 16384)));
+        let mut still = b"RIFF\0\0\0\0WEBPVP8L\0\0\0\0\x2F".to_vec();
+        still.extend_from_slice(&(511u32 | 255 << 14).to_le_bytes());
+        assert_eq!(size(&still), Some((512, 256)));
+    }
+
+    #[test]
+    fn a_huge_picture_in_a_few_bytes_is_told() {
+        let mut webp = b"RIFF\0\0\0\0WEBPVP8X\x0A\0\0\0\0\0\0\0".to_vec();
+        webp.extend_from_slice(&[0xFF, 0x3F, 0, 0xFF, 0x3F, 0]);
+        assert!(!bearable(&webp, MOST_PIXELS));
+        assert!(bearable(b"GIF89a\x40\x01\xF0\x00", MOST_PREVIEW_PIXELS));
+        // Cut short, or of no kind known here: for the decoder to say.
+        assert!(bearable(&webp[..20], MOST_PIXELS));
+        assert!(bearable(b"", MOST_PIXELS));
+        assert!(bearable(&[0xFF, 0xD8, 0xFF], MOST_PIXELS));
+    }
+}

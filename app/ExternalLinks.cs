@@ -13,7 +13,8 @@ internal static class ExternalLinks
 
     /// <summary>Kinds of file that run code (or open what does), as Windows
     /// and browsers warn about: an executable, a script, an installer, a
-    /// shortcut, a disk image that mounts.</summary>
+    /// shortcut, a disk image that mounts, a document with macros, a page
+    /// that runs as one from this PC, a connection to another PC.</summary>
     private static readonly HashSet<string> Runnable = new(StringComparer.OrdinalIgnoreCase)
     {
         ".exe", ".com", ".scr", ".pif", ".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse",
@@ -21,6 +22,12 @@ internal static class ExternalLinks
         ".appxbundle", ".appinstaller", ".application", ".appref-ms", ".cpl", ".msc", ".jar", ".lnk", ".url",
         ".scf", ".reg", ".inf", ".chm", ".hlp", ".gadget", ".settingcontent-ms", ".library-ms", ".search-ms",
         ".iso", ".img", ".vhd", ".vhdx", ".dll", ".ocx", ".sys", ".xll", ".py", ".pyw",
+        ".pyz", ".pyzw", ".pyc", ".ahk", ".rb", ".pl", ".sh", ".psd1", ".ps1xml", ".psc1", ".cdxml", ".wsc", ".vb",
+        ".docm", ".dotm", ".xlsm", ".xltm", ".xlam", ".xla", ".xlsb", ".pptm", ".potm", ".ppam", ".ppsm", ".sldm",
+        ".accde", ".accdb", ".mdb", ".mde", ".one", ".iqy", ".slk", ".pub", ".wll", ".rdp", ".ica", ".website",
+        ".html", ".htm", ".xhtml", ".mht", ".mhtml", ".shtml", ".svg", ".svgz", ".xsl", ".xslt",
+        ".diagcab", ".diagpkg", ".diagcfg", ".theme", ".themepack", ".deskthemepack", ".searchconnector-ms", ".contact",
+        ".cab", ".ex_", ".job", ".mof", ".vsix", ".wim", ".vmdk", ".udl", ".xbap", ".xaml", ".manifest", ".prf", ".grp",
     };
 
     /// <summary>Whether Windows may be handed this address.</summary>
@@ -37,5 +44,7 @@ internal static class ExternalLinks
     }
 
     /// <summary>Whether a file can run code once opened.</summary>
-    public static bool IsRunnable(string path) => Runnable.Contains(Path.GetExtension(path).TrimEnd('.', ' '));
+    public static bool IsRunnable(string path) =>
+        // As Windows reads it: without the dots and spaces at its end.
+        Runnable.Contains(Path.GetExtension(path.TrimEnd('.', ' ', '\u00A0')).TrimEnd());
 }

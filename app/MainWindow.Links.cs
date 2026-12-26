@@ -45,8 +45,9 @@ public sealed partial class MainWindow
         {
             return;
         }
-        // Just started by it: the chats (and their names) come first.
-        if (_allChats.Count == 0)
+        // Just started by it: the chats (and their names) come first. Locked,
+        // the password does.
+        if (_allChats.Count == 0 || _locked)
         {
             _linkWaiting = link;
             return;

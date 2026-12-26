@@ -79,6 +79,30 @@ pub(super) fn sticker_sound_path(
     }
 }
 
+/// How much of a file is taken: the size it was sent with is only what its
+/// sender says. Three times that (a host may fail midway, and another starts
+/// over), and one that doesn't say is taken for a small one. More, and the
+/// download stops.
+fn limits(said: Option<u64>) -> DownloadLimits {
+    const LEAST: u64 = 4 * 1024 * 1024;
+    let most = said
+        .filter(|said| *said > 0)
+        .unwrap_or(MEDIA_MAX_BYTES)
+        .saturating_mul(3)
+        .max(LEAST);
+    // On its way it is a little longer (padding, a MAC).
+    DownloadLimits::new(most.saturating_add(4096), most)
+}
+
+/// A photo or sticker that would take gigabytes to show isn't kept.
+fn check_shape(bytes: &[u8]) -> Result<(), String> {
+    if crate::shape::bearable(bytes, crate::shape::MOST_PIXELS) {
+        Ok(())
+    } else {
+        Err("the picture has too many pixels".to_owned())
+    }
+}
+
 /// Downloads and decrypts a sticker's sound to `target`.
 pub(super) async fn download_sticker_sound(
     client: &Client,
@@ -87,7 +111,7 @@ pub(super) async fn download_sticker_sound(
 ) -> Result<(), String> {
     check_size(audio.file_length, MEDIA_MAX_BYTES)?;
     let bytes = client
-        .download(audio, DownloadLimits::default())
+        .download(audio, limits(audio.file_length))
         .await
         .map_err(|error| download_failed(&error))?;
     if bytes.is_empty() {
@@ -223,18 +247,20 @@ pub(super) async fn download_picture(
                 return Ok(target.to_string_lossy().into_owned());
             }
             let bytes = client
-                .download(&sticker, DownloadLimits::default())
+                .download(&sticker, limits(sticker.file_length))
                 .await
                 .map_err(|error| download_failed(&error))?;
+            check_shape(&bytes)?;
             write_atomic(&target, &bytes).map_err(failed)?;
             mark_from_internet(&target);
             let _ = ensure_sticker_thumb_from_bytes(data_dir, &hex, &bytes);
             return Ok(target.to_string_lossy().into_owned());
         }
         let bytes = client
-            .download(&sticker, DownloadLimits::default())
+            .download(&sticker, limits(sticker.file_length))
             .await
             .map_err(|error| download_failed(&error))?;
+        check_shape(&bytes)?;
         let folder = data_dir.join("media");
         std::fs::create_dir_all(&folder).map_err(failed)?;
         let path = folder.join(format!("{}.webp", file_stem(chat, id)));
@@ -254,9 +280,10 @@ pub(super) async fn download_picture(
                 _ => "jpg",
             };
             let bytes = client
-                .download(&image, DownloadLimits::default())
+                .download(&image, limits(image.file_length))
                 .await
                 .map_err(|error| download_failed(&error))?;
+            check_shape(&bytes)?;
             (bytes, format!("{}.{extension}", file_stem(chat, id)))
         }
         "video" | "ptv" => {
@@ -269,7 +296,7 @@ pub(super) async fn download_picture(
                 _ => "mp4",
             };
             let bytes = client
-                .download(&video, DownloadLimits::default())
+                .download(&video, limits(video.file_length))
                 .await
                 .map_err(|error| download_failed(&error))?;
             (bytes, format!("{}.{extension}", file_stem(chat, id)))
@@ -279,7 +306,7 @@ pub(super) async fn download_picture(
             check_size(audio.file_length, FILE_MAX_BYTES)?;
             let extension = audio_extension(audio.mimetype.as_deref());
             let bytes = client
-                .download(&audio, DownloadLimits::default())
+                .download(&audio, limits(audio.file_length))
                 .await
                 .map_err(|error| download_failed(&error))?;
             (bytes, format!("{}.{extension}", file_stem(chat, id)))
@@ -289,7 +316,7 @@ pub(super) async fn download_picture(
                 wa::message::DocumentMessage::decode_from_slice(media).map_err(failed)?;
             check_size(document.file_length, FILE_MAX_BYTES)?;
             let bytes = client
-                .download(&document, DownloadLimits::default())
+                .download(&document, limits(document.file_length))
                 .await
                 .map_err(|error| download_failed(&error))?;
             // The name it was sent with, after the message's own prefix so
@@ -322,7 +349,7 @@ pub(super) fn mark_from_internet(path: &std::path::Path) {
         let mut stream = path.as_os_str().to_owned();
         stream.push(":Zone.Identifier");
         if let Err(error) = std::fs::write(&stream, "[ZoneTransfer]\r\nZoneId=3\r\n") {
-            log::debug!("not marked as from the internet: {error}");
+            log::warn!("not marked as from the internet: {error}");
         }
     }
     #[cfg(not(windows))]
@@ -388,18 +415,21 @@ pub(super) fn audio_extension(mimetype: Option<&str>) -> &'static str {
 
 /// A file name Windows accepts: no path separators or reserved characters,
 /// not too long. Nor the marks that turn text around (a sender's
-/// "photo\u{202E}gpj.exe" shows as "photoexe.jpg"): they go.
+/// "photo\u{202E}gpj.exe" shows as "photoexe.jpg"): they go. Nor spaces and
+/// dots at its end, which Windows drops as it writes the file: what is asked
+/// about "photo.exe. ." would then not be asked about the "photo.exe" it is.
 pub(super) fn safe_file_name(name: &str) -> String {
     let cleaned: String = name
         .chars()
-        .filter(|c| !matches!(c, '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'))
+        .filter(|c| !matches!(c, '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'))
         .map(|c| match c {
             '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '_',
             c if c.is_control() => '_',
             c => c,
         })
         .collect();
-    let cleaned = cleaned.trim().trim_end_matches('.').to_owned();
+    let at_end = |c: char| c.is_whitespace() || c == '.';
+    let cleaned = cleaned.trim_start().trim_end_matches(at_end).to_owned();
     let cleaned = if cleaned.is_empty() {
         "file".to_owned()
     } else {
@@ -417,12 +447,13 @@ pub(super) fn safe_file_name(name: &str) -> String {
     {
         let keep_stem = 120usize.saturating_sub(ext.len() + 1);
         let head: String = stem.chars().take(keep_stem).collect();
-        let head = head.trim_end_matches([' ', '.']);
+        let head = head.trim_end_matches(at_end);
         if !head.is_empty() {
             return format!("{head}.{ext}");
         }
     }
-    cleaned.chars().take(120).collect()
+    let cut: String = cleaned.chars().take(120).collect();
+    cut.trim_end_matches(at_end).to_owned()
 }
 
 /// Who sent a message, as the phone needs it to find the message again.
@@ -595,6 +626,25 @@ mod tests {
     /// causes out).
     fn hosts_failed(why: MediaDecryptionError) -> ClientDownloadError {
         ClientDownloadError::HostsUnreachable(BoxedErrorSource::new(DownloadCause::Decryption(why)))
+    }
+
+    /// Windows drops spaces and dots from a name's end: they would hide the
+    /// kind of file it is from whoever looks at the name first.
+    #[test]
+    fn a_name_ends_as_windows_would_write_it() {
+        for name in [
+            "bill.exe. .",
+            "bill.exe . . .",
+            "bill.exe.",
+            "bill.exe \u{A0}.",
+        ] {
+            assert_eq!(safe_file_name(name), "bill.exe", "{name:?}");
+        }
+        assert_eq!(safe_file_name("bill\u{061C}\u{202E}fdp.exe"), "billfdp.exe");
+        assert_eq!(safe_file_name("bill.pdf:run.exe"), "bill.pdf_run.exe");
+        assert_eq!(safe_file_name(". . ."), "file");
+        let long = safe_file_name(&format!("{} .exe-is-long-as-a-kind", "a".repeat(119)));
+        assert_eq!(long, "a".repeat(119));
     }
 
     #[test]

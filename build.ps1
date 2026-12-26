@@ -167,8 +167,8 @@ if ($Engine -or -not $hasEngine -or $engineStale) {
             throw 'The engine needs CMake to build its voice encoder: winget install Kitware.CMake, then open a new terminal.'
         }
     }
-    cargo build --release --manifest-path core\Cargo.toml
-    if ($LASTEXITCODE -ne 0) { throw 'The engine did not build.' }
+    cargo build --release --locked --manifest-path core\Cargo.toml
+    if ($LASTEXITCODE -ne 0) { throw 'The engine did not build. (If it says that Cargo.lock needs to be updated: cargo update --workspace --manifest-path core\Cargo.toml)' }
 }
 
 $built = 'app\bin\x64\Release\net10.0-windows10.0.19041.0\win-x64'
@@ -263,8 +263,8 @@ if ($Installer) {
 
     Write-Host ''
     Write-Host "Building native Fluent installer (v$version)..."
-    cargo build --release --manifest-path installer\Cargo.toml
-    if ($LASTEXITCODE -ne 0) { throw 'The Fluent installer did not build.' }
+    cargo build --release --locked --manifest-path installer\Cargo.toml
+    if ($LASTEXITCODE -ne 0) { throw 'The Fluent installer did not build. (If it says that Cargo.lock needs to be updated: cargo update --workspace --manifest-path installer\Cargo.toml)' }
 
     $outDir = 'installer\Output'
     New-Item -ItemType Directory -Force $outDir | Out-Null

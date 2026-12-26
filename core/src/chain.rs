@@ -147,11 +147,16 @@ impl Chain {
     }
 }
 
+/// The numbers a sequence and a picture header can have in H.264: with no end
+/// to them, whoever we call with could fill the memory with headers.
+const MOST_STREAM: u32 = 31;
+const MOST_PICTURE: u32 = 255;
+
 /// A sequence parameter set (7.3.2.1.1), as far as needed.
 fn stream(bits: &mut Bits) -> Option<(u32, Stream)> {
     let profile = bits.take(8)?;
     bits.take(16)?;
-    let id = bits.number()?;
+    let id = bits.number().filter(|id| *id <= MOST_STREAM)?;
     if matches!(
         profile,
         100 | 110 | 122 | 244 | 44 | 83 | 86 | 118 | 128 | 138 | 139 | 134 | 135
@@ -217,7 +222,7 @@ fn skip_scaling(bits: &mut Bits, size: u32) -> Option<()> {
 
 /// A picture parameter set (7.3.2.2), as far as needed.
 fn picture(bits: &mut Bits) -> Option<(u32, Picture)> {
-    let id = bits.number()?;
+    let id = bits.number().filter(|id| *id <= MOST_PICTURE)?;
     let stream = bits.number()?;
     bits.take(1)?;
     let more_order = bits.take(1)? == 1;

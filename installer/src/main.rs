@@ -19,8 +19,25 @@ fn main() {
     }
 }
 
+/// Windows' own libraries come from its own folder. This runs from wherever it
+/// was downloaded to, and by default a library of the right name lying there
+/// (dropped by a web page, say) would be taken first. Those it is linked with
+/// are loaded before it runs: build.rs says the same of them.
+#[cfg(windows)]
+fn only_windows_libraries() {
+    use windows::Win32::System::LibraryLoader::{
+        LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories, SetDllDirectoryW,
+    };
+    // SAFETY: plain settings of this process, before it loads anything.
+    unsafe {
+        let _ = SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
+        let _ = SetDllDirectoryW(windows::core::w!(""));
+    }
+}
+
 #[cfg(windows)]
 fn windows_main() {
+    only_windows_libraries();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let silent = args.iter().any(|a| {
         a.eq_ignore_ascii_case("--silent")

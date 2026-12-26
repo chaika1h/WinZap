@@ -70,11 +70,17 @@ impl Engine {
         let inputs = self.inputs.clone();
         tokio::spawn(async move {
             let local_url = url.clone();
-            let mut found = tokio::task::spawn_blocking(move || fetch(&local_url))
-                .await
-                .ok()
-                .flatten();
+            let (mut found, inside) = tokio::task::spawn_blocking(move || {
+                let found = fetch(&local_url);
+                let inside = found.is_none() && leads_inside(&local_url);
+                (found, inside)
+            })
+            .await
+            .unwrap_or((None, true));
+            // What isn't fetched here for where it leads isn't the phone's to
+            // fetch either: it may be at home in the same network.
             if found.is_none()
+                && !inside
                 && let Some(client) = client
             {
                 found = fetch_via_phone(&client, &url).await;
@@ -242,12 +248,13 @@ async fn fetch_via_phone(client: &Arc<Client>, url: &str) -> Option<(PagePreview
 
 fn agent() -> ureq::Agent {
     // Redirects are followed manually below so every hop is checked.
-    ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(10)))
-        .max_redirects(0)
-        .http_status_as_error(false)
-        .build()
-        .into()
+    public_agent(
+        ureq::Agent::config_builder()
+            .timeout_global(Some(Duration::from_secs(10)))
+            .max_redirects(0)
+            .http_status_as_error(false)
+            .build(),
+    )
 }
 
 /// Only public http/https addresses: never local files, localhost, or
@@ -290,39 +297,51 @@ fn is_public_url(url: &str) -> bool {
 fn is_public_ip(ip: std::net::IpAddr) -> bool {
     match ip {
         std::net::IpAddr::V4(v4) => {
-            let [a, b, ..] = v4.octets();
+            let [a, b, c, _] = v4.octets();
             !v4.is_loopback()
                 && !v4.is_private()
                 && !v4.is_link_local()
-                && !v4.is_broadcast()
                 && !v4.is_documentation()
-                && !v4.is_unspecified()
                 && !v4.is_multicast()
+                // Carriers' own, tests' own, and what is reserved (the
+                // broadcast address with it).
                 && !(a == 100 && (64..=127).contains(&b))
+                && !(a == 192 && b == 0 && c == 0)
+                && !(a == 198 && (18..=19).contains(&b))
+                && a < 240
                 && a != 0
         }
         std::net::IpAddr::V6(v6) => {
-            if let Some(mapped) = v6.to_ipv4_mapped() {
-                return is_public_ip(std::net::IpAddr::V4(mapped));
+            // An IPv4 address in it is where it leads, however it is put
+            // there: as it is, by NAT64 or by 6to4.
+            let [s0, s1, s2, _, _, _, s6, s7] = v6.segments();
+            let inner = |high: u16, low: u16| {
+                let ([a, b], [c, d]) = (high.to_be_bytes(), low.to_be_bytes());
+                is_public_ip(std::net::Ipv4Addr::new(a, b, c, d).into())
+            };
+            if v6.to_ipv4_mapped().is_some() || (s0, s1) == (0x64, 0xff9b) {
+                return inner(s6, s7);
             }
-            let seg0 = v6.segments()[0];
+            if s0 == 0x2002 {
+                return inner(s1, s2);
+            }
             !v6.is_loopback()
                 && !v6.is_unspecified()
                 && !v6.is_multicast()
-                && (seg0 & 0xfe00) != 0xfc00
-                && (seg0 & 0xffc0) != 0xfe80
+                && (s0 & 0xfe00) != 0xfc00
+                // Link-local, and the site-local that came before fc00::/7.
+                && (s0 & 0xff80) != 0xfe80
+                // Teredo's tunnels, documentation, discard.
+                && !(s0 == 0x2001 && (s1 == 0 || s1 == 0xdb8))
+                && s0 != 0x100
+                && s0 != 0
         }
     }
 }
 
-/// Checks that the URL's host resolves only to public IPs before connecting.
-pub(super) fn resolves_public(url: &str) -> bool {
-    if !is_public_url(url) {
-        return false;
-    }
-    let Some((scheme, rest)) = url.split_once("://") else {
-        return false;
-    };
+/// Where a URL's host leads. `None` when that can't be told.
+fn addresses(url: &str) -> Option<Vec<std::net::IpAddr>> {
+    let (scheme, rest) = url.split_once("://")?;
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
     let host_port = authority.rsplit('@').next().unwrap_or("");
     let default_port: u16 = if scheme.eq_ignore_ascii_case("http") {
@@ -330,25 +349,74 @@ pub(super) fn resolves_public(url: &str) -> bool {
     } else {
         443
     };
-    let lookup = if host_port.starts_with('[') {
-        if host_port.contains("]:") {
-            host_port.to_owned()
-        } else {
-            format!("{host_port}:{default_port}")
-        }
-    } else if host_port.contains(':') {
+    let has_port = if host_port.starts_with('[') {
+        host_port.contains("]:")
+    } else {
+        host_port.contains(':')
+    };
+    let lookup = if has_port {
         host_port.to_owned()
     } else {
         format!("{host_port}:{default_port}")
     };
     use std::net::ToSocketAddrs as _;
-    let Ok(mut addrs) = lookup.to_socket_addrs() else {
-        return false;
+    let found: Vec<_> = lookup.to_socket_addrs().ok()?.map(|at| at.ip()).collect();
+    (!found.is_empty()).then_some(found)
+}
+
+/// Whether the URL's host leads only to public addresses.
+pub(super) fn resolves_public(url: &str) -> bool {
+    is_public_url(url) && addresses(url).is_some_and(|all| all.into_iter().all(is_public_ip))
+}
+
+/// Whether a link typed leads into this network or this PC. One whose host
+/// can't be looked up here doesn't, for all that is known.
+fn leads_inside(url: &str) -> bool {
+    let address = if url.contains("://") {
+        url.to_owned()
+    } else {
+        format!("https://{url}")
     };
-    let Some(first) = addrs.next() else {
-        return false;
-    };
-    is_public_ip(first.ip()) && addrs.all(|addr| is_public_ip(addr.ip()))
+    !is_public_url(&address)
+        || addresses(&address).is_some_and(|all| !all.into_iter().all(is_public_ip))
+}
+
+/// Looks hosts up for what is fetched from the open internet, and gives only
+/// public addresses. What is connected to is then what was checked: looked up
+/// once to check and again to connect, a name could lead elsewhere by then.
+#[derive(Debug, Default)]
+pub(super) struct PublicResolver(ureq::unversioned::resolver::DefaultResolver);
+
+impl ureq::unversioned::resolver::Resolver for PublicResolver {
+    fn resolve(
+        &self,
+        uri: &ureq::http::Uri,
+        config: &ureq::config::Config,
+        timeout: ureq::unversioned::transport::NextTimeout,
+    ) -> Result<ureq::unversioned::resolver::ResolvedSocketAddrs, ureq::Error> {
+        let found = self.0.resolve(uri, config, timeout)?;
+        // The user's own proxy may be on this PC; it does the looking up then.
+        if config.proxy().is_some() {
+            return Ok(found);
+        }
+        let mut public = self.empty();
+        for at in found.iter().filter(|at| is_public_ip(at.ip())) {
+            public.push(*at);
+        }
+        if public.is_empty() {
+            return Err(ureq::Error::HostNotFound);
+        }
+        Ok(public)
+    }
+}
+
+/// An agent that connects only to public addresses.
+pub(super) fn public_agent(config: ureq::config::Config) -> ureq::Agent {
+    ureq::Agent::with_parts(
+        config,
+        ureq::unversioned::transport::DefaultConnector::default(),
+        PublicResolver::default(),
+    )
 }
 
 /// Follows up to 8 redirects, checking each destination before connecting.
@@ -720,6 +788,27 @@ mod tests {
         );
     }
 
+    /// However it is written: a name that leads home, a number that is an address.
+    #[test]
+    fn a_link_that_leads_inside_is_told() {
+        assert!(leads_inside("localhost:8080/admin"));
+        assert!(leads_inside("http://192.168.1.1/"));
+        assert!(leads_inside("http://2130706433/"));
+        // One that isn't found: for all that is known, it doesn't.
+        assert!(!leads_inside("https://nobody.invalid/"));
+    }
+
+    /// What was looked up is what is connected to.
+    #[test]
+    fn nothing_is_connected_to_inside() {
+        let agent = public_agent(ureq::Agent::config_builder().proxy(None).build());
+        let answer = agent.get("http://2130706433:9/").call();
+        assert!(
+            matches!(answer, Err(ureq::Error::HostNotFound)),
+            "{answer:?}"
+        );
+    }
+
     #[test]
     fn non_public_preview_urls_are_rejected() {
         assert!(is_public_url("https://example.com/page"));
@@ -733,6 +822,24 @@ mod tests {
         assert!(!is_public_url("http://169.254.169.254/latest/meta-data/"));
         assert!(!is_public_url("http://[::1]/"));
         assert!(!is_public_url("http://[::ffff:127.0.0.1]/"));
+        // The same address by other ways, and ones that lead nowhere public.
+        for inside in [
+            "64:ff9b::7f00:1",
+            "64:ff9b::c0a8:101",
+            "2002:c0a8:101::1",
+            "2001::1",
+            "fec0::1",
+            "fe80::1",
+            "::7f00:1",
+        ] {
+            assert!(!is_public_url(&format!("http://[{inside}]/")), "{inside}");
+        }
+        for inside in ["198.18.0.1", "192.0.0.8", "240.0.0.1", "255.255.255.255"] {
+            assert!(!is_public_url(&format!("http://{inside}/")), "{inside}");
+        }
+        assert!(is_public_url("http://[2606:4700::1111]/"));
+        assert!(is_public_url("http://[64:ff9b::808:808]/"));
+        assert!(is_public_url("http://198.20.0.1/"));
         assert!(!is_public_url("http://router.local/"));
     }
 }

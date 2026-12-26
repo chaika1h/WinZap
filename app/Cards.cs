@@ -564,6 +564,10 @@ public sealed partial class Cards : DependencyObject
         {
             FrameworkElement line = EventLine("\uE71B", Strings.T("Join call"), message);
             Cursors.Clickable(line);
+            // Where it leads, by the name computers know it by: one made to
+            // look like another in letters of some other script shows as it is.
+            string leads = $"{call.Scheme}://{call.IdnHost}{call.PathAndQuery}";
+            ToolTipService.SetToolTip(line, leads.Length > 160 ? leads[..160] + "…" : leads);
             line.Tapped += (_, args) =>
             {
                 args.Handled = true;
@@ -652,6 +656,7 @@ public sealed partial class Cards : DependencyObject
         .Replace(";", "\\;", StringComparison.Ordinal)
         .Replace(",", "\\,", StringComparison.Ordinal)
         .Replace("\r\n", "\\n", StringComparison.Ordinal)
+        .Replace("\r", "\\n", StringComparison.Ordinal)
         .Replace("\n", "\\n", StringComparison.Ordinal);
 
     private static async Task ExportEventIcsAsync(string id, string title, long start, long end, string location, string description)
@@ -680,16 +685,10 @@ public sealed partial class Cards : DependencyObject
             }
             sb.AppendLine("END:VEVENT");
             sb.AppendLine("END:VCALENDAR");
-            string safe = string.Concat(title.Where(c => !Path.GetInvalidFileNameChars().Contains(c))).Trim();
-            if (safe.Length == 0)
-            {
-                safe = "event";
-            }
-            if (safe.Length > 40)
-            {
-                safe = safe[..40];
-            }
-            string path = Path.Combine(Path.GetTempPath(), $"{safe}.ics");
+            // In a folder of its own: the name is seen by the calendar it opens in.
+            string folder = Path.Combine(Path.GetTempPath(), $"WinZap event {Guid.NewGuid():N}");
+            Directory.CreateDirectory(folder);
+            string path = Path.Combine(folder, FileNames.Safe(title.Replace('.', ' '), "event", longest: 40) + ".ics");
             await File.WriteAllTextAsync(path, sb.ToString());
             Windows.Storage.StorageFile file = await Windows.Storage.StorageFile.GetFileFromPathAsync(path);
             await Windows.System.Launcher.LaunchFileAsync(file);

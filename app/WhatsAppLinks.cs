@@ -32,9 +32,12 @@ internal static partial class WhatsAppLinks
 
     private static readonly object LogLock = new();
 
+    private const string LogHead = "Links WinZap was handed: their shape, without what was in them.";
+
     /// <summary>Every link WinZap was handed, in links.log beside the
     /// engine's log: what Windows and the browsers send, to read when one
-    /// doesn't open as it should. The last hundred are kept.</summary>
+    /// doesn't open as it should. Only its shape: never a number, a message
+    /// or an invite's code. The last hundred are kept.</summary>
     public static void Log(string how, string link)
     {
         lock (LogLock)
@@ -42,14 +45,11 @@ internal static partial class WhatsAppLinks
             try
             {
                 string file = Path.Combine(App.DataDir, "links.log");
-                var lines = File.Exists(file) ? File.ReadAllLines(file).TakeLast(99).ToList() : new List<string>();
+                List<string> lines = File.Exists(file) ? File.ReadAllLines(file).ToList() : new();
+                // One from before 0.15 had the links whole: begun anew.
+                lines = lines.FirstOrDefault() == LogHead ? lines.Skip(1).TakeLast(99).Prepend(LogHead).ToList() : new() { LogHead };
                 WhatsAppLink? parsed = Parse(link);
-                string safe = link.Replace('\r', ' ').Replace('\n', ' ');
-                if (safe.Length > 512)
-                {
-                    safe = safe[..512] + "…";
-                }
-                lines.Add($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {how}: {safe} -> {parsed?.Kind ?? "not a WhatsApp link"}");
+                lines.Add($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {how}: {Shape(link)} -> {parsed?.Kind ?? "not a WhatsApp link"}");
                 Directory.CreateDirectory(App.DataDir);
                 File.WriteAllLines(file, lines);
             }
@@ -58,6 +58,17 @@ internal static partial class WhatsAppLinks
                 // Nowhere to write it.
             }
         }
+    }
+
+    /// <summary>"whatsapp://send?phone=…&amp;text=…".</summary>
+    private static string Shape(string link)
+    {
+        if (!Uri.TryCreate(link.Trim(), UriKind.Absolute, out Uri? uri) || uri.IsFile)
+        {
+            return "(not a link)";
+        }
+        string query = string.Join('&', Query(uri.Query).Keys.Take(12).Select(key => $"{(key.Length > 24 || key.Any(char.IsDigit) ? "…" : key)}=…"));
+        return $"{uri.Scheme}://{uri.Host}{(uri.AbsolutePath.Length > 1 ? "/…" : "")}{(query.Length > 0 ? "?" + query : "")}";
     }
 
     /// <summary>A WhatsApp link read, or null when it isn't one.</summary>

@@ -112,24 +112,51 @@ fn tags() -> Vec<u8> {
     tags
 }
 
+/// The longest that is turned into WAV: a file of a megabyte can hold days of
+/// silence, gigabytes of it once decoded.
+const LONGEST: u64 = 3 * 3600 * RATE as u64;
+
 /// A voice message (Opus in Ogg) as plain 16-bit WAV, mono, 48 kHz: what
 /// Windows can play faster or slower (its Opus player plays at one speed
-/// only).
-pub(super) fn decode(ogg: &[u8]) -> Result<Vec<u8>, String> {
+/// only). Written as it is decoded, never all of it in memory.
+pub(super) fn decode(
+    ogg: &[u8],
+    mut out: impl std::io::Write + std::io::Seek,
+) -> Result<(), String> {
+    use std::io::SeekFrom;
+    fn failed(error: std::io::Error) -> String {
+        error.to_string()
+    }
+    // The last page says where the sound really ends.
+    let mut last_granule = 0u64;
+    let mut reader = ogg::reading::PacketReader::new(Cursor::new(ogg));
+    while let Some(packet) = reader.read_packet().map_err(|e| e.to_string())? {
+        last_granule = last_granule.max(packet.absgp_page());
+    }
+
     let mut reader = ogg::reading::PacketReader::new(Cursor::new(ogg));
     let mut decoder: Option<(Decoder, usize)> = None;
-    let mut pre_skip = 0usize;
-    let mut samples: Vec<f32> = Vec::new();
-    let mut last_granule = 0u64;
+    // The encoder's look-ahead, off the front.
+    let mut pre_skip = 0u64;
+    let mut end = LONGEST;
+    let mut written = 0u64;
     let mut frame = vec![0f32; 5760 * 2];
-    while let Some(packet) = reader.read_packet().map_err(|e| e.to_string())? {
+    let mut sound: Vec<u8> = Vec::with_capacity(5760 * 2);
+    out.write_all(&wav_head(0)).map_err(failed)?;
+    while written < end
+        && let Some(packet) = reader.read_packet().map_err(|e| e.to_string())?
+    {
         if decoder.is_none() {
             let head = &packet.data;
             if head.len() < 19 || &head[0..8] != b"OpusHead" {
                 return Err("not an Opus voice message".to_owned());
             }
             let channels = usize::from(head[9].clamp(1, 2));
-            pre_skip = usize::from(u16::from_le_bytes([head[10], head[11]]));
+            pre_skip = u64::from(u16::from_le_bytes([head[10], head[11]]));
+            let said = last_granule.saturating_sub(pre_skip);
+            if said > 0 {
+                end = said.min(LONGEST);
+            }
             let layout = if channels == 2 {
                 Channels::Stereo
             } else {
@@ -147,35 +174,41 @@ pub(super) fn decode(ogg: &[u8]) -> Result<Vec<u8>, String> {
         let Some((decoder, channels)) = decoder.as_mut() else {
             continue;
         };
-        last_granule = last_granule.max(packet.absgp_page());
         let Ok(count) = decoder.decode_float(&packet.data, &mut frame, false) else {
             // A damaged packet: skipped, the rest still plays.
             continue;
         };
+        sound.clear();
         for at in 0..count {
+            if pre_skip > 0 {
+                pre_skip -= 1;
+                continue;
+            }
+            if written == end {
+                break;
+            }
             let mixed: f32 = (0..*channels)
                 .map(|channel| frame[at * *channels + channel])
                 .sum();
-            samples.push(mixed / *channels as f32);
+            let value = ((mixed / *channels as f32).clamp(-1.0, 1.0) * 32767.0).round() as i16;
+            sound.extend_from_slice(&value.to_le_bytes());
+            written += 1;
         }
+        out.write_all(&sound).map_err(failed)?;
     }
     if decoder.is_none() {
         return Err("the voice message is empty".to_owned());
     }
-    // The encoder's look-ahead off the front; the last page says where the
-    // sound really ends.
-    let mut samples: Vec<f32> = samples.into_iter().skip(pre_skip).collect();
-    let end = (last_granule as usize).saturating_sub(pre_skip);
-    if end > 0 && end < samples.len() {
-        samples.truncate(end);
-    }
-    Ok(wav(&samples))
+    // How long it is, is known only now.
+    out.seek(SeekFrom::Start(0)).map_err(failed)?;
+    out.write_all(&wav_head(written)).map_err(failed)?;
+    out.flush().map_err(failed)
 }
 
-/// 16-bit mono WAV at 48 kHz.
-fn wav(samples: &[f32]) -> Vec<u8> {
-    let data = (samples.len() * 2) as u32;
-    let mut out = Vec::with_capacity(44 + data as usize);
+/// What stands before the sound in 16-bit mono WAV at 48 kHz.
+fn wav_head(samples: u64) -> Vec<u8> {
+    let data = u32::try_from(samples * 2).unwrap_or(u32::MAX - 36);
+    let mut out = Vec::with_capacity(44);
     out.extend_from_slice(b"RIFF");
     out.extend_from_slice(&(36 + data).to_le_bytes());
     out.extend_from_slice(b"WAVEfmt ");
@@ -188,10 +221,6 @@ fn wav(samples: &[f32]) -> Vec<u8> {
     out.extend_from_slice(&16u16.to_le_bytes());
     out.extend_from_slice(b"data");
     out.extend_from_slice(&data.to_le_bytes());
-    for sample in samples {
-        let value = (sample.clamp(-1.0, 1.0) * 32767.0).round() as i16;
-        out.extend_from_slice(&value.to_le_bytes());
-    }
     out
 }
 
@@ -345,7 +374,7 @@ mod tests {
             .map(|at| ((at as f32 / 20.0).sin() * 8000.0) as i16)
             .collect();
         let voice = encode(&wav(48_000, &samples)).unwrap();
-        let back = decode(&voice.ogg).unwrap();
+        let back = decoded(&voice.ogg);
         assert!(is_wav(&back));
         let (decoded, rate) = read_wav(&back).unwrap();
         assert_eq!(rate, 48_000);
@@ -375,6 +404,41 @@ mod tests {
         // The message and its WAV, no part left behind.
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn decoded(ogg: &[u8]) -> Vec<u8> {
+        let mut wav = Cursor::new(Vec::new());
+        decode(ogg, &mut wav).unwrap();
+        wav.into_inner()
+    }
+
+    /// A megabyte of the smallest packets is hours and hours of silence.
+    #[test]
+    fn a_file_that_would_fill_the_memory_ends_where_it_says() {
+        use ogg::writing::{PacketWriteEndInfo, PacketWriter};
+        let mut file = Vec::new();
+        let mut writer = PacketWriter::new(&mut file);
+        let page = PacketWriteEndInfo::EndPage;
+        writer.write_packet(head(0), 1, page, 0).unwrap();
+        writer.write_packet(tags(), 1, page, 0).unwrap();
+        // Three frames of 20 ms with nothing in them, a thousand times over,
+        // and a last page that says one second.
+        for at in 0..1000 {
+            let last = at == 999;
+            let info = if last {
+                PacketWriteEndInfo::EndStream
+            } else {
+                PacketWriteEndInfo::NormalPacket
+            };
+            writer
+                .write_packet(vec![0x7B, 3], 1, info, if last { 48_000 } else { 0 })
+                .unwrap();
+        }
+        drop(writer);
+        let wav = decoded(&file);
+        assert_eq!(wav.len(), 44 + 48_000 * 2);
+        assert_eq!(wav[40..44], (48_000u32 * 2).to_le_bytes());
+        assert_eq!(read_wav(&wav).unwrap().0.len(), 48_000);
     }
 
     #[test]

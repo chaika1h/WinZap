@@ -1265,7 +1265,7 @@ public sealed partial class MainWindow : Window
     {
         // A new line in the box is "\r": WhatsApp's is "\n".
         string text = Composer.Text.Replace("\r\n", "\n").Replace('\r', '\n').Trim();
-        if (_open is null || text.Length == 0)
+        if (_open is null || text.Length == 0 || _locked)
         {
             return;
         }
@@ -2731,6 +2731,18 @@ public sealed partial class MainWindow : Window
                 break;
             }
         }
+        ShowTaskbarJumpList(pinned, recent);
+    }
+
+    /// <summary>Locked: the taskbar doesn't say who we write with either.</summary>
+    private void ClearTaskbarJumpList()
+    {
+        _jumpListTimer?.Stop();
+        _jumpListChatIds.Clear();
+        ShowTaskbarJumpList([], []);
+    }
+
+    private static void ShowTaskbarJumpList(List<JumpChat> pinned, List<JumpChat> recent) =>
         Taskbar.UpdateJumpList(
             pinned,
             recent,
@@ -2738,5 +2750,4 @@ public sealed partial class MainWindow : Window
             Strings.T("Recent chats"),
             Strings.T("New chat"),
             dark: !Theme.TaskbarIsLight());
-    }
 }

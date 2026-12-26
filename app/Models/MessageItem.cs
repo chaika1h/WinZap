@@ -3034,6 +3034,8 @@ public sealed partial class MessageItem : INotifyPropertyChanged
         var bitmap = new BitmapImage();
         // Decoded at the size it is drawn at, not the camera's.
         int decodeWidth = (int)Math.Ceiling(FillWidth * Math.Clamp(PixelsPerPoint, 1, 3));
+        // How wide it is, is only what its sender says; the engine keeps none
+        // too large to be decoded whole (core/src/shape.rs).
         if (Width > decodeWidth)
         {
             bitmap.DecodePixelWidth = decodeWidth;

@@ -82,15 +82,12 @@ internal static class VoiceTranscriber
     ];
 
     // sherpa-onnx's own build for Windows, from its NuGet package. The two
-    // files are pinned rather than the package: NuGet may sign it again.
+    // files are pinned (SpeechWorker.EngineFiles) rather than the package:
+    // NuGet may sign it again.
     private const string EngineVersion = "sherpa-onnx 2.0.4";
     private const string EngineUrl = "https://api.nuget.org/v3-flatcontainer/org.k2fsa.sherpa.onnx.runtime.win-x64/2.0.4/org.k2fsa.sherpa.onnx.runtime.win-x64.2.0.4.nupkg";
     private const long EngineSize = 9_050_858;
-    private static readonly (string Name, string Sha256)[] EngineFiles =
-    [
-        (SpeechWorker.RuntimeDll, "7f66f939a881baf4f46a2216496798edf4a1429878b646d12674aa62f27d8a25"),
-        (SpeechWorker.ApiDll, "ed3560d8abd22766f97c873c00e51701fa92be2a2b9a20646e21a8cde681fb6a"),
-    ];
+    private const long LargestEngineFile = 128L * 1024 * 1024;
 
     /// <summary>Written last into a finished folder: what it holds.</summary>
     private const string VersionFile = ".version";
@@ -117,7 +114,7 @@ internal static class VoiceTranscriber
     }
 
     private static string RootDir => Path.Combine(App.DataDir, "speech");
-    private static string EngineDir => Path.Combine(RootDir, "engine");
+    private static string EngineDir => SpeechWorker.EngineDir;
     private static string PackDir(Pack pack) => Path.Combine(RootDir, pack.Code);
     private static string CachePath => Path.Combine(RootDir, "transcripts.dat");
     private static string LegacyCachePath => Path.Combine(RootDir, "transcripts.json");
@@ -228,19 +225,22 @@ internal static class VoiceTranscriber
 
     private static async Task InstallEngineAsync(Action<long, double> report, CancellationToken ct)
     {
-        string package = EngineDir + ".nupkg";
+        string package = EngineDir + ".nupkg", staging = EngineDir + ".new";
         await DownloadVerifiedFileAsync(EngineUrl, package, null, (done, _, speed) => report(done, speed), ct);
         try
         {
-            string staging = EngineDir + ".new";
             TryDeleteDirectory(staging);
             Directory.CreateDirectory(staging);
             using (ZipArchive archive = ZipFile.OpenRead(package))
             {
-                foreach ((string name, string sha256) in EngineFiles)
+                foreach ((string name, string sha256) in SpeechWorker.EngineFiles)
                 {
                     ZipArchiveEntry entry = archive.GetEntry($"runtimes/win-x64/native/{name}")
                         ?? throw new InvalidDataException($"The speech engine's package has no {name}.");
+                    if (entry.Length > LargestEngineFile)
+                    {
+                        throw new InvalidDataException($"{name} of the speech engine is too large.");
+                    }
                     string path = Path.Combine(staging, name);
                     entry.ExtractToFile(path, overwrite: true);
                     await using FileStream file = File.OpenRead(path);
@@ -271,6 +271,8 @@ internal static class VoiceTranscriber
         finally
         {
             TryDeleteFile(package);
+            // Put in place it is gone by then; else half of it isn't left there.
+            TryDeleteDirectory(staging);
         }
     }
 
@@ -410,7 +412,6 @@ internal static class VoiceTranscriber
             StandardOutputEncoding = Encoding.UTF8,
         };
         start.ArgumentList.Add(SpeechWorker.Argument);
-        start.ArgumentList.Add(EngineDir);
         foreach (Pack pack in packs)
         {
             start.ArgumentList.Add(PackDir(pack));

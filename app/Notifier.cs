@@ -727,6 +727,15 @@ internal static class Notifier
         }
     }
 
+    /// <summary>All that said who wrote and what: WinZap is locked.</summary>
+    public static void ClearMessages()
+    {
+        if (_registered)
+        {
+            _ = AppNotificationManager.Default.RemoveByGroupAsync(Group);
+        }
+    }
+
     /// <summary>On quitting: a click on an old notification then starts
     /// WinZap again instead of reaching a process that is gone.</summary>
     public static void Unregister()

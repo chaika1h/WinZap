@@ -119,6 +119,12 @@ public sealed partial class MainWindow
         {
             return;
         }
+        if (_locked)
+        {
+            // The dialog it stepped aside for closed as WinZap was locked.
+            DropMediaWindow();
+            return;
+        }
         if (_mwLeaving && _mwFrame is { RenderTransform: ScaleTransform zoom } frame)
         {
             // Back before it was gone: it stays, from where it had got to.

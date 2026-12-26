@@ -357,7 +357,9 @@ public sealed partial class MainWindow
         _updateInstalling = true;
         try
         {
-            // Checked again off the UI thread: the file could have changed since it was downloaded.
+            // Checked again off the UI thread: the file could have changed since it was
+            // downloaded. Held meanwhile, so that it can't until it runs.
+            using FileStream held = File.OpenRead(installer);
             bool intact = await Task.Run(() => Updater.IsIntact(update, installer));
             if (_quitting)
             {

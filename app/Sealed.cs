@@ -62,6 +62,8 @@ internal static partial class Sealed
             }
             finally
             {
+                // What was unsealed isn't left lying in memory.
+                NativeMemory.Clear((void*)output.Data, (nuint)output.Size);
                 LocalFree(output.Data);
             }
         }

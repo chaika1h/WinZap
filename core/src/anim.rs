@@ -289,6 +289,12 @@ pub fn make_thumbnail(bytes: &[u8], max_side: u32) -> Option<Vec<u8>> {
 fn decode_still(bytes: &[u8]) -> Option<(Vec<u8>, usize, usize)> {
     let mut width: i32 = 0;
     let mut height: i32 = 0;
+    // Before the pixels are made room for: a few bytes can say 16383 by 16383.
+    // SAFETY: `bytes` is a valid slice, of which only the header is read.
+    let known = unsafe { webp::WebPGetInfo(bytes.as_ptr(), bytes.len(), &mut width, &mut height) };
+    if known == 0 || width as usize > MAX_SIDE || height as usize > MAX_SIDE {
+        return None;
+    }
     // SAFETY: `bytes` is a valid slice; libwebp allocates the decoded RGBA
     // buffer, which is copied and freed below with WebPFree.
     let decoded =

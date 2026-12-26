@@ -267,7 +267,8 @@ fn may_run_into(shown: &str, needle: &str) -> bool {
 fn fts_query(needle: &str) -> String {
     // Enough to leave few messages to check, however long the needle.
     const MOST: usize = 32;
-    let letters: Vec<char> = needle.chars().collect();
+    // A letter of none would end the query there.
+    let letters: Vec<char> = needle.chars().filter(|c| *c != '\0').collect();
     let mut asked: Vec<String> = Vec::new();
     for three in letters.windows(3) {
         let mut written = vec![String::new()];
@@ -541,8 +542,13 @@ pub struct QuotePhoto {
     pub video: bool,
 }
 
+/// A small preview, as the interface reads it; nothing for one that would be
+/// huge once decoded.
 fn base64_bytes<S: serde::Serializer>(bytes: &[u8], serializer: S) -> Result<S::Ok, S::Error> {
     use base64::Engine as _;
+    if !crate::shape::bearable(bytes, crate::shape::MOST_PREVIEW_PIXELS) {
+        return serializer.serialize_str("");
+    }
     serializer.serialize_str(&base64::engine::general_purpose::STANDARD.encode(bytes))
 }
 
@@ -4694,7 +4700,15 @@ impl Store {
     /// Merges a plaintext SQLite archive snapshot from memory into the live
     /// archive without writing any plaintext temp file to disk, rebuilds the
     /// FTS5 index, and returns `(messages_added, chats_added)`.
-    pub fn import_snapshot(&mut self, plain: &[u8]) -> Result<(u64, u64)> {
+    ///
+    /// `ours` says whether a file's path in it is one of this archive's own
+    /// media: any other is left out, as the archive opens, copies and deletes
+    /// what is at those paths.
+    pub fn import_snapshot(
+        &mut self,
+        plain: &[u8],
+        ours: &dyn Fn(&str) -> bool,
+    ) -> Result<(u64, u64)> {
         // Deserialize onto a separate unkeyed in-memory connection so SQLCipher
         // never attempts to apply the live archive's key to the plaintext snapshot.
         let mut incoming = Connection::open_in_memory()?;
@@ -4704,6 +4718,12 @@ impl Store {
             plain.len(),
             true,
         )?;
+        // Only its tables are read, whatever else was put in it.
+        use rusqlite::config::DbConfig;
+        incoming.set_db_config(DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true)?;
+        incoming.set_db_config(DbConfig::SQLITE_DBCONFIG_TRUSTED_SCHEMA, false)?;
+        incoming.set_db_config(DbConfig::SQLITE_DBCONFIG_ENABLE_TRIGGER, false)?;
+        incoming.set_db_config(DbConfig::SQLITE_DBCONFIG_ENABLE_VIEW, false)?;
 
         let result = (|| -> Result<(u64, u64)> {
             self.db.execute_batch("BEGIN IMMEDIATE;")?;
@@ -4764,8 +4784,18 @@ impl Store {
                 let mut changed: u64 = 0;
                 while let Some(row) = rows.next()? {
                     let mut values = Vec::with_capacity(common.len());
-                    for col in 0..common.len() {
-                        values.push(row.get::<_, rusqlite::types::Value>(col)?);
+                    for (col, name) in common.iter().enumerate() {
+                        let mut value = row.get::<_, rusqlite::types::Value>(col)?;
+                        if matches!(
+                            (table, *name),
+                            ("messages", "media_path") | ("sticker_files", "path")
+                        ) && let rusqlite::types::Value::Text(path) = &mut value
+                            && !path.is_empty()
+                            && !ours(path)
+                        {
+                            path.clear();
+                        }
+                        values.push(value);
                     }
                     changed +=
                         insert_stmt.execute(rusqlite::params_from_iter(values.iter()))? as u64;
@@ -7639,6 +7669,7 @@ mod tests {
                 ts: 1000,
                 kind: "text".into(),
                 text: "Historical archive message from old PC".into(),
+                media_path: "winzap/database.key".into(),
                 ..Message::default()
             })
             .unwrap();
@@ -7666,7 +7697,9 @@ mod tests {
         })
         .unwrap();
 
-        let (added_msgs, added_chats) = dest.import_snapshot(&opened).unwrap();
+        let (added_msgs, added_chats) = dest
+            .import_snapshot(&opened, &|path| path.contains("/media/"))
+            .unwrap();
         crate::backup::zeroize_vec(&mut opened);
         assert_eq!(added_msgs, 1);
         assert_eq!(added_chats, 0); // chat already existed

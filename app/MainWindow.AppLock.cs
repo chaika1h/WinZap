@@ -17,6 +17,10 @@ namespace WinZap;
 public sealed partial class MainWindow
 {
     private Grid? _lockScreen;
+    private PasswordBox? _lockPassword;
+    /// <summary>What was asked for while locked, done once it isn't: a
+    /// notification that was clicked.</summary>
+    private Action? _whenUnlocked;
     private bool _locked;
     private long _lastActiveMs = Environment.TickCount64;
     private DispatcherTimer? _lockTimer;
@@ -40,6 +44,21 @@ public sealed partial class MainWindow
             }
         };
         Root.KeyboardAccelerators.Add(shortcut);
+        // The lock covers the window but not its controls: the Tab key, or
+        // code that puts the keyboard in the message box, would still reach
+        // them. While locked it goes nowhere but the lock's own page.
+        Root.GettingFocus += (_, args) =>
+        {
+            if (!_locked || _lockScreen is null || args.NewFocusedElement is not DependencyObject next || IsInside(next, _lockScreen))
+            {
+                return;
+            }
+            if (_lockPassword is null || !args.TrySetNewFocusedElement(_lockPassword))
+            {
+                args.TryCancel();
+            }
+            args.Handled = true;
+        };
         Root.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler((_, _) => { if (AppLockOn) _lastActiveMs = Environment.TickCount64; }), true);
         Root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler((_, _) => { if (AppLockOn) _lastActiveMs = Environment.TickCount64; }), true);
         _lockTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };
@@ -83,16 +102,11 @@ public sealed partial class MainWindow
             return;
         }
         _locked = true;
-        // A dialog is over everything in the window, this too: it closes, and
-        // the camera with one that has it on.
-        // (Locked as it starts, there is nothing in the window yet.)
-        if (Root.XamlRoot is { } root)
-        {
-            foreach (Microsoft.UI.Xaml.Controls.Primitives.Popup popup in VisualTreeHelper.GetOpenPopupsForXamlRoot(root))
-            {
-                (popup.Child as ContentDialog)?.Hide();
-            }
-        }
+        CloseWhatIsOver();
+        // What they said is on Windows' own list, and who wrote in the
+        // taskbar's.
+        Notifier.ClearMessages();
+        ClearTaskbarJumpList();
         ShutLockedChats();
         _lockScreen ??= BuildLockScreen();
         if (!Root.Children.Contains(_lockScreen))
@@ -102,10 +116,34 @@ public sealed partial class MainWindow
         _lockScreen.Visibility = Visibility.Visible;
         LayOutSettings();
         SyncMicaOverlayBackdrop();
-        if (FindAll<PasswordBox>(_lockScreen).FirstOrDefault() is PasswordBox box)
+        if (_lockPassword is { } box)
         {
             box.Password = "";
             DispatcherQueue.TryEnqueue(() => box.Focus(FocusState.Programmatic));
+        }
+    }
+
+    /// <summary>Dialogs, menus and the Media window are over everything in the
+    /// window, the lock too: they close, and the camera with one that has it
+    /// on. (Locked as it starts, there is nothing in the window yet.)</summary>
+    private void CloseWhatIsOver()
+    {
+        _viewerBackToMedia = false;
+        DropMediaWindow();
+        if (Root.XamlRoot is not { } root)
+        {
+            return;
+        }
+        foreach (Microsoft.UI.Xaml.Controls.Primitives.Popup popup in VisualTreeHelper.GetOpenPopupsForXamlRoot(root))
+        {
+            if (popup.Child is ContentDialog dialog)
+            {
+                dialog.Hide();
+            }
+            else
+            {
+                popup.IsOpen = false;
+            }
         }
     }
 
@@ -120,11 +158,18 @@ public sealed partial class MainWindow
         LayOutSettings();
         SyncMicaOverlayBackdrop();
         CheckDueReminders();
+        ScheduleJumpListRefresh();
+        // What was asked for meanwhile.
+        Action? then = _whenUnlocked;
+        _whenUnlocked = null;
+        then?.Invoke();
+        RetryWaitingLink();
+        RetryPendingReminderJump();
     }
 
     private Grid BuildLockScreen()
     {
-        var screen = new Grid { Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
+        var screen = new Grid { Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), TabFocusNavigation = KeyboardNavigationMode.Cycle };
         Grid.SetRowSpan(screen, 99);
         Grid.SetColumnSpan(screen, 99);
         Canvas.SetZIndex(screen, 1000);
@@ -145,6 +190,9 @@ public sealed partial class MainWindow
         });
         var password = new PasswordBox { PlaceholderText = Strings.T("Password") };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(password, Strings.T("Password"));
+        // Locked as it starts, it isn't there to type in until now.
+        password.Loaded += (_, _) => password.Focus(FocusState.Programmatic);
+        _lockPassword = password;
         var wrong = new TextBlock
         {
             Text = Strings.T("Incorrect password. Try again."),

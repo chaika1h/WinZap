@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
@@ -13,11 +14,25 @@ namespace WinZap;
 /// </summary>
 internal static unsafe class SpeechWorker
 {
-    /// <summary>Followed by the engine's folder and each language's.</summary>
+    /// <summary>Followed by each language's folder. The engine is only ever
+    /// WinZap's own.</summary>
     public const string Argument = "--speech-worker";
 
     public const string RuntimeDll = "onnxruntime.dll";
     public const string ApiDll = "sherpa-onnx-c-api.dll";
+
+    /// <summary>Where the engine is (the folder App.DataDir names; nothing of
+    /// the app itself is started in this process).</summary>
+    public static string EngineDir { get; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinZap", "speech", "engine");
+
+    /// <summary>What it is made of, checked as it is installed and each time
+    /// it is loaded.</summary>
+    public static readonly (string Name, string Sha256)[] EngineFiles =
+    [
+        (RuntimeDll, "7f66f939a881baf4f46a2216496798edf4a1429878b646d12674aa62f27d8a25"),
+        (ApiDll, "ed3560d8abd22766f97c873c00e51701fa92be2a2b9a20646e21a8cde681fb6a"),
+    ];
 
     public static int Run(string[] args)
     {
@@ -32,7 +47,7 @@ internal static unsafe class SpeechWorker
                 json.WriteStartObject();
                 try
                 {
-                    languages ??= Load(args[0], args[1..]);
+                    languages ??= Load(args);
                     json.WriteString("text", Transcribe(languages, path));
                 }
                 catch (Exception error)
@@ -48,12 +63,32 @@ internal static unsafe class SpeechWorker
         return 0;
     }
 
-    private static Speech[] Load(string engineDir, string[] packDirs)
+    private static Speech[] Load(string[] packDirs)
     {
         // By its whole path, before the one that needs it: Windows then takes
         // this onnxruntime.dll, not another of that name.
-        NativeLibrary.Load(Path.Combine(engineDir, RuntimeDll));
-        var api = new Api(NativeLibrary.Load(Path.Combine(engineDir, ApiDll)));
+        // Held as they are while they are checked and loaded: what runs is
+        // what was checked, not what was put there since it was installed.
+        var held = new List<FileStream>();
+        Api api;
+        try
+        {
+            foreach ((string name, string sha256) in EngineFiles)
+            {
+                FileStream file = File.OpenRead(Path.Combine(EngineDir, name));
+                held.Add(file);
+                if (!Convert.ToHexString(SHA256.HashData(file)).Equals(sha256, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidDataException($"{name} isn't the speech engine's.");
+                }
+            }
+            NativeLibrary.Load(Path.Combine(EngineDir, RuntimeDll));
+            api = new Api(NativeLibrary.Load(Path.Combine(EngineDir, ApiDll)));
+        }
+        finally
+        {
+            held.ForEach(file => file.Dispose());
+        }
         var languages = new Speech[packDirs.Length];
         Parallel.For(0, packDirs.Length, i => languages[i] = new Speech(api, packDirs[i]));
         return languages;

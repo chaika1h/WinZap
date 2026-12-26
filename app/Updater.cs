@@ -44,7 +44,7 @@ internal static partial class Updater
 
     public static bool Enabled => Keys.Token.Length > 0 && Keys.PublicKey.Length > 0;
 
-    private static readonly HttpClient Api = new() { Timeout = TimeSpan.FromSeconds(20) };
+    private static readonly HttpClient Api = new() { Timeout = TimeSpan.FromSeconds(20), MaxResponseContentBufferSize = 4 * 1024 * 1024 };
     private static readonly HttpClient Files = new() { Timeout = Timeout.InfiniteTimeSpan };
 
     public static Version Current { get; } = typeof(Updater).Assembly.GetName().Version is Version v
@@ -350,6 +350,11 @@ internal static partial class Updater
     // on a redirect), as that store wants.
     private static HttpRequestMessage Request(string url, string accept)
     {
+        // The token goes to GitHub, whatever address a release names.
+        if (!url.StartsWith("https://api.github.com/", StringComparison.Ordinal))
+        {
+            throw new InvalidDataException("A release names an address that isn't GitHub's.");
+        }
         var ask = new HttpRequestMessage(HttpMethod.Get, url);
         ask.Headers.UserAgent.Add(new ProductInfoHeaderValue("WinZap", Current.ToString(3)));
         ask.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(accept));

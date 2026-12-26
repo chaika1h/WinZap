@@ -162,6 +162,11 @@ public sealed partial class MainWindow
         Notifier.Invoked += (chat, action, reply) => DispatcherQueue.TryEnqueue(() => NotificationUsed(chat, action, reply));
         Notifier.Removed += ClearNotifyState;
         Notifier.Register(AssetPath("WinZap-256.png"));
+        if (AppLockOn)
+        {
+            // From when it last ran.
+            Notifier.ClearMessages();
+        }
     }
 
     // --- navigation ----------------------------------------------------------
@@ -1480,6 +1485,24 @@ public sealed partial class MainWindow
         if (action == "reminder")
         {
             OpenReminderMessage(chat, reply ?? "");
+            return;
+        }
+        if (_locked)
+        {
+            // One from before it was locked. An answer isn't sent by whoever
+            // is at the PC now: it waits in the box for the one who unlocks.
+            ShowFromBackground();
+            if (action != "mark_read")
+            {
+                _whenUnlocked = () =>
+                {
+                    OpenChatById(chat);
+                    if (reply is { Length: > 0 })
+                    {
+                        InsertIntoComposer(reply);
+                    }
+                };
+            }
             return;
         }
         if (action == "mark_read")

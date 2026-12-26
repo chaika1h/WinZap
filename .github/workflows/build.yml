@@ -43,6 +43,5 @@ jobs:
           name: WinZap-windows-x64
           path: dist
           if-no-files-found: error
-          # Each build is about 95 MB and a private repository's storage is
-          # small: a build is only kept long enough to download it.
+          # Each build is about 95 MB: it is only kept long enough to download it.
           retention-days: 3

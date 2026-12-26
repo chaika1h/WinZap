@@ -339,8 +339,14 @@ fn dpapi(bytes: &[u8], protect: bool) -> Result<Vec<u8>, String> {
     // SAFETY: Windows' output buffer of `cbData` bytes, copied then freed.
     let result =
         unsafe { std::slice::from_raw_parts(output.pbData, output.cbData as usize) }.to_vec();
-    // SAFETY: allocated by Windows for this call.
-    unsafe { LocalFree(output.pbData as HLOCAL) };
+    // SAFETY: allocated by Windows for this call. Cleared first, by writes that
+    // aren't left out for never being read: the archive's key may be in it.
+    unsafe {
+        for at in 0..output.cbData as usize {
+            output.pbData.add(at).write_volatile(0);
+        }
+        LocalFree(output.pbData as HLOCAL);
+    }
     Ok(result)
 }
 
