@@ -20,7 +20,9 @@ public sealed partial class MainWindow
         private readonly SendFrame _film = new();
         private readonly Canvas _filmLayer = new();
         private readonly Grid _upright = new() { RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5) };
-        private readonly RotateTransform _filmTurn = new();
+        private readonly CompositeTransform _filmTurn = new();
+        /// <summary>The video's own size, as it was filmed.</summary>
+        private (double Wide, double High) _filmSize = (1, 1);
         private readonly Image _poster = new() { Stretch = Stretch.Uniform };
         private readonly MediaPlayer _player = new() { AutoPlay = false };
         private MediaPlayerElement _screen = null!;
@@ -31,7 +33,7 @@ public sealed partial class MainWindow
         private Button _play = null!;
         private Microsoft.UI.Xaml.Shapes.Path _playShape = null!;
         private StackPanel _filmWords = null!;
-        private TextBlock _filmTime = null!, _filmSize = null!;
+        private TextBlock _filmTime = null!, _filmBytes = null!;
         private int _videoTools;
         private SendTool _sound = null!, _gif = null!, _onceVideo = null!, _rotateVideo = null!;
 
@@ -59,12 +61,14 @@ public sealed partial class MainWindow
                 Stretch = Stretch.Uniform,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 VerticalAlignment = VerticalAlignment.Stretch,
-                Opacity = 0,
             };
             _screen.SetMediaPlayer(_player);
             _upright.RenderTransform = _filmTurn;
-            _upright.Children.Add(_poster);
+            // Its first frame lies over the player until that has drawn one
+            // itself (Uncover): before it has, there is nothing there, not
+            // even what is under it.
             _upright.Children.Add(_screen);
+            _upright.Children.Add(_poster);
             _filmLayer.Children.Add(_upright);
             var click = new Border { Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
             Cursors.Clickable(click);
@@ -97,8 +101,8 @@ public sealed partial class MainWindow
                 }
             };
             _filmTime = InfoPieces.Words("", 12.5);
-            _filmSize = InfoPieces.Words("", 12.5, second: true);
-            _filmWords = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { _filmTime, _filmSize } };
+            _filmBytes = InfoPieces.Words("", 12.5, second: true);
+            _filmWords = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { _filmTime, _filmBytes } };
             ToolTipService.SetToolTip(_filmWords, Strings.T("Drag the handles to trim. Keys: Space play, ←/→ step, I/O set start/end"));
             _filmRow = new Grid { MaxWidth = 720, ColumnSpacing = 10, RowSpacing = 6, Margin = new Thickness(16, 0, 16, 12), Children = { _play, _trim.View, _filmWords } };
             _filmRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -153,14 +157,22 @@ public sealed partial class MainWindow
         private FrameworkElement ShowVideo(MediaDraft item)
         {
             bool sideways = item.Rotation / 90 % 2 != 0;
-            _filmTurn.Angle = item.Rotation;
+            _filmTurn.Rotation = item.Rotation;
+            _filmSize = (Math.Max(1, item.OriginalWidth), Math.Max(1, item.OriginalHeight));
             _poster.Source = item.OriginalPreview;
             _film.Shape(sideways ? item.OriginalHeight : item.OriginalWidth, sideways ? item.OriginalWidth : item.OriginalHeight);
             bool cut = item.CanCut;
             _trim.Put(item.OriginalDurationSeconds, item.TrimStart, item.TrimEnd, item.AsGif ? VideoEditor.MaxGifSeconds : double.PositiveInfinity, cut);
             if (!_settling && item.SourceFile is StorageFile file)
             {
-                Load(file.Path, item.TrimStart);
+                if (_changing)
+                {
+                    LoadSoon(item, file.Path);
+                }
+                else
+                {
+                    Load(file.Path, item.TrimStart);
+                }
                 if (cut && !ReferenceEquals(_framesOf, item))
                 {
                     _framesOf = item;
@@ -172,14 +184,20 @@ public sealed partial class MainWindow
             return _film.View;
         }
 
-        /// <summary>The video upright in the middle of what it fills once it
-        /// is turned: as wide as that is high, if that is a quarter.</summary>
+        /// <summary>The video in the middle of what it fills once it is
+        /// turned. Its own size is that of the video as it was filmed, however
+        /// it is turned, and only drawn turned and smaller: its surface takes a
+        /// few frames to be made in another size, and till then the video
+        /// stood in a corner of its frame.</summary>
         private void PlaceFilm()
         {
-            bool sideways = _filmTurn.Angle / 90 % 2 != 0;
-            (_upright.Width, _upright.Height) = sideways ? (_film.Height, _film.Width) : (_film.Width, _film.Height);
-            Canvas.SetLeft(_upright, (_film.Width - _upright.Width) / 2);
-            Canvas.SetTop(_upright, (_film.Height - _upright.Height) / 2);
+            (double wide, double high) = _film.Fit(_filmSize.Wide, _filmSize.High);
+            bool sideways = _filmTurn.Rotation / 90 % 2 != 0;
+            (_upright.Width, _upright.Height) = (wide, high);
+            _filmTurn.ScaleX = (sideways ? _film.Height : _film.Width) / wide;
+            _filmTurn.ScaleY = (sideways ? _film.Width : _film.Height) / high;
+            Canvas.SetLeft(_upright, (_film.Width - wide) / 2);
+            Canvas.SetTop(_upright, (_film.Height - high) / 2);
         }
 
         private int VideoTools(MediaDraft item)
@@ -226,7 +244,7 @@ public sealed partial class MainWindow
                 ? "~" + Size(VideoEditor.EstimateRenderedBytes(
                     item.OriginalFileSize, item.OriginalDurationSeconds, taken, item.OriginalWidth, item.OriginalHeight, item.Muted, item.AsGif))
                 : Size(item.OriginalFileSize);
-            _filmSize.Text = cut ? $"{Strings.F($"{taken:0.0} s")} · {size}" : size;
+            _filmBytes.Text = cut ? $"{Strings.F($"{taken:0.0} s")} · {size}" : size;
         }
 
         /// <summary>A video's strip of frames: made once, and kept while the
@@ -241,6 +259,33 @@ public sealed partial class MainWindow
         }
 
         // --- playing it ----------------------------------------------------------------------
+
+        /// <summary>A video come to from another file: its player is made
+        /// ready once it has slid in, over which that stumbled.</summary>
+        private async void LoadSoon(MediaDraft item, string path)
+        {
+            await Task.Delay(Motion.Slow + 50);
+            if (!_closed && ReferenceEquals(Item, item) && _loaded.Length == 0)
+            {
+                Load(path, _whenOpened ?? item.TrimStart);
+            }
+        }
+
+        /// <summary>The picture over the player goes once the player has
+        /// drawn its own first frame. Nothing says when that is: a moment
+        /// after it is where it was sent.</summary>
+        private async void Uncover(string path)
+        {
+            for (int waits = 0; waits < 12 && _seek.Busy; waits++)
+            {
+                await Task.Delay(50);
+            }
+            await Task.Delay(250);
+            if (!_closed && path == _loaded && _opened)
+            {
+                Motion.Fade(_poster, 0, Motion.Normal, Motion.EasyEase);
+            }
+        }
 
         private void Load(string path, double from)
         {
@@ -281,9 +326,7 @@ public sealed partial class MainWindow
             }
             if (Item is { Kind: "video" })
             {
-                // Over its first frame (the same picture), faded in: it
-                // appeared at once, a blink.
-                Motion.Fade(_screen, 1, Motion.Fast, Motion.DecelerateMid);
+                Uncover(_loaded);
             }
             SyncListen();
         }
@@ -294,8 +337,8 @@ public sealed partial class MainWindow
             _whenOpened = null;
             _tick.Stop();
             _seek.Forget();
-            Motion.Cancel(_screen);
-            _screen.Opacity = 0;
+            Motion.Cancel(_poster);
+            _poster.Opacity = 1;
             try
             {
                 _player.Pause();

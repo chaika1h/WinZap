@@ -83,6 +83,8 @@ public sealed partial class MainWindow
         /// <summary>Until the page is in, a video waits to load: setting
         /// Windows' video up the first time made its entrance skip.</summary>
         private bool _settling = true;
+        /// <summary>Going from one file to another, just now.</summary>
+        private bool _changing;
 
         private MediaDraft? Item => _selected >= 0 && _selected < _drafts.Count ? _drafts[_selected] : null;
 
@@ -391,7 +393,7 @@ public sealed partial class MainWindow
             {
                 return;
             }
-            bool another = _shown is not null && !ReferenceEquals(_shown, item);
+            bool another = _changing = _shown is not null && !ReferenceEquals(_shown, item);
             if (!ReferenceEquals(_shown, item))
             {
                 _photo.Settle();
@@ -411,6 +413,7 @@ public sealed partial class MainWindow
                 part.Visibility = part == view ? Visibility.Visible : Visibility.Collapsed;
             }
             _filmRow.Visibility = item.Kind == "video" ? Visibility.Visible : Visibility.Collapsed;
+            _changing = false;
             if (another)
             {
                 Motion.DrillIn(view, back: _selected < _shownAt);

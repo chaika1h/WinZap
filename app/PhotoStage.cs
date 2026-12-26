@@ -64,6 +64,9 @@ internal sealed class PhotoStage
     private Point _from;
     private MarkupRect _fromCrop;
     private CropSide _side;
+    /// <summary>Where the hand moving the crop's frame has got to since the
+    /// frame was last drawn.</summary>
+    private Point? _cropTo;
     private List<MarkupPoint>? _line;
     private Polyline? _drawing;
     private Rectangle? _box;
@@ -316,9 +319,14 @@ internal sealed class PhotoStage
 
     // --- the crop's frame -------------------------------------------------------------
 
+    /// <summary>What the frame is made of, made once and then only moved:
+    /// a mouse tells of its every step, up to a thousand a second, and made
+    /// anew at each of them the frame stood still while the mouse went on.</summary>
+    private readonly List<Rectangle> _pieces = [];
+
     private void DrawCrop()
     {
-        _crop.Children.Clear();
+        _crop.Visibility = _tool == PhotoTool.Crop ? Visibility.Visible : Visibility.Collapsed;
         if (_tool != PhotoTool.Crop)
         {
             return;
@@ -326,42 +334,66 @@ internal sealed class PhotoStage
         double wide = _frame.Width, high = _frame.Height;
         MarkupRect crop = _edits.Crop;
         double left = crop.X * wide, top = crop.Y * high, across = crop.W * wide, down = crop.H * high;
-        void Add(double x, double y, double w, double h, Brush fill)
+        int at = 0;
+        void Piece(double x, double y, double w, double h, Brush fill)
         {
-            if (w > 0 && h > 0)
+            if (at == _pieces.Count)
             {
-                var piece = new Rectangle { Width = w, Height = h, Fill = fill };
-                Canvas.SetLeft(piece, x);
-                Canvas.SetTop(piece, y);
-                _crop.Children.Add(piece);
+                var made = new Rectangle { Fill = fill };
+                _pieces.Add(made);
+                _crop.Children.Add(made);
             }
+            Rectangle piece = _pieces[at++];
+            piece.Width = Math.Max(0, w);
+            piece.Height = Math.Max(0, h);
+            Canvas.SetLeft(piece, x);
+            Canvas.SetTop(piece, y);
         }
-        Add(0, 0, wide, top, Veil);
-        Add(0, top + down, wide, high - top - down, Veil);
-        Add(0, top, left, down, Veil);
-        Add(left + across, top, wide - left - across, down, Veil);
+        Piece(0, 0, wide, top, Veil);
+        Piece(0, top + down, wide, high - top - down, Veil);
+        Piece(0, top, left, down, Veil);
+        Piece(left + across, top, wide - left - across, down, Veil);
         for (int third = 1; third < 3; third++)
         {
-            Add(left + (across * third / 3), top, 1, down, Thirds);
-            Add(left, top + (down * third / 3), across, 1, Thirds);
+            Piece(left + (across * third / 3), top, 1, down, Thirds);
+            Piece(left, top + (down * third / 3), across, 1, Thirds);
         }
-        Add(left, top, across, 1, White);
-        Add(left, top + down - 1, across, 1, White);
-        Add(left, top, 1, down, White);
-        Add(left + across - 1, top, 1, down, White);
+        Piece(left, top, across, 1, White);
+        Piece(left, top + down - 1, across, 1, White);
+        Piece(left, top, 1, down, White);
+        Piece(left + across - 1, top, 1, down, White);
         // Its corners, thick, inside it: at the photo's edge they would be cut off.
         const double thick = 4;
         double arm = Math.Min(22, Math.Min(across, down) / 3);
-        foreach (double x in new[] { left, left + across - arm })
+        for (int corner = 0; corner < 4; corner++)
         {
-            Add(x, top, arm, thick, White);
-            Add(x, top + down - thick, arm, thick, White);
+            double x = corner % 2 == 0 ? left : left + across, y = corner < 2 ? top : top + down;
+            double inX = corner % 2 == 0 ? 0 : 1, inY = corner < 2 ? 0 : 1;
+            Piece(x - (inX * arm), y - (inY * thick), arm, thick, White);
+            Piece(x - (inX * thick), y - (inY * arm), thick, arm, White);
         }
-        foreach (double y in new[] { top, top + down - arm })
+    }
+
+    /// <summary>The frame where the hand is now, once for every picture the
+    /// screen shows.</summary>
+    private void CropFrame(object? sender, object args) => FollowHand();
+
+    private void FollowHand()
+    {
+        if (_cropTo is not Point at)
         {
-            Add(left, y, thick, arm, White);
-            Add(left + across - thick, y, thick, arm, White);
+            return;
         }
+        _cropTo = null;
+        _edits = _edits with
+        {
+            Crop = PhotoEdits.Dragged(
+                _fromCrop, _side,
+                (at.X - _from.X) / _frame.Width, (at.Y - _from.Y) / _frame.Height,
+                _edits.Shape, Aspect,
+                Smallest / _frame.Width, Smallest / _frame.Height),
+        };
+        DrawCrop();
     }
 
     private CropSide SideAt(Point at)
@@ -440,6 +472,10 @@ internal sealed class PhotoStage
         }
         _pointer = args.Pointer;
         args.Handled = true;
+        if (_tool == PhotoTool.Crop)
+        {
+            CompositionTarget.Rendering += CropFrame;
+        }
         Rect whole = Whole;
         if (_tool is PhotoTool.Draw or PhotoTool.Highlight)
         {
@@ -490,15 +526,7 @@ internal sealed class PhotoStage
         }
         else if (_tool == PhotoTool.Crop)
         {
-            _edits = _edits with
-            {
-                Crop = PhotoEdits.Dragged(
-                    _fromCrop, _side,
-                    (at.X - _from.X) / _frame.Width, (at.Y - _from.Y) / _frame.Height,
-                    _edits.Shape, Aspect,
-                    Smallest / _frame.Width, Smallest / _frame.Height),
-            };
-            DrawCrop();
+            _cropTo = at;
         }
     }
 
@@ -508,6 +536,7 @@ internal sealed class PhotoStage
         {
             return;
         }
+        FollowHand();
         MarkupPoint from = OnPhoto(_from), to = OnPhoto(args.GetCurrentPoint(_hand).Position);
         List<MarkupPoint>? line = _line;
         bool box = _box is not null;
@@ -548,6 +577,7 @@ internal sealed class PhotoStage
         {
             return;
         }
+        FollowHand();
         bool crop = _tool == PhotoTool.Crop && _fromCrop != _edits.Crop;
         Forget();
         if (crop)
@@ -562,6 +592,8 @@ internal sealed class PhotoStage
 
     private void Forget()
     {
+        CompositionTarget.Rendering -= CropFrame;
+        _cropTo = null;
         _pointer = null;
         _line = null;
         _drawing = null;

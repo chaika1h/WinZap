@@ -23,7 +23,6 @@ internal sealed class SendFrame
     private const double Least = 240;
 
     private readonly Grid _card;
-    private readonly RectangleClip _cut;
     private readonly CompositeTransform _spin = new();
     private double _wide = 1, _high = 1;
     private Action? _turning;
@@ -32,12 +31,20 @@ internal sealed class SendFrame
     {
         Inside = new Grid { CornerRadius = new CornerRadius(Corner) };
         // A video draws on a surface of its own, which the rounded corners
-        // above may leave square: this cuts everything in it.
+        // above may leave square: this cuts everything in it. As large as it
+        // is drawn, by itself: set from here, it could be of another size for
+        // a frame than what it cuts.
         var cut = new Grid { Children = { Inside } };
         Visual visual = ElementCompositionPreview.GetElementVisual(cut);
-        _cut = visual.Compositor.CreateRectangleClip();
-        _cut.TopLeftRadius = _cut.TopRightRadius = _cut.BottomLeftRadius = _cut.BottomRightRadius = new Vector2(Corner);
-        visual.Clip = _cut;
+        RectangleClip clip = visual.Compositor.CreateRectangleClip();
+        clip.TopLeftRadius = clip.TopRightRadius = clip.BottomLeftRadius = clip.BottomRightRadius = new Vector2(Corner);
+        foreach ((string edge, string size) in new[] { ("Right", "it.Size.X"), ("Bottom", "it.Size.Y") })
+        {
+            ExpressionAnimation follow = visual.Compositor.CreateExpressionAnimation(size);
+            follow.SetReferenceParameter("it", visual);
+            clip.StartAnimation(edge, follow);
+        }
+        visual.Clip = clip;
         Badges = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -97,7 +104,8 @@ internal sealed class SendFrame
         Place();
     }
 
-    private (double Width, double Height) Fit(double wide, double high)
+    /// <summary>How large something of this shape is here.</summary>
+    public (double Width, double Height) Fit(double wide, double high)
     {
         double scale = Math.Min(
             Math.Min(View.ActualWidth / wide, View.ActualHeight / high),
@@ -113,7 +121,6 @@ internal sealed class SendFrame
         }
         (Width, Height) = Fit(_wide, _high);
         (_card.Width, _card.Height) = (Width, Height);
-        (_cut.Right, _cut.Bottom) = ((float)Width, (float)Height);
         Placed?.Invoke();
     }
 
@@ -148,7 +155,9 @@ internal sealed class SendFrame
                 End();
             }
         };
-        story.Begin();
+        // Its time counts from when it is seen: begun at once, a busy moment
+        // (a video's surface, made ready) took all of it, and it only jumped.
+        Motion.BeginAfterLayout(_card, story, () => _turning == End);
     }
 
     /// <summary>A turn still going on is done at once.</summary>
