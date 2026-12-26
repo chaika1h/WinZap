@@ -136,7 +136,7 @@ The engine's tests run on any system:
 cargo test --locked --manifest-path core/Cargo.toml
 ```
 
-How versions, updates and licenses are kept is in [docs/RELEASING.md](docs/RELEASING.md).
+How versions, updates and licenses are kept is in [docs/RELEASING.md](docs/RELEASING.md). What to know before changing the code is in [AGENTS.md](AGENTS.md), written for coding agents but as good for people.
 
 ### Checking the installer
 
