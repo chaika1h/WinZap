@@ -125,7 +125,10 @@ public sealed partial class MainWindow : Window
         _ = LoadSpeakerAsync();
         GifPlayer.AutoDownloadEnabled = _settings.AutoDownloadVideos;
         StartAppLock();
-        Startup.FollowMove(_settings.StartInTray);
+        if (!App.Demo)
+        {
+            Startup.FollowMove(_settings.StartInTray);
+        }
         // The words written in XAML, in the language in use; rows and menus
         // made later get theirs as they come.
         Strings.Translate(Root);

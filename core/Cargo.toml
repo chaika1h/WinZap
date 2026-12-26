@@ -9,6 +9,11 @@ description = "WhatsApp engine of WinZap: wraps whatsapp-rust behind a small C i
 name = "winzap_core"
 crate-type = ["cdylib", "rlib"]
 
+[features]
+# Invented people and chats in place of WhatsApp, for pictures of WinZap
+# (src/engine/demo.rs). In no release: only `build.ps1 -Demo` turns it on.
+demo = []
+
 [dependencies]
 anyhow = "1"
 # The library's hooks are async traits (see engine/save_first.rs).

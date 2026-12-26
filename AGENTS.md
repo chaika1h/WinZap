@@ -53,6 +53,7 @@ cargo test --locked --manifest-path installer/Cargo.toml
 
 - Commands go in as JSON and events come out as JSON (`src/lib.rs`). What the archive holds is in `src/store.rs`, what speaks WhatsApp in `src/engine/`.
 - A change in what it does comes with a test.
+- The demo (`src/engine/demo.rs`, the `demo` feature) is for [pictures](docs/SCREENSHOTS.md): nothing of it goes in a release, and it opens no folder but its own, since it empties the archive there.
 - What comes from the network is not to be trusted: limit its size before keeping or decoding it, and no `unwrap` on it.
 - `vendor/libsqlite3-sys` is changed on purpose. Read its `WINZAP.md` first.
 - `Cargo.lock` changes only with a dependency. After any change of dependencies, NuGet's too, run `python tools/notices.py`.

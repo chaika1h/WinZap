@@ -2,6 +2,7 @@
 /app/bin/
 /app/obj/
 /dist/
+/dist-demo/
 # A ready-made winzap_core.dll, to build the app without Rust.
 /prebuilt/
 .vs/

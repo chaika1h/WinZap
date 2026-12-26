@@ -19,6 +19,8 @@ mod common;
 mod communities;
 mod compose;
 mod content;
+#[cfg(feature = "demo")]
+mod demo;
 mod group_admin;
 mod group_sound;
 mod history;
@@ -2905,6 +2907,10 @@ impl Engine {
     }
 
     async fn start_bot(&mut self) {
+        #[cfg(feature = "demo")]
+        if self.start_demo() {
+            return;
+        }
         self.status("connecting", "");
         let bot = match self.build_bot(true).await {
             // Should the library ever refuse to wait for WinZap's saves,
@@ -6197,6 +6203,12 @@ impl Engine {
                 chat,
                 subtitle: &subtitle,
                 others: members.len(),
+            });
+        } else if cfg!(feature = "demo") {
+            self.emit.emit(&Event::Presence {
+                id: chat,
+                online: true,
+                last_seen: None,
             });
         } else if let Some(client) = self.client.clone()
             && self.connected

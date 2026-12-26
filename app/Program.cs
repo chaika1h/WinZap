@@ -36,7 +36,7 @@ public static class Program
     private static bool HandedToRunningInstance()
     {
         AppActivationArguments activation = AppInstance.GetCurrent().GetActivatedEventArgs();
-        AppInstance main = AppInstance.FindOrRegisterForKey("WinZap.Main");
+        AppInstance main = AppInstance.FindOrRegisterForKey(App.Demo ? "WinZap.Demo" : "WinZap.Main");
         if (main.IsCurrent)
         {
             main.Activated += (_, again) => App.ActivatedAgain(again);

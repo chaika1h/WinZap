@@ -48,6 +48,13 @@
     <Product>WinZap</Product>
   </PropertyGroup>
 
+  <!-- build.ps1 -Demo: invented chats, for pictures of WinZap. What it makes
+       stays apart, so none of it is taken for WinZap's own. -->
+  <PropertyGroup Condition="'$(Demo)' == 'true'">
+    <DefineConstants>$(DefineConstants);DEMO</DefineConstants>
+    <IntermediateOutputPath>obj\demo\</IntermediateOutputPath>
+  </PropertyGroup>
+
   <ItemGroup>
     <Content Include="Assets\WinZap.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Assets\WinZap-256.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
@@ -96,13 +103,13 @@
   </Target>
   <!-- The updater's key (Updater.cs): the public half of the one that signs
        the installers, read at build time from a folder outside the
-       repository. A build without it, anyone else's, has no updater. The
+       repository. A build without it (anyone else's, the demo) has no updater. The
        folder is made by build.ps1 -NewSigningKey (see its notes). -->
   <PropertyGroup>
     <WinZapReleaseDir Condition="'$(WinZapReleaseDir)' == ''">$(USERPROFILE)\.winzap-release</WinZapReleaseDir>
   </PropertyGroup>
   <Target Name="WinZapUpdateKey" BeforeTargets="BeforeBuild;CoreCompile">
-    <ReadLinesFromFile File="$(WinZapReleaseDir)\signing-public.txt" Condition="Exists('$(WinZapReleaseDir)\signing-public.txt')">
+    <ReadLinesFromFile File="$(WinZapReleaseDir)\signing-public.txt" Condition="'$(Demo)' != 'true' And Exists('$(WinZapReleaseDir)\signing-public.txt')">
       <Output TaskParameter="Lines" PropertyName="_WinZapUpdateKey" />
     </ReadLinesFromFile>
     <PropertyGroup>
@@ -149,7 +156,8 @@
        ..\core when there is one, else the ready-made one in ..\prebuilt. -->
   <PropertyGroup>
     <EngineDll>..\core\target\release\winzap_core.dll</EngineDll>
-    <EngineDll Condition="!Exists('$(EngineDll)')">..\prebuilt\winzap_core.dll</EngineDll>
+    <EngineDll Condition="'$(Demo)' == 'true'">..\core\target\demo\release\winzap_core.dll</EngineDll>
+    <EngineDll Condition="'$(Demo)' != 'true' And !Exists('$(EngineDll)')">..\prebuilt\winzap_core.dll</EngineDll>
   </PropertyGroup>
 
   <ItemGroup Condition="Exists('$(EngineDll)')">

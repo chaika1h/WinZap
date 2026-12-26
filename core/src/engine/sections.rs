@@ -759,6 +759,10 @@ impl Engine {
     // --- profile ---------------------------------------------------------
 
     pub(super) fn get_profile(&mut self) {
+        #[cfg(feature = "demo")]
+        if self.client.is_none() {
+            return self.demo_profile();
+        }
         let Some(client) = self.client.clone() else {
             return;
         };

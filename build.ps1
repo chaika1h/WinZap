@@ -10,6 +10,9 @@
 #   .\build.ps1 -Aot       publishes it as Native AOT: all machine code, no JIT
 #                          (needs the Visual Studio C++ build tools, as the
 #                          engine does; on trial: if it won't start, build without)
+#   .\build.ps1 -Demo      makes a WinZap with invented chats and no connection,
+#                          in dist-demo, for pictures to show others
+#                          (docs\SCREENSHOTS.md; needs Rust)
 #
 # Updates (WinZap's updater, app\Updater.cs), from the releases of
 # chaika1h/WinZap on GitHub:
@@ -27,11 +30,14 @@
 #                          the release public, for every WinZap to find.
 #                          Stopped halfway, the same again goes on from there.
 param(
-    [switch]$Engine, [switch]$Installer, [switch]$ReadyToRun, [switch]$Aot,
+    [switch]$Engine, [switch]$Installer, [switch]$ReadyToRun, [switch]$Aot, [switch]$Demo,
     [switch]$Publish, [switch]$NewSigningKey)
 
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
+if ($Demo -and ($Publish -or $Installer -or $Aot -or $ReadyToRun)) {
+    throw 'The demo is only for pictures: -Demo goes alone.'
+}
 
 $releaseDir = Join-Path $env:USERPROFILE '.winzap-release'
 $releaseRepo = 'chaika1h/WinZap'
@@ -259,7 +265,7 @@ if (-not $Engine -and (Test-Path $builtEngine)) {
         $engineStale = $true
     }
 }
-if ($Engine -or -not $hasEngine -or $engineStale) {
+if ($Demo -or $Engine -or -not $hasEngine -or $engineStale) {
     if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
         throw 'Rust is not installed (https://rustup.rs) and there is no winzap_core.dll.'
     }
@@ -277,12 +283,19 @@ if ($Engine -or -not $hasEngine -or $engineStale) {
             throw 'The engine needs CMake to build its voice encoder: winget install Kitware.CMake, then open a new terminal.'
         }
     }
-    cargo build --release --locked --manifest-path core\Cargo.toml
+    # The demo's engine in a folder of its own: the real one stays as it is.
+    $kind = @()
+    if ($Demo) { $kind = @('--features', 'demo', '--target-dir', 'core\target\demo') }
+    cargo build --release --locked --manifest-path core\Cargo.toml @kind
     if ($LASTEXITCODE -ne 0) { throw 'The engine did not build. (If it says that Cargo.lock needs to be updated: cargo update --workspace --manifest-path core\Cargo.toml)' }
 }
 
 $built = 'app\bin\x64\Release\net10.0-windows10.0.19041.0\win-x64'
-if ($Aot) {
+if ($Demo) {
+    $output = 'app\bin\demo'
+    if (Test-Path $output) { Remove-Item $output -Recurse -Force }
+    dotnet build app\WinZap.csproj -c Release -p:Demo=true -o $output
+} elseif ($Aot) {
     $output = 'app\bin\aot'
     if (Test-Path $output) { Remove-Item $output -Recurse -Force }
     dotnet publish app\WinZap.csproj -c Release -p:PublishAot=true -p:PublishReadyToRun=false -o $output
@@ -329,37 +342,38 @@ if (($Aot -or $ReadyToRun) -and (Test-Path $built)) {
 
 # A WinZap still running from dist (closing the window only hides it in the
 # tray) keeps its files locked: it is closed first so they can be replaced.
-$dist = Join-Path (Get-Location) 'dist'
+$distName = if ($Demo) { 'dist-demo' } else { 'dist' }
+$dist = (Join-Path (Get-Location) $distName) + '\'
 $running = Get-Process WinZap -ErrorAction SilentlyContinue |
     Where-Object { $_.Path -and $_.Path.StartsWith($dist, [StringComparison]::OrdinalIgnoreCase) }
 if ($running) {
-    Write-Host 'Closing the WinZap running from dist...'
+    Write-Host "Closing the WinZap running from $distName..."
     $running | Stop-Process -Force
     $running | Wait-Process -Timeout 10 -ErrorAction SilentlyContinue
 }
 # Windows can hold a file for a moment after its program exits (or an
 # antivirus scan can): a few tries before giving up.
-for ($try = 1; (Test-Path dist) -and $try -le 10; $try++) {
+for ($try = 1; (Test-Path $distName) -and $try -le 10; $try++) {
     try {
-        Remove-Item dist -Recurse -Force -ErrorAction Stop
+        Remove-Item $distName -Recurse -Force -ErrorAction Stop
     } catch {
         if ($try -eq 10) {
             $holders = Get-Process -ErrorAction SilentlyContinue | Where-Object {
                 try { $_.Modules | Where-Object { $_.FileName -and $_.FileName.StartsWith($dist, [StringComparison]::OrdinalIgnoreCase) } } catch { $null }
             }
             if ($holders) {
-                Write-Host 'These programs still use files in dist:'
+                Write-Host "These programs still use files in ${distName}:"
                 $holders | ForEach-Object { Write-Host "  $($_.ProcessName) (process $($_.Id))" }
             }
-            throw "dist could not be replaced: close whatever uses it and build again. ($($_.Exception.Message))"
+            throw "$distName could not be replaced: close whatever uses it and build again. ($($_.Exception.Message))"
         }
         Start-Sleep -Milliseconds 500
     }
 }
-Copy-Item $output dist -Recurse
+Copy-Item $output $distName -Recurse
 # Debug symbols aren't needed to run it.
-Get-ChildItem dist -Recurse -Filter *.pdb | Remove-Item -Force
-Hide-UserFolder (Get-ChildItem dist -Recurse -File -Include *.exe, *.dll).FullName
+Get-ChildItem $distName -Recurse -Filter *.pdb | Remove-Item -Force
+Hide-UserFolder (Get-ChildItem $distName -Recurse -File -Include *.exe, *.dll).FullName
 
 if ($Installer) {
     if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
@@ -395,4 +409,4 @@ if ($Installer) {
     return
 }
 Write-Host ''
-Write-Host "Done. Start dist\WinZap.exe"
+Write-Host "Done. Start $distName\WinZap.exe"

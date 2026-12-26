@@ -10,7 +10,17 @@ public partial class App : Application
 
     /// <summary>Where the session, the archive and the settings are kept.</summary>
     public static string DataDir { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinZap");
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Demo ? "WinZap-Demo" : "WinZap");
+
+    /// <summary>Built to show invented chats (build.ps1 -Demo): it has a
+    /// folder of its own, runs beside WinZap, and leaves Windows' links,
+    /// "Send to" and startup entries to it.</summary>
+    public static bool Demo =>
+#if DEMO
+        true;
+#else
+        false;
+#endif
 
     /// <summary>Where a file made here (a photo made smaller, a sticker, a
     /// sound) waits to be sent.</summary>
@@ -90,7 +100,7 @@ public partial class App : Application
         // WinZap opens WhatsApp's links (registered for this user, each
         // start, from where it runs now), and keeps Explorer's "Send to" entry current.
         string? exe = Environment.ProcessPath;
-        if (exe is not null)
+        if (exe is not null && !Demo)
         {
             _ = Task.Run(() =>
             {

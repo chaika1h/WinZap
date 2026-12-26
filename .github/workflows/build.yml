@@ -39,6 +39,10 @@ jobs:
       # rust-toolchain.toml says which compiler, and rustup fetches it.
       - name: Engine
         run: cargo test --locked --manifest-path core/Cargo.toml
+      # Invented chats, for pictures (docs/SCREENSHOTS.md): in no release, and
+      # kept working here.
+      - name: Demo
+        run: cargo test --locked --manifest-path core/Cargo.toml --features demo the_demo
       - name: Installer
         run: cargo test --locked --manifest-path installer/Cargo.toml
 

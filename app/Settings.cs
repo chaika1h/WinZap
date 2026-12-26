@@ -163,7 +163,7 @@ public sealed class Settings
 
     /// <summary>The app's language, as a code ("en", "tr"); empty for
     /// Windows' own.</summary>
-    public string Language { get; set; } = "";
+    public string Language { get; set; } = App.Demo ? "en" : "";
 
     /// <summary>Chats whose notifications make no sound (their Notification
     /// settings' sound set to None).</summary>
