@@ -772,6 +772,10 @@ public sealed partial class MainWindow
         }
         rows.Children.Add(InfoPieces.Setting(FluentIcons.Star, Strings.T("Starred messages"), CountText(StarredOf(chat)), () => ShowStarredPane(chat, name), out _infoStarred));
         _infoStarredOf = chat;
+        if (HasSecurityCode(chat))
+        {
+            rows.Children.Add(InfoPieces.Setting(FluentIcons.Lock, Strings.T("Security code"), "", () => ShowSecurityCode(chat, name), out _));
+        }
         if (admin)
         {
             bool locked = Flag(json, "locked"), announce = Flag(json, "announce"), adminAdd = Flag(json, "admin_add"),

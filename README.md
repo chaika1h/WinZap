@@ -30,6 +30,7 @@ WinZap links to your phone as WhatsApp Web does, and then works as a Windows app
 - Your chats and history come from your phone; older messages are fetched from it as you scroll up.
 - Replies, edits, reactions, polls, events, contacts, locations, `@mentions`, formatting, link previews, disappearing messages and view once.
 - Search everything at once or a single chat, by day or by kind of media, and in what was said in voice messages too.
+- Security codes, to compare with the other side that nobody sits between you.
 - Lists and filters, archived, muted and locked chats, an app lock, and more pinned chats than the phone allows.
 - Scheduled messages and reminders, drafts, a theme and a wallpaper for each chat.
 - Do Not Disturb pauses the connection; your archive stays there to read.
@@ -80,7 +81,7 @@ WinZap links to your phone as WhatsApp Web does, and then works as a Windows app
 - Status and channels, left out on purpose.
 - The computer's sound along with a shared screen.
 - Turning a group's voice call into a video call yourself (when others do, yours follows).
-- Checking security codes, and the sticker store.
+- The sticker store.
 - A business's forms, payments, shopping and cards to swipe through: they open on the phone. Its buttons, links, codes and lists work here.
 
 ## Getting started

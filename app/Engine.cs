@@ -382,6 +382,9 @@ internal static unsafe class Engine
     /// <summary>Who a "My contacts except…" setting leaves out, as a "privacy_list" event.</summary>
     public static void GetPrivacyList(string category) => Send(new JsonObject { ["cmd"] = "get_privacy_list", ["category"] = category });
 
+    /// <summary>The digits to compare with somebody, as a "security_code" event.</summary>
+    public static void GetSecurityCode(string chat) => Send(new JsonObject { ["cmd"] = "get_security_code", ["chat"] = chat });
+
     public static void SetPrivacyExcept(string category, string dhash, List<string> add, List<string> remove) =>
         Send(new JsonObject { ["cmd"] = "set_privacy_except", ["category"] = category, ["dhash"] = dhash, ["add"] = List(add), ["remove"] = List(remove) });
 

@@ -533,7 +533,6 @@ internal static partial class Strings
         ["Windows' share window couldn't be opened: {0}"] = "Windows paylaşım penceresi açılamadı: {0}",
         ["With friends"] = "Arkadaşlarımlayım",
         ["Yesterday"] = "Dün",
-        ["You can check the new code on your phone, in {0}'s contact info > Encryption. "] = "Yeni kodu telefonunuzda {0} kişi bilgisi > Şifreleme bölümünden kontrol edebilirsiniz. ",
         ["You can unpin at any time."] = "Dilediğiniz zaman sabitlemeyi kaldırabilirsiniz.",
         ["You deleted this message"] = "Bu mesajı sildiniz",
         ["You received a view once message. For added privacy, you can only open it on your phone."] = "Bir kez görüntülenebilen bir mesaj aldınız. Ek gizlilik için yalnızca telefonunuzda açabilirsiniz.",
@@ -1721,6 +1720,11 @@ internal static partial class Strings
         ["Source code"] = "Kaynak kodu",
         ["On GitHub, under the MIT License."] = "GitHub'da, MIT Lisansı ile.",
         ["github"] = "github kod",
+        ["To be sure, compare the new one with theirs. "] = "Emin olmak için yeni kodu onunkiyle karşılaştırın. ",
+        ["Security code"] = "Güvenlik kodu",
+        ["{0} finds the same numbers on their phone, in your chat's info under Encryption. Compare them side by side, or read them out in a call: if they are the same, only the two of you can read your messages and hear your calls."] = "{0} aynı rakamları kendi telefonunda, sohbetinizin bilgilerinde Şifreleme altında bulur. Yan yana karşılaştırın ya da bir aramada birbirinize okuyun: aynıysa mesajlarınızı yalnızca ikiniz okuyabilir, aramalarınızı yalnızca ikiniz duyabilirsiniz.",
+        ["Meta answers messages for {0}, so there is no code to compare."] = "{0} adına mesajları Meta yanıtlıyor, bu yüzden karşılaştırılacak bir kod yok.",
+        ["The code couldn't be made just now: WhatsApp didn't give the keys of all your devices and theirs."] = "Kod şu anda oluşturulamadı: WhatsApp, sizin ve onun bütün cihazlarının anahtarlarını vermedi.",
     };
 
     /// <summary>WhatsApp Business category names returned in English by the

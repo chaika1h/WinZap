@@ -25,6 +25,7 @@ Run through this 2-minute check on Windows before installing or tagging a releas
 - [ ] Verify typing/recording indicator appears above the composer (including multiple people typing in a group) and clears cleanly when they stop or send.
 - [ ] Open a photo in the media viewer and step left/right across photos; play a voice note and test its transcription (Turkish and English).
 - [ ] Click a safe external link (`https://`) and verify it opens; verify runnable attachment types trigger the security warning prompt.
+- [ ] A person's info › **Security code**: sixty digits in three rows, the same as on their phone and yours (the chat's info › Encryption). Copy puts them on the clipboard. Without a connection it says so, and **Try again** brings them; a group and our own chat have no such row. The note at a chat's start and "Your security code with … changed" lead there too.
 
 ## 4. Calls
 - [ ] **Settings › Video and audio** says "Downloaded" under OpenH264 soon after the first start. Turned off, a video call asks whether to turn it on, and a video call answered goes on with voice and says why; turned on again, it downloads and a video call has its picture.

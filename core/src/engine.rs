@@ -523,6 +523,11 @@ pub enum Command {
     GetPrivacyList {
         category: String,
     },
+    /// The digits to compare with somebody: answered with a `security_code`
+    /// event.
+    GetSecurityCode {
+        chat: String,
+    },
     /// "My contacts except…", with people added to and removed from those
     /// left out; `dhash` is the list's hash from `privacy_list`.
     SetPrivacyExcept {
@@ -1167,6 +1172,17 @@ enum Event<'a> {
         category: &'a str,
         dhash: &'a str,
         people: Vec<people::ContactEntry>,
+    },
+    /// A chat's security code: sixty digits, or empty and why not
+    /// ("offline", "business" for one Meta answers for, "failed").
+    SecurityCode {
+        chat: &'a str,
+        code: &'a str,
+        why: &'a str,
+    },
+    /// Somebody's code isn't the one it was: one on screen is asked for again.
+    SecurityCodeChanged {
+        chat: &'a str,
     },
     /// A profile change went through (or not): the profile is sent again.
     ProfileSaved {
@@ -2908,6 +2924,7 @@ impl Engine {
             .with_presence_policy(whatsapp_rust::PresencePolicy::Manual)
             // The name the phone lists under Linked devices.
             .with_device_props(self.device_props())
+            .with_watched_ab_props([security::CODE_BY_ID])
             .with_event_handler(Forward(self.urgent.clone()));
         if save_first {
             builder =
@@ -3075,6 +3092,7 @@ impl Engine {
             Command::GetPrivacy => self.get_privacy(),
             Command::SetPrivacy { category, value } => self.set_privacy(category, value),
             Command::GetPrivacyList { category } => self.get_privacy_list(category),
+            Command::GetSecurityCode { chat } => self.get_security_code(chat),
             Command::GetStorageStats => self.send_storage_stats(0, false),
             Command::ClearMediaCache {
                 chat,

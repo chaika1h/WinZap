@@ -726,7 +726,7 @@ public sealed partial class MainWindow
                 case "security":
                     if (message.IsEncryptionNotice)
                     {
-                        ShowEncryptionInfo();
+                        ShowEncryptionInfo(message.Chat);
                     }
                     else
                     {
@@ -1017,6 +1017,12 @@ public sealed partial class MainWindow
                 break;
             case "full_picture":
                 FullPictureArrived(json.GetProperty("id").GetString() ?? "", json.GetProperty("path").GetString() ?? "");
+                break;
+            case "security_code":
+                _codeWindow?.Take(json);
+                break;
+            case "security_code_changed":
+                _codeWindow?.Changed(json.GetProperty("chat").GetString() ?? "");
                 break;
             case "privacy" or "blocked_people" or "privacy_list" or "profile_saved":
                 SettingsEvent(type, json);
