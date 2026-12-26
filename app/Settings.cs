@@ -172,6 +172,9 @@ public sealed class Settings
     /// <summary>Chats whose voice messages are transcribed as they come.</summary>
     public List<string> TranscribedChats { get; set; } = new();
 
+    /// <summary>Communities whose groups are folded away in their list.</summary>
+    public List<string> FoldedCommunities { get; set; } = new();
+
     /// <summary>Community groups whose description bar was put away.</summary>
     public List<string> DismissedDescriptions { get; set; } = new();
 

@@ -378,6 +378,9 @@ public sealed partial class ChatItem : INotifyPropertyChanged
         }
     }
 
+    /// <summary>The id of who wrote the newest message; empty for us.</summary>
+    public string LastSender { get; private set; } = "";
+
     /// <summary>"Name: " before the line in a group; empty for us.</summary>
     public string LastWriterText => _lastWriter.Length > 0 ? _lastWriter + ": " : "";
 
@@ -480,6 +483,7 @@ public sealed partial class ChatItem : INotifyPropertyChanged
         Name = Strings.Us(Phone.Name(json.GetProperty("name").GetString() ?? "")),
         LastText = Format.OneLine(RichBody.Plain(json.GetProperty("last_text").GetString() ?? "")),
         LastWriter = json.TryGetProperty("last_writer", out JsonElement writer) ? Strings.Us(writer.GetString() ?? "") : "",
+        LastSender = json.TryGetProperty("last_sender", out JsonElement sender) ? sender.GetString() ?? "" : "",
         Blocked = json.TryGetProperty("blocked", out JsonElement blocked) && blocked.ValueKind == JsonValueKind.True,
         LastKind = json.TryGetProperty("last_kind", out JsonElement lastKind) ? lastKind.GetString() ?? "text" : "text",
         LastFromMe = json.TryGetProperty("last_from_me", out JsonElement fromMe) && fromMe.ValueKind == JsonValueKind.True,
@@ -532,6 +536,7 @@ public sealed partial class ChatItem : INotifyPropertyChanged
         // emoji and English words ("📹 Video call"), which are gone from that.
         LastText = other._lastText;
         LastWriter = other.LastWriter;
+        LastSender = other.LastSender;
         Blocked = other.Blocked;
         LastKind = other.LastKind;
         LastFromMe = other.LastFromMe;

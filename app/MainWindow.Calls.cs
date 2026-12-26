@@ -115,20 +115,7 @@ public sealed partial class MainWindow
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         header.Children.Add(SectionTitle(Strings.T("Calls")));
-        // Where New chat is in the chats' header, and as it.
-        var add = new Button
-        {
-            Style = Res<Style>("AccentButtonStyle"),
-            Width = 40,
-            Height = 40,
-            Padding = new Thickness(0),
-            CornerRadius = new CornerRadius(20),
-            VerticalAlignment = VerticalAlignment.Center,
-            Content = new FontIcon { Glyph = "\uE710", FontSize = 16 },
-        };
-        ToolTipService.SetToolTip(add, Strings.T("New call"));
-        AutomationProperties.SetName(add, Strings.T("New call"));
-        add.Click += (_, _) => ShowNewCall();
+        Button add = SectionAdd(Strings.T("New call"), ShowNewCall);
         Grid.SetColumn(add, 1);
         header.Children.Add(add);
 

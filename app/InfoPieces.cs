@@ -203,8 +203,17 @@ internal static class InfoPieces
     /// and how many they are.</summary>
     public static Button More(IReadOnlyList<FrameworkElement> faces, string text, Action click)
     {
-        const double size = 24, over = 8, ring = 2;
-        var few = new Grid { Width = Math.Max(InfoPieces.Face, size + ((faces.Count - 1) * (size - over))) };
+        Grid few = Few(faces, 24);
+        few.Width = Math.Max(Face, few.Width);
+        return Row(Columns(12, (few, false), (Words(text, 14, second: true), true)), 44, click);
+    }
+
+    /// <summary>A few faces, one over the other.</summary>
+    /// <param name="size">How wide each of them is.</param>
+    public static Grid Few(IReadOnlyList<FrameworkElement> faces, double size)
+    {
+        const double over = 8, ring = 2;
+        var few = new Grid { Width = size + ((faces.Count - 1) * (size - over)), VerticalAlignment = VerticalAlignment.Center };
         for (int index = 0; index < faces.Count; index++)
         {
             few.Children.Add(new Border
@@ -219,7 +228,7 @@ internal static class InfoPieces
                 Child = faces[index],
             });
         }
-        return Row(Columns(12, (few, false), (Words(text, 14, second: true), true)), 44, click);
+        return few;
     }
 
     /// <summary>A setting: its icon and name, what it is at, and that it
@@ -352,7 +361,7 @@ internal sealed class InfoTile
 /// </summary>
 internal sealed class InfoAbout
 {
-    private const int First = 2;
+    private readonly int _first;
     private readonly TextBlock _text;
     private readonly TextBlock _word;
     private readonly Button _more;
@@ -361,14 +370,17 @@ internal sealed class InfoAbout
     public StackPanel View { get; }
 
     /// <param name="pencil">Beside "Show more", for whoever may change it.</param>
-    public InfoAbout(string text, Button? pencil = null)
+    /// <param name="start">In a row of a list, not under a name: it begins
+    /// where the row's words do, and has more of its lines from the start.</param>
+    public InfoAbout(string text, Button? pencil = null, bool start = false)
     {
+        _first = start ? 4 : 2;
         _text = new TextBlock
         {
             FontSize = 13.5,
             LineHeight = 19,
-            MaxLines = First,
-            TextAlignment = TextAlignment.Center,
+            MaxLines = _first,
+            TextAlignment = start ? TextAlignment.Left : TextAlignment.Center,
             TextWrapping = TextWrapping.Wrap,
             TextTrimming = TextTrimming.CharacterEllipsis,
             IsTextSelectionEnabled = true,
@@ -376,7 +388,13 @@ internal sealed class InfoAbout
         _word = InfoPieces.Words(Strings.T("Show more"), 13, second: true);
         _more = InfoPieces.Small(_word, Turn);
         _more.Visibility = Visibility.Collapsed;
-        var under = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Spacing = 2, Children = { _more } };
+        var under = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = start ? HorizontalAlignment.Left : HorizontalAlignment.Center,
+            Spacing = 2,
+            Children = { _more },
+        };
         if (pencil is not null)
         {
             under.Children.Add(pencil);
@@ -388,8 +406,32 @@ internal sealed class InfoAbout
                 _more.Visibility = _text.IsTextTrimmed ? Visibility.Visible : Visibility.Collapsed;
             }
         };
-        View = new StackPanel { Spacing = 2, Margin = new Thickness(18, 10, 18, 0), Children = { _text, under } };
+        if (start)
+        {
+            // Its words under the text's own.
+            under.Margin = new Thickness(-10, 0, 0, 0);
+        }
+        View = new StackPanel { Spacing = 2, Margin = start ? new Thickness(0) : new Thickness(18, 10, 18, 0), Children = { _text, under } };
         Text = text;
+    }
+
+    /// <summary>Whether there is more of it is known before it is on screen,
+    /// for what opens as high as it will be.</summary>
+    /// <param name="width">How wide it will be.</param>
+    public void Settle(double width)
+    {
+        if (_whole || width <= 0)
+        {
+            return;
+        }
+        double High(int lines)
+        {
+            _text.MaxLines = lines;
+            _text.Measure(new Windows.Foundation.Size(width, double.PositiveInfinity));
+            return _text.DesiredSize.Height;
+        }
+        double all = High(0);
+        _more.Visibility = all > High(_first) + 1 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>Nothing of it is shown while it is empty.</summary>
@@ -402,7 +444,7 @@ internal sealed class InfoAbout
                 // Other words start at their first lines, as these did; if
                 // they are cut there, it is told of (IsTextTrimmedChanged).
                 _whole = false;
-                _text.MaxLines = First;
+                _text.MaxLines = _first;
                 _word.Text = Strings.T("Show more");
                 _more.Visibility = Visibility.Collapsed;
             }
@@ -414,7 +456,7 @@ internal sealed class InfoAbout
     private void Turn() => Motion.Reflow(_text, () =>
     {
         _whole = !_whole;
-        _text.MaxLines = _whole ? 0 : First;
+        _text.MaxLines = _whole ? 0 : _first;
         _word.Text = _whole ? Strings.T("Show less") : Strings.T("Show more");
     });
 }

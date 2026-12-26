@@ -44,6 +44,26 @@ internal static class Format
         return day.ToString("d");
     }
 
+    /// <summary>A month that something happened in: "May 2023", and in
+    /// Turkish with the ending the year's last word takes ("Mayıs 2023’te").</summary>
+    public static string InMonth(long seconds)
+    {
+        DateTime when = Local(seconds);
+        string month = when.ToString("MMMM yyyy");
+        if (Strings.Current != "tr")
+        {
+            return month;
+        }
+        string ending = (when.Year % 10) switch
+        {
+            3 or 4 or 5 => "te",
+            6 or 9 => "da",
+            0 when when.Year / 10 % 10 is 1 or 3 => "da",
+            _ => "de",
+        };
+        return $"{month}’{ending}";
+    }
+
     /// <summary>"23 Dec", with the year when it isn't this one.</summary>
     public static string ShortDay(long seconds)
     {

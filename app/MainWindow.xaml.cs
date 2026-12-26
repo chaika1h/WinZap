@@ -469,7 +469,7 @@ public sealed partial class MainWindow : Window
             }
             case "error":
                 Toast(json.GetProperty("text").GetString() ?? "", ToastKind.Error);
-                CommunityCreateFailed();
+                CommunityAskFailed(json.GetProperty("text").GetString() ?? "");
                 break;
             default:
                 OnSectionEvent(type, json);
@@ -617,7 +617,7 @@ public sealed partial class MainWindow : Window
     {
         if (_open is not null)
         {
-            ChatTitle.Text = _open.Name;
+            ChatTitle.Text = HeaderName(_open);
             if (_headerVerified is not null)
             {
                 _headerVerified.Visibility = _open.Verified ? Visibility.Visible : Visibility.Collapsed;
@@ -813,7 +813,7 @@ public sealed partial class MainWindow : Window
                 HideLinkCard(atOnce: true);
             }
         }
-        ChatTitle.Text = chat.Name;
+        ChatTitle.Text = HeaderName(chat);
         UpdateHeader(chat);
         EndSelect();
         HideMediaPane(backToInfo: false);
@@ -1995,6 +1995,9 @@ public sealed partial class MainWindow : Window
         else if (_starredPageOpen)
         {
             CloseStarredPage();
+        }
+        else if (CommunityPageBack())
+        {
         }
         else
         {

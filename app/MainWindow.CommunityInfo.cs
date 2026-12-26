@@ -9,12 +9,12 @@ using Microsoft.UI.Xaml.Media;
 namespace WinZap;
 
 /// <summary>
-/// A community's chats and info, as WhatsApp's: Community info (its groups,
-/// members and announcements); the switcher on a community chat's header (its groups,
-/// Add group, View community); the announcements chat (the community's name
-/// over "Announcements", only its admins writing, each a "Community admin");
-/// a community group's info (which community it is in) and the banner with
-/// its description.
+/// A community's chats and info: Community info (its groups, members and
+/// announcements); the community's name in the header of each of its chats,
+/// which lists the others to go to; the announcements chat (only the
+/// community's admins writing, each a "Community admin"); a community
+/// group's info (which community it is in) and the banner with its
+/// description.
 /// </summary>
 public sealed partial class MainWindow
 {
@@ -137,7 +137,7 @@ public sealed partial class MainWindow
                 : new InfoTile(FluentIcons.Megaphone, Strings.T("Announcements"), () =>
                 {
                     HideDetails();
-                    OpenChatById(announcement, Strings.T("Announcements"));
+                    SwitchCommunityChat(announcement, Strings.T("Announcements"));
                 }).View);
         }
         // All of them, those we could join too, are on the community's page.
@@ -147,9 +147,12 @@ public sealed partial class MainWindow
             ShowCommunityFromChat(community);
         }
         tiles.Add(new InfoTile(FluentIcons.People, Strings.T("Groups"), AllGroups).View);
-        InfoTile add = null!;
-        add = new InfoTile(FluentIcons.PeopleAdd, Strings.T("Add group"), () => _ = AddCommunityGroupAsync(community, add.View));
-        tiles.Add(add.View);
+        if (CanAddGroups(community))
+        {
+            InfoTile add = null!;
+            add = new InfoTile(FluentIcons.PeopleAdd, Strings.T("Add group"), () => _ = AddCommunityGroupAsync(community, add.View));
+            tiles.Add(add.View);
+        }
         if (news is not null)
         {
             tiles.Add(MuteTile(news, _muteWatch));
@@ -314,94 +317,126 @@ public sealed partial class MainWindow
         return row;
     }
 
-    /// <summary>The Communities section, on the community's page (the chat
-    /// open on the right stays open).</summary>
+    /// <summary>The Communities section, on the community's page.</summary>
     private void ShowCommunityFromChat(string community)
     {
         if (_listMode != "communities")
         {
-            _keepChatOnSection = true;
-            Select("communities");
-            _keepChatOnSection = false;
+            // Opened on it, not on the one looked at last and then on it.
+            _communityOpen = community;
         }
+        Select("communities");
         OpenCommunityPage(community);
     }
-
-    /// <summary>Switching to the Communities section from one of its chats
-    /// leaves that chat open.</summary>
-    private bool _keepChatOnSection;
 
     // --- the header's switcher ------------------------------------------------------------
 
     private Button _communitySwitch = null!;
+    private TextBlock _communitySwitchName = null!;
+    private RotateTransform _communitySwitchTurn = null!;
     private Grid _headerTile = null!;
 
-    /// <summary>The community's icon and a ⌄, on a community chat's header:
-    /// its groups, Add group and View community.</summary>
+    /// <summary>A community's name under the name of its chat: a click lists
+    /// its other chats, to go from one to another.</summary>
     private Button BuildCommunitySwitch()
     {
-        _communitySwitch = new Button
-        {
-            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
-            BorderThickness = new Thickness(0),
-            Padding = new Thickness(6, 4, 6, 4),
-            VerticalAlignment = VerticalAlignment.Center,
-            Visibility = Visibility.Collapsed,
-        };
-        ToolTipService.SetToolTip(_communitySwitch, Strings.T("Community"));
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_communitySwitch, Strings.T("Community"));
-        _communitySwitch.Click += (_, _) => ShowCommunitySwitcher();
+        _communitySwitchName = InfoPieces.Words("", 12.5, second: true);
+        FrameworkElement chevron = FluentIcons.MakeSmall(FluentIcons.Small.ChevronDown, 10, Res<Brush>("TextFillColorSecondaryBrush"));
+        chevron.RenderTransform = _communitySwitchTurn = new RotateTransform();
+        chevron.RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5);
+        chevron.VerticalAlignment = VerticalAlignment.Center;
+        _communitySwitch = InfoPieces.Quiet(InfoPieces.TwoEnds(5, _communitySwitchName, chevron), 20, Strings.T("The community's other chats"), ShowCommunitySwitcher);
+        _communitySwitch.Padding = new Thickness(6, 0, 6, 0);
+        // Its words under the name's, the ground it has when pointed at round them.
+        _communitySwitch.Margin = new Thickness(-6, 0, 0, 0);
+        _communitySwitch.HorizontalAlignment = HorizontalAlignment.Left;
+        _communitySwitch.Visibility = Visibility.Collapsed;
         return _communitySwitch;
     }
 
-    private void SetSwitchIcon(string community)
-    {
-        var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
-        content.Children.Add(TileAvatar(community, 26, square: true));
-        content.Children.Add(new FontIcon { Glyph = "", FontSize = 10, VerticalAlignment = VerticalAlignment.Center });
-        _communitySwitch.Content = content;
-        _communitySwitch.Tag = community;
-    }
-
-    /// <summary>As WhatsApp's: the community's panel over the chat area,
-    /// with Add group, its announcements, our groups in it and View community.</summary>
+    /// <summary>The community's chats, right under its name: its page over
+    /// them, then its announcements and our groups, the open one lit.</summary>
     private void ShowCommunitySwitcher()
     {
-        if (_communitySwitch.Tag is not string community)
+        if (_open is not { } open || CommunityOf(open.Id) is not { Length: > 0 } community)
         {
             return;
         }
-        ShowCommunityPanel(CommunityName(community), search: false, anchor: _communitySwitch,
-            placement: FlyoutPlacementMode.BottomEdgeAlignedRight, fill: (panel, unsearched) =>
+        var flyout = new Flyout
         {
-            panel.Children.Add(ActionRow(FluentIcons.Filled.PeopleAdd, Strings.T("Add group"), () =>
+            Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft,
+            FlyoutPresenterStyle = PanelSurface(10, 6),
+        };
+        void Then(Action act)
+        {
+            flyout.Hide();
+            act();
+        }
+        var named = new StackPanel
+        {
+            Children = { InfoPieces.Words(CommunityName(community), 14, strong: true), InfoPieces.Words(Strings.T("Community page"), 12, second: true) },
+        };
+        Grid page = InfoPieces.Columns(11, (TileAvatar(community, 34, square: true), false), (named, true),
+            (FluentIcons.MakeSmall(FluentIcons.Small.ChevronRight, 14, Res<Brush>("TextFillColorSecondaryBrush")), false));
+        Button home = InfoPieces.Row(page, 50, () => Then(() => ShowCommunityFromChat(community)));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(home, $"{CommunityName(community)}, {Strings.T("Community page")}");
+
+        var chats = new StackPanel();
+        void Add(string id, string name, FrameworkElement picture)
+        {
+            ChatItem? chat = _allChats.FirstOrDefault(candidate => candidate.Id == id);
+            bool unread = chat is { IsNew: true };
+            TextBlock time = InfoPieces.Words(chat?.Time ?? "", 11.5, second: true);
+            if (unread)
             {
-                CloseCommunityPanel();
-                _ = AddCommunityGroupAsync(community, _communitySwitch);
-            }));
-            string announcement = AnnouncementOf(community);
-            void Opens(Grid row)
-            {
-                row.Tapped += (_, _) => CloseCommunityPanel();
-                panel.Children.Add(row);
+                time.Foreground = chat!.TimeBrush;
             }
-            if (announcement.Length > 0)
+            var row = new PickRow(id, name, InfoPieces.Columns(11, (picture, false), (InfoPieces.Words(name, 14, strong: unread), true), (time, false), (ChatMarks(chat), false)),
+                44, () => Then(() => SwitchCommunityChat(id, name)));
+            row.Pick(id == open.Id, still: true);
+            chats.Children.Add(row.View);
+        }
+        if (AnnouncementOf(community) is { Length: > 0 } announcement)
+        {
+            Add(announcement, Strings.T("Announcements"), AnnouncementTile(community, 28));
+        }
+        foreach ((string group, string name) in OurCommunityGroups(community))
+        {
+            Add(group, name, TileAvatar(group, 28, square: false));
+        }
+        flyout.Content = new StackPanel
+        {
+            Width = 308,
+            Children =
             {
-                Opens(CommunityChatRow(announcement, Strings.T("Announcements"), AnnouncementTile(community, 48)));
-            }
-            foreach ((string group, string name) in OurCommunityGroups(community))
-            {
-                Opens(CommunityChatRow(group, name, TileAvatar(group, 48, square: false)));
-            }
-            var view = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 18, Margin = new Thickness(26, 14, 12, 14) };
-            view.Children.Add(new FontIcon { Glyph = "\uE76C", FontSize = 12 });
-            view.Children.Add(new TextBlock { Text = Strings.T("View community"), Foreground = Res<Brush>("AccentTextFillColorPrimaryBrush"), FontSize = 15 });
-            panel.Children.Add(CommunityRowHolder(view, () =>
-            {
-                CloseCommunityPanel();
-                ShowCommunityFromChat(community);
-            }));
-        });
+                home,
+                new Border { Height = 1, Margin = new Thickness(0, 6, 0, 6), Background = Res<Brush>("DividerStrokeColorDefaultBrush") },
+                new ScrollViewer
+                {
+                    Content = chats,
+                    MaxHeight = 312,
+                    HorizontalScrollMode = ScrollMode.Disabled,
+                    HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                },
+            },
+        };
+        Motion.Turn(_communitySwitchTurn, 180);
+        flyout.Closed += (_, _) => Motion.Turn(_communitySwitchTurn, 0);
+        flyout.ShowAt(_communitySwitch);
+    }
+
+    /// <summary>Another of the community's chats, in the list the open one
+    /// is in.</summary>
+    private void SwitchCommunityChat(string id, string name)
+    {
+        if (_listMode == "communities")
+        {
+            OpenCommunityChat(id, name);
+        }
+        else if (_open?.Id != id)
+        {
+            OpenChatById(id, name);
+        }
     }
 
     // --- a community chat ----------------------------------------------------------------
@@ -431,10 +466,14 @@ public sealed partial class MainWindow
         return !CommunityAdmin(CommunityOf(chat.Id));
     }
 
-    /// <summary>What a community's chat shows beyond any group's: the
-    /// switcher; for its announcements, the community's name and icon over
-    /// "Announcements", and only its admins writing; for its groups, their
-    /// description over the messages until dismissed.</summary>
+    /// <summary>The name over an open chat: a community's announcements are
+    /// called that, with the community's own name under it.</summary>
+    private string HeaderName(ChatItem chat) => IsAnnouncement(chat.Id) ? Strings.T("Announcements") : chat.Name;
+
+    /// <summary>What a community's chat shows beyond any group's: which
+    /// community it is of, to go to its other chats from; for its
+    /// announcements, their icon, and only its admins writing; for its
+    /// groups, their description over the messages until dismissed.</summary>
     private void ApplyCommunityChat(ChatItem chat)
     {
         if (!ReferenceEquals(_open, chat))
@@ -445,25 +484,21 @@ public sealed partial class MainWindow
         bool inCommunity = community.Length > 0;
         bool announcement = inCommunity && IsAnnouncement(chat.Id);
         _communitySwitch.Visibility = inCommunity ? Visibility.Visible : Visibility.Collapsed;
-        if (inCommunity && !Equals(_communitySwitch.Tag, community))
-        {
-            SetSwitchIcon(community);
-        }
-        if (announcement)
+        if (inCommunity)
         {
             string name = CommunityName(community);
-            if (name.Length > 0)
-            {
-                ChatTitle.Text = name;
-            }
-            _hintTimer?.Stop();
-            _hintStory?.Stop();
-            _headerSubtitle.Opacity = 1;
-            _headerSubtitle.Text = Strings.T("Announcements");
+            _communitySwitchName.Text = name.Length > 0 ? name : Strings.T("Community");
+            // In the place of the line under the name.
+            ResetHeaderSubtitleMotion();
+            _headerSubtitle.Text = "";
+        }
+        ChatTitle.Text = HeaderName(chat);
+        if (announcement)
+        {
             if (!Equals(_headerTile.Tag, community))
             {
                 _headerTile.Children.Clear();
-                _headerTile.Children.Add(TileAvatar(community, 44, square: true));
+                _headerTile.Children.Add(AnnouncementTile(community, 44));
                 _headerTile.Tag = community;
             }
             _headerTile.Visibility = Visibility.Visible;

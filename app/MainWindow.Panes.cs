@@ -69,6 +69,26 @@ public sealed partial class MainWindow
         TextTrimming = TextTrimming.CharacterEllipsis,
     };
 
+    /// <summary>What a section makes a new one of (a call, a community):
+    /// where New chat is in the chats' header, and as it.</summary>
+    private static Button SectionAdd(string tip, Action click)
+    {
+        var add = new Button
+        {
+            Style = Res<Style>("AccentButtonStyle"),
+            Width = 40,
+            Height = 40,
+            Padding = new Thickness(0),
+            CornerRadius = new CornerRadius(20),
+            VerticalAlignment = VerticalAlignment.Center,
+            Content = new FontIcon { Glyph = "\uE710", FontSize = 16 },
+        };
+        ToolTipService.SetToolTip(add, tip);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(add, tip);
+        add.Click += (_, _) => click();
+        return add;
+    }
+
     /// <summary>A section page's back button, the same everywhere.</summary>
     private static Button SectionBack(string tip, Action back)
     {

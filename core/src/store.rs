@@ -23,8 +23,8 @@ pub struct Chat {
     #[serde(skip)]
     pub last_mentions: Vec<String>,
     /// Who wrote the newest message (empty for us), and whether it was us:
-    /// a group's last line names its writer.
-    #[serde(skip)]
+    /// a group's last line names its writer, and a community's page shows
+    /// who made its last announcement.
     pub last_sender: String,
     pub last_from_me: bool,
     /// Who wrote the newest message in a group, shown before it; empty for

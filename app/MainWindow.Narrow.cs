@@ -32,7 +32,10 @@ public sealed partial class MainWindow
             return;
         }
         bool narrow = TooNarrowForBoth;
-        bool chatShown = narrow && _open is not null;
+        bool chatOpen = narrow && _open is not null;
+        // Communities has its own list there, and a page of its own beside it.
+        bool communities = _listMode == "communities" && _communityPane is not null;
+        bool chatShown = chatOpen || (narrow && communities && _communityPagePicked);
         ColumnDefinition list = ChatView.ColumnDefinitions[0];
         ColumnDefinition chat = ChatView.ColumnDefinitions[1];
         if (!narrow)
@@ -64,6 +67,15 @@ public sealed partial class MainWindow
         {
             ChatListPane.Visibility = Visibility.Collapsed;
         }
+        if (communities && (narrow || _narrow))
+        {
+            _communityPane!.Visibility = chatShown ? Visibility.Collapsed : Visibility.Visible;
+            ChatListPane.Visibility = Visibility.Collapsed;
+        }
+        if (_communityPageBack is not null)
+        {
+            _communityPageBack.Visibility = narrow ? Visibility.Visible : Visibility.Collapsed;
+        }
         _narrow = narrow;
         // The resizing edge means nothing with one pane.
         foreach (Border grip in _listGrips)
@@ -75,8 +87,8 @@ public sealed partial class MainWindow
         }
         if (_chatBack is not null)
         {
-            _chatBack.Visibility = chatShown ? Visibility.Visible : Visibility.Collapsed;
-            ChatHeader.Padding = new Thickness(chatShown ? 4 : 16, 8, 8, 8);
+            _chatBack.Visibility = chatOpen ? Visibility.Visible : Visibility.Collapsed;
+            ChatHeader.Padding = new Thickness(chatOpen ? 4 : 16, 8, 8, 8);
         }
     }
 

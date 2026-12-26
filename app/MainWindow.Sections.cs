@@ -411,13 +411,10 @@ public sealed partial class MainWindow
                 {
                     KeepListPlace();
                     _listMode = "communities";
-                    // Another section's chat closes, unless the way here
-                    // was one of this community's own chats.
-                    if (!_keepChatOnSection)
-                    {
-                        ChatList.SelectedItem = null;
-                        CloseChat();
-                    }
+                    // Another section's chat closes: a community's page is
+                    // there in its place.
+                    ChatList.SelectedItem = null;
+                    CloseChat();
                     SetCommunitiesMode(true, animate: !pageChanged);
                 }
                 Engine.GetCommunities();
@@ -1570,6 +1567,8 @@ public sealed partial class MainWindow
         Grid.SetColumn(_headerVerified, 1);
         titleRow.Children.Add(_headerVerified);
         names.Children.Add(titleRow);
+        // In a community's chat, which one it is, in the line's place.
+        names.Children.Add(BuildCommunitySwitch());
         names.Children.Add(_headerSubtitle);
         names.Children.Add(_headerTyping);
         var more = new Button
@@ -1628,7 +1627,6 @@ public sealed partial class MainWindow
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.Children.Add(_headerPicture);
         // A community's announcements: its rounded-square icon in the picture's place.
         _headerTile = new Grid { Visibility = Visibility.Collapsed, VerticalAlignment = VerticalAlignment.Center };
@@ -1637,15 +1635,11 @@ public sealed partial class MainWindow
         grid.Children.Add(_headerTile);
         Grid.SetColumn(names, 1);
         grid.Children.Add(names);
-        // A community's chats: its switcher.
-        Button switcher = BuildCommunitySwitch();
-        Grid.SetColumn(switcher, 2);
-        grid.Children.Add(switcher);
-        Grid.SetColumn(_headerCalls, 3);
+        Grid.SetColumn(_headerCalls, 2);
         grid.Children.Add(_headerCalls);
-        Grid.SetColumn(find, 4);
+        Grid.SetColumn(find, 3);
         grid.Children.Add(find);
-        Grid.SetColumn(more, 5);
+        Grid.SetColumn(more, 4);
         grid.Children.Add(more);
         // A narrow window shows the chat alone: its way back to the list
         // (MainWindow.Narrow.cs).
@@ -1823,6 +1817,11 @@ public sealed partial class MainWindow
     /// when it goes, then swapped in with a Fluent cross-slide.</summary>
     private void SetSubtitle(string text)
     {
+        // A community's chat has its community there.
+        if (_communitySwitch.Visibility == Visibility.Visible)
+        {
+            return;
+        }
         if (_hintTimer?.IsEnabled == true)
         {
             if (text.Length > 0)
@@ -1940,10 +1939,12 @@ public sealed partial class MainWindow
     private void ShowContactHint(bool group)
     {
         ResetHeaderSubtitleMotion();
-        // A community's group: its community's name first, as WhatsApp's.
-        string community = group && _open is not null ? CommunityName(CommunityOf(_open.Id)) : "";
-        _hintText = community.Length > 0 ? community
-            : group ? Strings.T("click here for group info") : Strings.T("click here for contact info");
+        // A community's chat has its community there, and that stays.
+        if (group && _open is not null && CommunityOf(_open.Id).Length > 0)
+        {
+            return;
+        }
+        _hintText = group ? Strings.T("click here for group info") : Strings.T("click here for contact info");
         _headerSubtitle.Text = _hintText;
         int gen = _subtitleGen;
         _hintTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3.5) };

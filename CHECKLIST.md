@@ -43,7 +43,15 @@ Run through this 2-minute check on Windows before installing or tagging a releas
 - [ ] Start a call here, to a person and to a group: the phone shows it as one you made, answered or not, and once only.
 - [ ] A group's call missed while WinZap was closed shows under the group, not under who called.
 
-## 5. Connectivity, Sleep/Wake & Privacy
+## 5. Communities
+- [ ] The list: under each community, tied to it by a thin line, its announcements and our groups, three of them and then "2 more groups", which opens in place. The arrow folds them away (their unread count is on the community then) and they stay folded after a restart. The search box finds communities and groups, folded ones too; `Enter` opens the first, `Esc` empties it.
+- [ ] A click on a group opens its chat on the right and lights its row; `Esc` closes it and the community's page is there. A right-click on it has the menu it has in Chats.
+- [ ] A community's page: its light, picture and description; the last announcement with who wrote it, a click on it opens the announcements; Add group and Invite members only where we may. In a narrow window the page has a back arrow to the list.
+- [ ] Groups you can join: a click opens one where it is, in one move and without a jump at its end, with what it is about, a few faces and since when it is there; another one opened closes it. Join group: its chat opens and its row comes into the list on the left. One whose admins must agree says "Request sent".
+- [ ] In a community's chat its name stands under the chat's: a click lists the other chats right under it, the window not dimmed; the top row goes to the community's page.
+- [ ] New community: the dialog stays until it is made, then its page opens with the ways to add the first group; without a connection it says so and can be tried again.
+
+## 6. Connectivity, Sleep/Wake & Privacy
 - [ ] Put PC to sleep (or disconnect/reconnect Wi-Fi) and wake: WinZap reconnects promptly without getting stuck on "Reconnecting…".
 - [ ] Verify App Lock (if enabled) locks and unlocks cleanly.
 - [ ] Check **Settings → Storage**: clear media cache for a chat or age window and verify message records stay intact.
