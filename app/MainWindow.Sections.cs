@@ -143,6 +143,7 @@ public sealed partial class MainWindow
             // In Settings the microphone and the camera are on only while that
             // is seen.
             DevicesSeen(_windowActive && AppWindow.IsVisible);
+            _photoMaker?.Seen(!_away);
             if (_windowActive)
             {
                 LookForLanguages();

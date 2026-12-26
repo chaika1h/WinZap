@@ -83,6 +83,16 @@ public sealed partial class MainWindow
             return;
         }
         _locked = true;
+        // A dialog is over everything in the window, this too: it closes, and
+        // the camera with one that has it on.
+        // (Locked as it starts, there is nothing in the window yet.)
+        if (Root.XamlRoot is { } root)
+        {
+            foreach (Microsoft.UI.Xaml.Controls.Primitives.Popup popup in VisualTreeHelper.GetOpenPopupsForXamlRoot(root))
+            {
+                (popup.Child as ContentDialog)?.Hide();
+            }
+        }
         ShutLockedChats();
         _lockScreen ??= BuildLockScreen();
         if (!Root.Children.Contains(_lockScreen))

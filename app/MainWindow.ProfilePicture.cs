@@ -3,10 +3,6 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
-using Windows.Media.Capture;
-using Windows.Media.Capture.Frames;
-using Windows.Media.Core;
-using Windows.Media.MediaProperties;
 using Windows.Storage;
 
 namespace WinZap;
@@ -416,51 +412,50 @@ public sealed partial class MainWindow
         ScheduleComposerFocusRestore();
     }
 
-    /// <summary>"Take photo": the camera's picture live, round as it will
-    /// show, and a button to take it; it is then sent as our picture, or
-    /// handed to <paramref name="then"/> (a photo for a chat: square).</summary>
-    private async Task TakePictureAsync(Func<StorageFile, Task>? then = null)
+    /// <summary>The window a photo is being taken in, while it is open.</summary>
+    private PhotoMaker? _photoMaker;
+    private SendDialog? _photoDialog;
+
+    /// <summary>A photo taken with the camera; null when none was.</summary>
+    /// <param name="to">The chat it is for; else a profile picture, or a
+    /// group's: round.</param>
+    private async Task<StorageFile?> TakePhotoAsync(string title, ChatItem? to = null)
     {
-        CameraView? camera = null;
+        SendDialog? dialog = null;
+        bool used = false;
+        var photo = new PhotoMaker(_settings, round: to is null,
+            async () => await StorageFile.GetFileFromPathAsync(await CreateEmpty(Path.Combine(Path.GetTempPath(), "WinZap camera.jpg"))),
+            use: () =>
+            {
+                used = true;
+                dialog!.Hide();
+            });
+        dialog = new SendDialog(Content.XamlRoot, title, photo.View, to is null ? null : (CallAvatar(to.Id, to.Name, 20), to.Name),
+            () => "", PhotoMaker.Wide, footed: false) { First = photo.First };
+        _photoMaker = photo;
+        _photoDialog = dialog;
+        photo.Start();
         try
         {
-            // The camera chosen in Settings, Video and audio.
-            camera = await CameraView.OpenAsync(_settings.Camera);
-            var frame = new Border
-            {
-                Width = 320,
-                Height = 320,
-                CornerRadius = new CornerRadius(then is null ? 160 : 8),
-                Child = camera.Picture,
-                HorizontalAlignment = HorizontalAlignment.Center,
-            };
-            var dialog = new ContentDialog
-            {
-                Title = Strings.T("Take photo"),
-                Content = frame,
-                PrimaryButtonText = Strings.T("Take photo"),
-                CloseButtonText = Strings.T("Cancel"),
-                DefaultButton = ContentDialogButton.Primary,
-                XamlRoot = Root.XamlRoot,
-                RequestedTheme = Theme.Current,
-            };
-            if (await dialog.ShowAsync() != ContentDialogResult.Primary)
-            {
-                return;
-            }
-            string path = Path.Combine(Path.GetTempPath(), "WinZap camera.jpg");
-            StorageFile file = await StorageFile.GetFileFromPathAsync(await CreateEmpty(path));
-            await camera.Capture.CapturePhotoToStorageFileAsync(ImageEncodingProperties.CreateJpeg(), file);
-            await (then ?? SendPictureAsync)(file);
-        }
-        catch (Exception error)
-        {
-            Toast(Strings.T("The camera couldn't be used. In Windows Settings, Privacy & security > Camera, allow desktop apps to use it.") +
-                " (" + error.Message + ")", ToastKind.Error);
+            await dialog.AskAsync();
         }
         finally
         {
-            camera?.Dispose();
+            photo.Close();
+            _photoMaker = null;
+            _photoDialog = null;
+        }
+        return used ? photo.Photo : null;
+    }
+
+    /// <summary>A call opens, and may want the camera: only one can have it. A
+    /// photo already taken stays.</summary>
+    private void LeaveCameraToCall()
+    {
+        _closeMirror?.Invoke();
+        if (_photoMaker is { Live: true })
+        {
+            _photoDialog?.Hide();
         }
     }
 }

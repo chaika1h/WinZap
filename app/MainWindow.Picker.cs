@@ -193,7 +193,7 @@ public sealed partial class MainWindow
     }
 
     /// <summary>The surface the panel, and what opens over it, is on.</summary>
-    private static Style PanelSurface(double radius, double padding)
+    internal static Style PanelSurface(double radius, double padding)
     {
         var style = new Style(typeof(FlyoutPresenter));
         style.Setters.Add(new Setter(FrameworkElement.MaxWidthProperty, 800.0));

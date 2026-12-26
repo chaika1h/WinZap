@@ -10,10 +10,9 @@ using Windows.Storage.Streams;
 namespace WinZap;
 
 /// <summary>
-/// The paperclip's menu, as WhatsApp's: Document, Photos and videos, Camera,
-/// Audio, Contact, Poll, Event and New sticker, each with its coloured icon,
-/// and the small windows that make a poll, an event, a contact card or a
-/// sticker.
+/// The paperclip's menu: first what sends something there is (photos, a file,
+/// the camera, a sound), then what makes something to send (a contact card, a
+/// place, a poll, an event, a sticker), each of these in a window of its own.
 /// </summary>
 public sealed partial class MainWindow
 {
@@ -44,27 +43,22 @@ public sealed partial class MainWindow
     private MenuFlyout AttachMenu()
     {
         var menu = WindowMenu(Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.TopEdgeAlignedLeft);
-        MenuFlyoutItem Item(string text, IconElement icon, Action click)
+        void Item(string text, string icon, Action click)
         {
-            var item = new MenuFlyoutItem { Text = text, Icon = icon, Padding = new Thickness(12, 10, 24, 10) };
+            var item = new MenuFlyoutItem { Text = text, Icon = FluentIcons.ForMenu(icon) };
             item.Click += (_, _) => click();
-            return item;
+            menu.Items.Add(item);
         }
-        FontIcon Glyph(string glyph, SolidColorBrush brush) => new() { Glyph = glyph, Foreground = brush };
-        menu.Items.Add(Item(Strings.T("Document"), Glyph("", Colour(0x7F, 0x66, 0xFF)), () => _ = PickAsync(photos: false)));
-        menu.Items.Add(Item(Strings.T("Photos & videos"), Glyph("", Colour(0x00, 0x7B, 0xFC)), () => _ = PickAsync(photos: true)));
-        menu.Items.Add(Item(Strings.T("Camera"), Glyph("", Colour(0xFF, 0x2E, 0x74)), () => _ = CameraToChatAsync()));
-        menu.Items.Add(Item(Strings.T("Audio"), Glyph("", Colour(0xFA, 0x65, 0x33)), () => _ = PickAudioAsync()));
-        menu.Items.Add(Item(Strings.T("Contact"), Glyph("", Colour(0x00, 0x9D, 0xE2)), () => _ = ShareContactsAsync()));
-        menu.Items.Add(Item(Strings.T("Location"), Glyph("\uE707", Colour(0x1F, 0xA8, 0x55)), () => _ = SendLocationAsync()));
-        menu.Items.Add(Item(Strings.T("Poll"), Glyph("", Colour(0xFF, 0xBC, 0x38)), () => _ = CreatePollAsync()));
-        menu.Items.Add(Item(Strings.T("Event"), Glyph("", Colour(0xEF, 0x44, 0x62)), () => _ = CreateEventAsync()));
-        menu.Items.Add(Item(Strings.T("New sticker"), new PathIcon
-        {
-            Data = (Geometry)Microsoft.UI.Xaml.Markup.XamlBindingHelper.ConvertValue(typeof(Geometry),
-                "M5,1 H11 A4,4 0 0 1 15,5 V8.7 L8.7,15 H5 A4,4 0 0 1 1,11 V5 A4,4 0 0 1 5,1 Z"),
-            Foreground = Colour(0x02, 0xA6, 0x98),
-        }, () => _ = NewStickerAsync()));
+        Item(Strings.T("Photo and video"), FluentIcons.Images, () => _ = PickAsync(photos: true));
+        Item(Strings.T("Document"), FluentIcons.Document, () => _ = PickAsync(photos: false));
+        Item(Strings.T("Camera"), FluentIcons.Camera, () => _ = CameraToChatAsync());
+        Item(Strings.T("Audio file"), FluentIcons.Audio, () => _ = PickAudioAsync());
+        menu.Items.Add(new MenuFlyoutSeparator());
+        Item(Strings.T("Contact"), FluentIcons.Contact, () => _ = ShareContactsAsync());
+        Item(Strings.T("Location"), FluentIcons.Location, () => _ = SendLocationAsync());
+        Item(Strings.T("Poll"), FluentIcons.Poll, () => _ = CreatePollAsync());
+        Item(Strings.T("Event"), FluentIcons.Calendar, () => _ = CreateEventAsync());
+        Item(Strings.T("New sticker"), FluentIcons.StickerAdd, () => _ = NewStickerAsync());
         return menu;
     }
 
@@ -75,15 +69,23 @@ public sealed partial class MainWindow
 
     /// <summary>A photo taken with the camera, then the usual preview to
     /// add a caption and send.</summary>
-    private Task CameraToChatAsync() => TakePictureAsync(async file =>
+    private async Task CameraToChatAsync()
     {
+        if (_open is not { } chat || await TakePhotoAsync(Strings.T("Take photo"), chat) is not { } file)
+        {
+            return;
+        }
         using IRandomAccessStream stream = await file.OpenReadAsync();
         PreparedPhoto? photo = await PreparePhotoAsync(stream, _settings.HdPhotos);
         if (photo is not null)
         {
             await ConfirmPhotoAsync(photo, file);
         }
-    });
+    }
+
+    /// <summary>The window something is made in to be sent to a chat.</summary>
+    private SendDialog NewSendDialog(string title, FrameworkElement body, ChatItem chat, Func<string> lacks, bool footed = true) =>
+        new(Content.XamlRoot, title, body, (CallAvatar(chat.Id, chat.Name, 20), chat.Name), lacks, footed: footed);
 
     /// <summary>Audio files, sent as audio (not voice messages).</summary>
     private async Task PickAudioAsync()
@@ -193,143 +195,48 @@ public sealed partial class MainWindow
 
     // --- polls -------------------------------------------------------------------
 
-    /// <summary>WhatsApp's Create poll: the question, the options (a new box
-    /// appears as the last one is filled, up to 12), and whether more than
-    /// one answer is allowed.</summary>
     private async Task CreatePollAsync()
     {
-        if (_open is null)
+        if (_open is not { } chat)
         {
             return;
         }
-        ChatItem chat = _open;
-        const int MaxOptions = 12;
-        var question = new TextBox { Header = Strings.T("Question"), PlaceholderText = Strings.T("Ask question"), MaxLength = 255 };
-        var options = new StackPanel { Spacing = 6 };
-        var multiple = new ToggleSwitch { Header = Strings.T("Allow multiple answers"), IsOn = true };
-        var content = new StackPanel { Spacing = 12, Width = 380 };
-        content.Children.Add(question);
-        content.Children.Add(new TextBlock { Text = Strings.T("Options"), Style = Res<Style>("BodyStrongTextBlockStyle") });
-        content.Children.Add(options);
-        content.Children.Add(multiple);
-        var dialog = new ContentDialog
+        SendDialog? dialog = null;
+        var poll = new PollMaker(() => dialog?.Check());
+        dialog = NewSendDialog(Strings.T("Create poll"), poll.View, chat, poll.Lacks);
+        dialog.First = poll.First;
+        if (await dialog.AskAsync())
         {
-            XamlRoot = Content.XamlRoot,
-            RequestedTheme = Theme.Current,
-            Title = Strings.T("Create poll"),
-            Content = new ScrollViewer { Content = content, MaxHeight = 520 },
-            PrimaryButtonText = Strings.T("Send"),
-            CloseButtonText = Strings.T("Cancel"),
-            DefaultButton = ContentDialogButton.Primary,
-            IsPrimaryButtonEnabled = false,
-        };
-        List<string> Filled() => options.Children.OfType<TextBox>()
-            .Select(box => box.Text.Trim()).Where(text => text.Length > 0).ToList();
-        void Check()
-        {
-            List<string> filled = Filled();
-            dialog.IsPrimaryButtonEnabled = question.Text.Trim().Length > 0 && filled.Count >= 2
-                && filled.Distinct(StringComparer.CurrentCultureIgnoreCase).Count() == filled.Count;
-        }
-        void AddOption()
-        {
-            var box = new TextBox { PlaceholderText = Strings.T("+ Add"), MaxLength = 100 };
-            box.TextChanged += (_, _) =>
-            {
-                // The last box filled: another below it, as WhatsApp's.
-                var boxes = options.Children.OfType<TextBox>().ToList();
-                if (ReferenceEquals(box, boxes[^1]) && box.Text.Length > 0 && boxes.Count < MaxOptions)
-                {
-                    AddOption();
-                }
-                Check();
-            };
-            options.Children.Add(box);
-        }
-        AddOption();
-        AddOption();
-        question.TextChanged += (_, _) => Check();
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
-        {
-            Engine.SendPoll(chat.Id, question.Text.Trim(), Filled(), multiple.IsOn);
+            Engine.SendPoll(chat.Id, poll.Question, poll.Options, poll.Many);
         }
     }
 
     // --- events ------------------------------------------------------------------
 
-    /// <summary>WhatsApp's Create event: a name, a description, when it
-    /// starts (and maybe ends), where, and whether guests may bring others.</summary>
     private async Task CreateEventAsync()
     {
-        if (_open is null)
+        if (_open is not { } chat)
         {
             return;
         }
-        ChatItem chat = _open;
-        DateTimeOffset soon = DateTimeOffset.Now.AddHours(1);
-        soon = new DateTimeOffset(soon.Year, soon.Month, soon.Day, soon.Hour, 0, 0, soon.Offset);
-        var name = new TextBox { Header = Strings.T("Event name"), PlaceholderText = Strings.T("Event name"), MaxLength = 100 };
-        var about = new TextBox
-        {
-            Header = Strings.T("Description"),
-            PlaceholderText = Strings.T("Description (optional)"),
-            AcceptsReturn = true,
-            TextWrapping = TextWrapping.Wrap,
-            MinHeight = 72,
-            MaxLength = 2048,
-        };
-        var startDay = new CalendarDatePicker { Header = Strings.T("Start date"), Date = soon, MinDate = DateTimeOffset.Now.Date, HorizontalAlignment = HorizontalAlignment.Stretch };
-        var startTime = new TimePicker { Header = Strings.T("Start time"), Time = soon.TimeOfDay, ClockIdentifier = "24HourClock", MinuteIncrement = 5 };
-        var hasEnd = new CheckBox { Content = Strings.T("Add end time") };
-        var endDay = new CalendarDatePicker { Header = Strings.T("End date"), Date = soon, MinDate = DateTimeOffset.Now.Date, HorizontalAlignment = HorizontalAlignment.Stretch, Visibility = Visibility.Collapsed };
-        var endTime = new TimePicker { Header = Strings.T("End time"), Time = soon.AddHours(1).TimeOfDay, ClockIdentifier = "24HourClock", MinuteIncrement = 5, Visibility = Visibility.Collapsed };
-        hasEnd.Checked += (_, _) => endDay.Visibility = endTime.Visibility = Visibility.Visible;
-        hasEnd.Unchecked += (_, _) => endDay.Visibility = endTime.Visibility = Visibility.Collapsed;
-        var place = new TextBox { Header = Strings.T("Location"), PlaceholderText = Strings.T("Location (optional)"), MaxLength = 200 };
-        var guests = new ToggleSwitch { Header = Strings.T("Allow guests"), IsOn = false };
-        var content = new StackPanel { Spacing = 12, Width = 380 };
-        foreach (FrameworkElement element in new FrameworkElement[] { name, about, startDay, startTime, hasEnd, endDay, endTime, place, guests })
-        {
-            content.Children.Add(element);
-        }
-        var dialog = new ContentDialog
-        {
-            XamlRoot = Content.XamlRoot,
-            RequestedTheme = Theme.Current,
-            Title = Strings.T("Create event"),
-            Content = new ScrollViewer { Content = content, MaxHeight = 560 },
-            PrimaryButtonText = Strings.T("Send"),
-            CloseButtonText = Strings.T("Cancel"),
-            DefaultButton = ContentDialogButton.Primary,
-            IsPrimaryButtonEnabled = false,
-        };
-        name.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = name.Text.Trim().Length > 0;
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+        SendDialog? dialog = null;
+        var made = new EventMaker(() => dialog?.Check());
+        dialog = NewSendDialog(Strings.T("Create event"), made.View, chat, made.Lacks);
+        dialog.First = made.First;
+        if (!await dialog.AskAsync())
         {
             return;
-        }
-        static long At(CalendarDatePicker day, TimePicker time)
-        {
-            DateTimeOffset date = day.Date ?? DateTimeOffset.Now;
-            var local = new DateTime(date.Year, date.Month, date.Day, 0, 0, 0, DateTimeKind.Local) + time.Time;
-            return new DateTimeOffset(local).ToUnixTimeSeconds();
-        }
-        long start = At(startDay, startTime);
-        long? end = hasEnd.IsChecked == true ? At(endDay, endTime) : null;
-        if (end <= start)
-        {
-            end = null;
         }
         Engine.SendEvent(new JsonObject
         {
             ["cmd"] = "send_event",
             ["chat"] = chat.Id,
-            ["name"] = name.Text.Trim(),
-            ["description"] = about.Text.Trim(),
-            ["start"] = start,
-            ["end"] = end,
-            ["location"] = place.Text.Trim(),
-            ["guests"] = guests.IsOn,
+            ["name"] = made.Name,
+            ["description"] = made.About.Replace("\r\n", "\n").Replace('\r', '\n'),
+            ["start"] = EventMaker.Seconds(made.Start),
+            ["end"] = made.End is { } end ? EventMaker.Seconds(end) : null,
+            ["location"] = made.Place,
+            ["guests"] = made.Guests,
         });
     }
 
@@ -343,114 +250,33 @@ public sealed partial class MainWindow
 
     private async Task SendLocationAsync()
     {
-        if (_open is null)
+        if (_open is not { } chat)
         {
             return;
         }
-        ChatItem chat = _open;
-        var linkBox = new TextBox
+        SendDialog? dialog = null;
+        PlaceMaker? place = null;
+        place = new PlaceMaker(_settings, () => dialog!.Footed = place!.Spot is not null);
+        using (place)
         {
-            Header = Strings.T("Paste a Maps link or coordinates"),
-            PlaceholderText = "https://maps.google.com/... or 41.0082, 28.9784",
-        };
-        var latBox = new TextBox { Header = Strings.T("Latitude"), PlaceholderText = "41.0082" };
-        var lonBox = new TextBox { Header = Strings.T("Longitude"), PlaceholderText = "28.9784" };
-        var coords = new Grid { ColumnSpacing = 8 };
-        coords.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        coords.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        coords.Children.Add(latBox);
-        Grid.SetColumn(lonBox, 1);
-        coords.Children.Add(lonBox);
-
-        var nameBox = new TextBox { Header = Strings.T("Place name (optional)"), PlaceholderText = Strings.T("e.g. Home, Office, Cafe") };
-        var addressBox = new TextBox { Header = Strings.T("Address (optional)"), PlaceholderText = Strings.T("Street, city") };
-
-        var body = new StackPanel { Spacing = 10, Width = 380 };
-        body.Children.Add(linkBox);
-        body.Children.Add(coords);
-        body.Children.Add(nameBox);
-        body.Children.Add(addressBox);
-
-        var dialog = new ContentDialog
-        {
-            XamlRoot = Content.XamlRoot,
-            RequestedTheme = Theme.Current,
-            Title = Strings.T("Send location"),
-            Content = body,
-            PrimaryButtonText = Strings.T("Send"),
-            CloseButtonText = Strings.T("Cancel"),
-            DefaultButton = ContentDialogButton.Primary,
-            IsPrimaryButtonEnabled = false,
-        };
-
-        bool TryRead(out double lat, out double lon)
-        {
-            var inv = System.Globalization.CultureInfo.InvariantCulture;
-            var style = System.Globalization.NumberStyles.Float;
-            if (double.TryParse(latBox.Text.Trim(), style, inv, out lat)
-                && double.TryParse(lonBox.Text.Trim(), style, inv, out lon)
-                && double.IsFinite(lat) && double.IsFinite(lon)
-                && lat is >= -90 and <= 90 && lon is >= -180 and <= 180)
+            dialog = NewSendDialog(Strings.T("Send location"), place.View, chat, () => "", footed: false);
+            dialog.First = place.First;
+            if (await dialog.AskAsync() && place.Spot is { } spot)
             {
-                return true;
+                place.Keep();
+                Engine.SendLocation(chat.Id, spot.Latitude, spot.Longitude, place.Name, place.Address, ReplyId());
+                CancelReply();
             }
-            lat = lon = 0;
-            return false;
-        }
-
-        void RefreshValid() => dialog.IsPrimaryButtonEnabled = TryRead(out _, out _);
-
-        linkBox.TextChanged += (_, _) =>
-        {
-            if (TryParseCoordinates(linkBox.Text, out double lat, out double lon))
-            {
-                var inv = System.Globalization.CultureInfo.InvariantCulture;
-                latBox.Text = lat.ToString("0.######", inv);
-                lonBox.Text = lon.ToString("0.######", inv);
-            }
-            RefreshValid();
-        };
-        latBox.TextChanged += (_, _) => RefreshValid();
-        lonBox.TextChanged += (_, _) => RefreshValid();
-
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary && TryRead(out double sendLat, out double sendLon))
-        {
-            Engine.SendLocation(chat.Id, sendLat, sendLon, nameBox.Text.Trim(), addressBox.Text.Trim(), ReplyId());
-            CancelReply();
         }
     }
 
-    private static bool TryParseCoordinates(string input, out double lat, out double lon)
+    /// <summary>Where one was is nobody else's: the account's places go with it.</summary>
+    private void ClearSentPlacesOnLogout()
     {
-        lat = lon = 0;
-        if (string.IsNullOrWhiteSpace(input))
+        if (_settings.SentPlaces.Count > 0)
         {
-            return false;
+            _settings.SentPlaces.Clear();
+            _settings.Save();
         }
-        var inv = System.Globalization.CultureInfo.InvariantCulture;
-        var style = System.Globalization.NumberStyles.Float;
-        // Match common map URL patterns: @lat,lon | q=lat,lon | ll=lat,lon | #map=z/lat/lon | plain "lat, lon"
-        string[] patterns =
-        [
-            @"@(-?\d{1,2}\.\d+),\s*(-?\d{1,3}\.\d+)",
-            @"[?&](?:q|query|ll)=(-?\d{1,2}\.\d+)(?:,|%2C)\s*(-?\d{1,3}\.\d+)",
-            @"#map=\d+/(-?\d{1,2}\.\d+)/(-?\d{1,3}\.\d+)",
-            @"mlat=(-?\d{1,2}\.\d+)&mlon=(-?\d{1,3}\.\d+)",
-            @"^\s*(-?\d{1,2}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)\s*$",
-        ];
-        foreach (string pattern in patterns)
-        {
-            System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(input, pattern);
-            if (m.Success
-                && double.TryParse(m.Groups[1].Value, style, inv, out double a)
-                && double.TryParse(m.Groups[2].Value, style, inv, out double b)
-                && a is >= -90 and <= 90 && b is >= -180 and <= 180)
-            {
-                lat = a;
-                lon = b;
-                return true;
-            }
-        }
-        return false;
     }
 }

@@ -193,7 +193,7 @@ public sealed partial class Cards : DependencyObject
         return card;
     }
 
-    private static void OpenMaps(string where) =>
+    internal static void OpenMaps(string where) =>
         _ = Windows.System.Launcher.LaunchUriAsync(new Uri("https://www.google.com/maps/search/?api=1&query=" + Uri.EscapeDataString(where)));
 
     /// <summary>"lat,long", when the location has them.</summary>

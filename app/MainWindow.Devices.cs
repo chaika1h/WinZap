@@ -210,10 +210,13 @@ public sealed partial class MainWindow
             Say(opening: true);
             try
             {
-                CameraView view = await CameraView.OpenAsync(_settings.Camera);
-                if (mine != turn)
+                CameraView? view = await CameraView.OpenAsync(_settings.Camera, CameraUse.Look, () => mine == turn, () =>
                 {
-                    view.Dispose();
+                    Close();
+                    Toast(Strings.T("The camera stopped. It may have been unplugged, or another app took it."), ToastKind.Error);
+                });
+                if (view is null)
+                {
                     return;
                 }
                 seen = view;

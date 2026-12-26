@@ -573,7 +573,7 @@ public sealed partial class MainWindow
             menu.Items.Add(MenuItem(Strings.T("View photo"), "\uE8B9", () => ShowFullPicture(group, name, current)));
         }
         menu.Items.Add(MenuItem(Strings.T("Upload photo"), "\uE898", () => _ = UploadGroupPictureAsync(group)));
-        menu.Items.Add(MenuItem(Strings.T("Take photo"), "\uE722", () => _ = TakePictureAsync(file => SendPictureForAsync(file, group))));
+        menu.Items.Add(MenuItem(Strings.T("Take photo"), "\uE722", () => _ = TakeGroupPictureAsync(group)));
         if (current is not null)
         {
             menu.Items.Add(new MenuFlyoutSeparator());
@@ -582,6 +582,14 @@ public sealed partial class MainWindow
             menu.Items.Add(remove);
         }
         menu.ShowAt(anchor);
+    }
+
+    private async Task TakeGroupPictureAsync(string group)
+    {
+        if (await TakePhotoAsync(Strings.T("Take a group photo")) is { } file)
+        {
+            await SendPictureForAsync(file, group);
+        }
     }
 
     private async Task UploadGroupPictureAsync(string group)

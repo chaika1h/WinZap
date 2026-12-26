@@ -311,7 +311,7 @@ internal sealed partial class CallWindow
 
     /// <summary>A bitmap drawn anew for every frame, with its pixels at hand:
     /// their buffer is kept with it, so it stays while they are written.</summary>
-    private sealed class Drawn(int width, int height)
+    internal sealed class Drawn(int width, int height)
     {
         private readonly WriteableBitmap _bitmap = new(width, height);
         private Windows.Storage.Streams.IBuffer? _buffer;

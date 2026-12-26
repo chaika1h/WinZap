@@ -25,7 +25,11 @@ internal static class PanelSearch
 
     /// <param name="last">What else is in it, at its end (a filter's button).</param>
     /// <param name="first">In the magnifier's place, for what isn't a search.</param>
-    public static Border Field(TextBox box, FrameworkElement? last = null, FrameworkElement? first = null)
+    /// <param name="cleared">What its cross does and is called, when that is
+    /// more than emptying it.</param>
+    /// <param name="empties">Whether it has one.</param>
+    public static Border Field(TextBox box, FrameworkElement? last = null, FrameworkElement? first = null, (string Name, Action Do)? cleared = null,
+        bool empties = true)
     {
         var clear = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
         // The text box without its own frame: the field is the frame.
@@ -60,7 +64,7 @@ internal static class PanelSearch
         }
         box.Loaded += (_, _) => NoOwnCross();
 
-        string clears = Strings.T(first is null ? "Clear search" : "Clear");
+        string clears = cleared?.Name ?? Strings.T(first is null ? "Clear search" : "Clear");
         first ??= PanelIcons.Make(PanelIcons.Magnifier, 17, 1.8, out _);
         first.Margin = new Thickness(10, 0, 10, 0);
         first.IsHitTestVisible = false;
@@ -73,10 +77,15 @@ internal static class PanelSearch
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(cross, clears);
         cross.Click += (_, _) =>
         {
+            if (cleared is { } other)
+            {
+                other.Do();
+                return;
+            }
             box.Text = "";
             box.Focus(FocusState.Programmatic);
         };
-        void Crossed() => cross.Visibility = box.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        void Crossed() => cross.Visibility = empties && box.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         Crossed();
         box.TextChanged += (_, _) => Crossed();
 

@@ -309,19 +309,8 @@ public sealed partial class MainWindow
             Style = Res<Style>("BodyStrongTextBlockStyle"),
             Margin = new Thickness(0, 4, 0, 0),
         });
-        var datePicker = new CalendarDatePicker
-        {
-            Date = defaultCustom,
-            MinDate = now.Date,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-        };
-        var timePicker = new TimePicker
-        {
-            Time = defaultCustom.TimeOfDay,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-        };
-        body.Children.Add(datePicker);
-        body.Children.Add(timePicker);
+        (FrameworkElement When, Func<DateTime> At) custom = DayAndHour(defaultCustom.DateTime);
+        body.Children.Add(custom.When);
         body.Children.Add(new TextBlock
         {
             Text = Strings.T("Sends automatically at the chosen time while WinZap is open and connected."),
@@ -346,11 +335,7 @@ public sealed partial class MainWindow
         ContentDialogResult result = await dialog.ShowAsync();
         if (result == ContentDialogResult.Primary)
         {
-            if (datePicker.Date is not DateTimeOffset pickedDate)
-            {
-                return;
-            }
-            DateTime local = pickedDate.Date + timePicker.Time;
+            DateTime local = custom.At();
             chosen = new DateTimeOffset(local, TimeZoneInfo.Local.GetUtcOffset(local));
         }
 

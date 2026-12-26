@@ -86,14 +86,15 @@ public sealed partial class MainWindow
             Child = FluentIcons.Make(FluentIcons.Camera, 17),
         };
         Button face = null!;
-        face = InfoPieces.Quiet(new Grid { Children = { _profilePicture, badge } }, size, Strings.T("Profile photo"), () =>
+        face = InfoPieces.Quiet(_profilePicture, size, Strings.T("Profile photo"), () =>
             PictureMenu().ShowAt(face, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions
             {
                 Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Bottom,
             }));
         face.Width = size;
         face.CornerRadius = new CornerRadius(size / 2);
-        face.HorizontalAlignment = HorizontalAlignment.Center;
+        // Beside the button, not in it: that is cut round, and the badge with it.
+        var both = new Grid { Width = size, Height = size, HorizontalAlignment = HorizontalAlignment.Center, Children = { face, badge } };
         WantHiRes(_me, _profilePicture);
         TextBlock name = InfoPieces.Words("", 22, strong: true), number = InfoPieces.Words("", 13.5, second: true);
         name.HorizontalAlignment = number.HorizontalAlignment = HorizontalAlignment.Center;
@@ -107,7 +108,7 @@ public sealed partial class MainWindow
                 _profilePicture.DisplayName = _meName.Text;
             }
         });
-        return new StackPanel { Margin = new Thickness(0, 4, 0, 8), Children = { face, name, number } };
+        return new StackPanel { Margin = new Thickness(0, 4, 0, 8), Children = { both, name, number } };
     }
 
     /// <summary>Our name: the pencil turns it into a box, saved with Enter or
@@ -211,7 +212,7 @@ public sealed partial class MainWindow
         {
             Add("\uE890", Strings.T("View photo"), () => ShowFullPicture(_me, _meName.Text, _meAvatar.ProfilePicture));
         }
-        Add("\uE722", Strings.T("Take photo"), () => _ = TakePictureAsync());
+        Add("\uE722", Strings.T("Take photo"), () => _ = TakeProfilePictureAsync());
         Add("\uE838", Strings.T("Upload photo"), () => _ = ChangePictureAsync());
         if (has)
         {
@@ -231,6 +232,14 @@ public sealed partial class MainWindow
             });
         }
         return menu;
+    }
+
+    private async Task TakeProfilePictureAsync()
+    {
+        if (await TakePhotoAsync(Strings.T("Take a profile photo")) is { } file)
+        {
+            await SendPictureAsync(file);
+        }
     }
 
     /// <summary>A picture, made square (its middle) and 640 pixels across,

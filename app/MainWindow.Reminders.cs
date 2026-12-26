@@ -217,20 +217,10 @@ public sealed partial class MainWindow
             Style = Res<Style>("BodyStrongTextBlockStyle"),
             Margin = new Thickness(0, 6, 0, 0),
         };
-        var datePicker = new CalendarDatePicker
-        {
-            Date = existing is not null ? DateTimeOffset.FromUnixTimeSeconds(existing.DueAtUnix).ToLocalTime() : defaultCustom,
-            MinDate = now.Date,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-        };
-        var timePicker = new TimePicker
-        {
-            Time = (existing is not null ? DateTimeOffset.FromUnixTimeSeconds(existing.DueAtUnix).ToLocalTime() : defaultCustom).TimeOfDay,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-        };
+        (FrameworkElement When, Func<DateTime> At) custom = DayAndHour(
+            (existing is not null ? DateTimeOffset.FromUnixTimeSeconds(existing.DueAtUnix).ToLocalTime() : defaultCustom).DateTime);
         body.Children.Add(customHeader);
-        body.Children.Add(datePicker);
-        body.Children.Add(timePicker);
+        body.Children.Add(custom.When);
 
         if (existing is not null)
         {
@@ -278,8 +268,7 @@ public sealed partial class MainWindow
         }
         if (chosen is null && result == ContentDialogResult.Primary)
         {
-            DateTime date = (datePicker.Date ?? defaultCustom).Date;
-            DateTime local = date.Add(timePicker.Time);
+            DateTime local = custom.At();
             chosen = new DateTimeOffset(local, TimeZoneInfo.Local.GetUtcOffset(local));
             if (chosen <= DateTimeOffset.Now)
             {
@@ -421,5 +410,14 @@ public sealed partial class MainWindow
                     : message.Summary;
         string cleaned = raw.Replace('\r', ' ').Replace('\n', ' ').Trim();
         return cleaned.Length > 140 ? cleaned[..140] + "…" : cleaned;
+    }
+
+    /// <summary>A day and an hour side by side, and what is picked in them.</summary>
+    private static (FrameworkElement When, Func<DateTime> At) DayAndHour(DateTime from)
+    {
+        var day = new DayPick(Strings.T("Day"), from);
+        day.Show(from);
+        var hour = new HourPick(Strings.T("Time"), (int)from.TimeOfDay.TotalMinutes);
+        return (InfoPieces.TwoEnds(8, day.View, hour.View), () => day.Day.AddMinutes(hour.Minutes));
     }
 }

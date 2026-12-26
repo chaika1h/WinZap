@@ -6,12 +6,22 @@ using Windows.Media.MediaProperties;
 
 namespace WinZap;
 
+/// <summary>What the camera is opened for: a call, to see ourselves in
+/// Settings, or to take a photo.</summary>
+internal enum CameraUse
+{
+    Call,
+    Look,
+    Photo,
+}
+
 /// <summary>
 /// Our camera, for a video call: opened with the size nearest to what a call
 /// sends, its frames handed to the engine as they come (NV12, which makes a
 /// picture of them: core/src/camera.rs), and a small one of each kept for the
 /// window's corner, the way a mirror shows us. Frames come on a thread of
-/// Windows' own.
+/// Windows' own. To see ourselves without a call (<see cref="CameraView"/>)
+/// it is the same, with nothing given to the engine.
 /// </summary>
 internal sealed class CallCamera : IOwnPicture
 {
@@ -22,6 +32,13 @@ internal sealed class CallCamera : IOwnPicture
     /// screen at 200 %; a group's tile, which may be larger, takes more.</summary>
     private const int MirrorWide = 400;
     private const int TileWide = 640;
+    /// <summary>What a photo is taken from: larger than a call's picture.</summary>
+    private const int PhotoWide = 1920;
+    private const int PhotoHigh = 1080;
+    /// <summary>The picture a photo is taken by is about this wide.</summary>
+    private const int ViewWide = 960;
+    /// <summary>One that opened gives its first frame within this, or none.</summary>
+    private static readonly TimeSpan FirstFrame = TimeSpan.FromSeconds(4);
     /// <summary>So many frames in a row that can't be read: none will be.</summary>
     private const int Hopeless = 10;
 
@@ -30,6 +47,9 @@ internal sealed class CallCamera : IOwnPicture
     /// <summary>What is done with each frame: one of it for all of them.</summary>
     private readonly CameraBitmap.Reading _give;
     private readonly Lock _latest = new();
+    private readonly CameraUse _use;
+    /// <summary>The first frame since it started is there.</summary>
+    private TaskCompletionSource _first = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private MediaCapture? _capture;
     private MediaFrameReader? _reader;
     private byte[] _mirror = Array.Empty<byte>();
@@ -54,8 +74,12 @@ internal sealed class CallCamera : IOwnPicture
         set => _larger = value;
     }
 
-    private unsafe CallCamera(Action mirrored, Action lost)
+    /// <summary>What a photo is taken with, while it is open.</summary>
+    public MediaCapture? Capture => _capture;
+
+    private unsafe CallCamera(Action mirrored, Action lost, CameraUse use)
     {
+        _use = use;
         _give = Give;
         _mirrored = mirrored;
         _lost = lost;
@@ -66,9 +90,11 @@ internal sealed class CallCamera : IOwnPicture
     /// <param name="device">Windows' id for it; empty for its default.</param>
     /// <param name="mirrored">Told, on another thread, of each small picture (<see cref="Mirror"/>).</param>
     /// <param name="lost">Told, on another thread, when it stops by itself: unplugged, say.</param>
-    public static async Task<CallCamera> OpenAsync(string device, Action mirrored, Action lost)
+    /// <param name="use">Not for a call, it is open once its first frame is
+    /// there: some cameras start and give none, and the next way is tried.</param>
+    public static async Task<CallCamera> OpenAsync(string device, Action mirrored, Action lost, CameraUse use = CameraUse.Call)
     {
-        var camera = new CallCamera(mirrored, lost);
+        var camera = new CallCamera(mirrored, lost, use);
         var tries = new List<(string Device, MediaCaptureSharingMode Mode)>();
         foreach (string which in device.Length > 0 ? new[] { device, "" } : new[] { "" })
         {
@@ -82,6 +108,10 @@ internal sealed class CallCamera : IOwnPicture
             try
             {
                 await camera.StartAsync(id, mode);
+                if (use != CameraUse.Call)
+                {
+                    await camera._first.Task.WaitAsync(FirstFrame);
+                }
                 return camera;
             }
             catch (UnauthorizedAccessException)
@@ -117,7 +147,7 @@ internal sealed class CallCamera : IOwnPicture
         {
             // Not known: it is there, for all we can tell.
         }
-        CrashLog.Write("opening the camera for a call", error);
+        CrashLog.Write("opening the camera", error);
         return Strings.T("The camera couldn't be opened. Another app may be using it.");
     }
 
@@ -133,6 +163,7 @@ internal sealed class CallCamera : IOwnPicture
         {
             setup.VideoDeviceId = device;
         }
+        _first = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var capture = new MediaCapture();
         _capture = capture;
         capture.Failed += (_, _) => Lost();
@@ -141,7 +172,7 @@ internal sealed class CallCamera : IOwnPicture
             .Where(candidate => candidate.Info.SourceKind == MediaFrameSourceKind.Color)
             .OrderBy(candidate => candidate.Info.MediaStreamType == MediaStreamType.VideoPreview ? 0 : 1)
             .FirstOrDefault() ?? throw new InvalidOperationException("The camera has no picture in colour.");
-        if (mode == MediaCaptureSharingMode.ExclusiveControl && Best(source.SupportedFormats) is MediaFrameFormat format)
+        if (mode == MediaCaptureSharingMode.ExclusiveControl && Best(source.SupportedFormats, _use == CameraUse.Photo ? PhotoWide * PhotoHigh : Wide * High) is MediaFrameFormat format)
         {
             try
             {
@@ -171,10 +202,10 @@ internal sealed class CallCamera : IOwnPicture
         }
     }
 
-    /// <summary>The format nearest to what is sent: fast enough first (some
+    /// <summary>The format nearest to what is wanted: fast enough first (some
     /// give their largest picture ten times a second), then the size, then
     /// the least work to read.</summary>
-    private static MediaFrameFormat? Best(IReadOnlyList<MediaFrameFormat> formats)
+    private static MediaFrameFormat? Best(IReadOnlyList<MediaFrameFormat> formats, long pixels)
     {
         static double Rate(MediaFrameFormat format) =>
             format.FrameRate.Denominator == 0 ? 0 : (double)format.FrameRate.Numerator / format.FrameRate.Denominator;
@@ -188,7 +219,7 @@ internal sealed class CallCamera : IOwnPicture
         return formats
             .Where(format => format.VideoFormat is not null)
             .OrderBy(format => Rate(format) < 19 ? 1 : 0)
-            .ThenBy(format => Math.Abs((format.VideoFormat.Width * (long)format.VideoFormat.Height) - (Wide * High)))
+            .ThenBy(format => Math.Abs((format.VideoFormat.Width * (long)format.VideoFormat.Height) - pixels))
             .ThenBy(format => Math.Abs(Rate(format) - 30))
             .ThenBy(format => Work(format.Subtype))
             .FirstOrDefault();
@@ -286,10 +317,13 @@ internal sealed class CallCamera : IOwnPicture
         {
             return;
         }
-        Engine.CameraFrame(start + light.StartIndex, light.Stride, start + colours.StartIndex, colours.Stride, width, height);
+        if (_use == CameraUse.Call)
+        {
+            Engine.CameraFrame(start + light.StartIndex, light.Stride, start + colours.StartIndex, colours.Stride, width, height);
+        }
         if (_watched)
         {
-            int wide = _larger ? TileWide : MirrorWide;
+            int wide = _use == CameraUse.Photo ? ViewWide : _larger || _use == CameraUse.Look ? TileWide : MirrorWide;
             int step = Math.Max(1, (Math.Max(width, height) + (wide / 2)) / wide);
             lock (_latest)
             {
@@ -305,6 +339,7 @@ internal sealed class CallCamera : IOwnPicture
                     new ReadOnlySpan<byte>(start + colours.StartIndex, (int)(length - colours.StartIndex)), colours.Stride,
                     step, _mirrorWidth, _mirrorHeight, _mirror);
             }
+            _first.TrySetResult();
             _mirrored();
         }
     }

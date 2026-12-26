@@ -274,7 +274,7 @@ public sealed partial class MainWindow
         state.TextWrapping = TextWrapping.Wrap;
         state.LineHeight = 18;
         var words = new StackPanel { Spacing = 1, Children = { InfoPieces.Words($"WinZap {version}", 16, strong: true), state } };
-        Button look = SettingsPage.Word("", () => _ = CheckForUpdatesAsync(userAsked: true));
+        Button look = SettingsPage.Word(Strings.T("Check for updates"), () => _ = CheckForUpdatesAsync(userAsked: true));
         Button install = SettingsPage.Word(Strings.T("Restart and update"), () => _ = InstallUpdateAsync());
         install.Style = Res<Style>("AccentButtonStyle");
         page.Follow(() =>
@@ -283,11 +283,10 @@ public sealed partial class MainWindow
             install.Visibility = ready ? Visibility.Visible : Visibility.Collapsed;
             look.Visibility = ready || !Updater.Enabled ? Visibility.Collapsed : Visibility.Visible;
             look.IsEnabled = !_updateChecking;
-            look.Content = _updateLookedAt is null ? Strings.T("Check for updates") : Strings.T("Check again");
             state.Text = !Updater.Enabled ? Strings.T("This copy of WinZap was built without updates.")
                 : _updateReady is { } next ? Strings.F($"{next.Version.ToString(3)} is ready. WinZap closes for a moment and opens again by itself.")
                 : _updateDownloading is { } coming ? Strings.F($"Downloading {coming.Version.ToString(3)}…")
-                : _updateChecking ? Strings.T("Looking for a newer one…")
+                : _updateChecking ? Strings.T("Checking for updates…")
                 : _updateLookedAt is { } when ? Strings.F($"Up to date, checked at {when:t}.")
                 : "";
             state.Visibility = state.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;

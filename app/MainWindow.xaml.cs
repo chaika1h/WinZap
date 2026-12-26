@@ -583,6 +583,7 @@ public sealed partial class MainWindow : Window
                 VoiceTranscriber.ClearCache();
                 ClearRemindersOnLogout();
                 ClearScheduledOnLogout();
+                ClearSentPlacesOnLogout();
                 ClearDndAndPinsOnLogout();
                 ShowLoading(Strings.T("Logged out. Getting a new code…"), busy: true);
                 break;

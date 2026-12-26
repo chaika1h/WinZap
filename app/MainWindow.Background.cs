@@ -52,6 +52,7 @@ public sealed partial class MainWindow
             return;
         }
         _away = WindowAway;
+        _photoMaker?.Seen(!_away);
         if (!_away)
         {
             _backgroundTimer?.Stop();

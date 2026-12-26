@@ -142,6 +142,9 @@ public sealed class Settings
     /// <summary>The chats last opened from search results, newest first.</summary>
     public List<string> RecentSearches { get; set; } = new();
 
+    /// <summary>The places last sent as a location, newest first.</summary>
+    public List<SentPlace> SentPlaces { get; set; } = new();
+
     /// <summary>What was last searched for in each chat, newest first.</summary>
     public Dictionary<string, List<string>> FindWords { get; set; } = new();
 
@@ -299,6 +302,15 @@ public sealed class ReminderItem
     public string MessageId { get; set; } = "";
     public string Preview { get; set; } = "";
     public long DueAtUnix { get; set; }
+}
+
+/// <summary>A place that was sent, to send again.</summary>
+public sealed class SentPlace
+{
+    public string Name { get; set; } = "";
+    public string Address { get; set; } = "";
+    public double Latitude { get; set; }
+    public double Longitude { get; set; }
 }
 
 /// <summary>A message queued to send automatically at a future time while WinZap is open.</summary>
