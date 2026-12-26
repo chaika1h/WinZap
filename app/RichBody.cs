@@ -224,11 +224,22 @@ public sealed partial class RichBody : DependencyObject
         if (WordDrag.Attach(block))
         {
             block.PreviewKeyDown += CopyBare;
+            // Right after the text's own handling of a press, a drag, two
+            // clicks or a key, before any of it is drawn. That the selection
+            // changed is told of later, sometimes a frame too late: dragged
+            // past the last word, the colour came and went under the time.
+            block.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => LeaveRoom(block)), true);
+            block.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler((_, moved) =>
+            {
+                if (moved.Pointer.IsInContact)
+                {
+                    LeaveRoom(block);
+                }
+            }), true);
+            block.AddHandler(UIElement.DoubleTappedEvent, new DoubleTappedEventHandler((_, _) => LeaveRoom(block)), true);
+            block.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler((_, _) => LeaveRoom(block)), true);
+            // And whatever else selects.
             block.SelectionChanged += (_, _) => LeaveRoom(block);
-            // A press there starts a selection with nothing in it, which isn't
-            // told of: once the text's own handling of it is done.
-            block.AddHandler(UIElement.PointerPressedEvent,
-                new PointerEventHandler((_, _) => block.DispatcherQueue.TryEnqueue(() => LeaveRoom(block))), true);
         }
         Empty(block);
         if (args.NewValue is not MessageItem message)
