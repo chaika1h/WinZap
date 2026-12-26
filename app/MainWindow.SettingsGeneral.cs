@@ -23,7 +23,7 @@ public sealed partial class MainWindow
         static bool Blocked() => Startup.Enabled && Startup.BlockedByWindows;
         page.Card("start",
             page.Switch("startup", () => Startup.Enabled, on => Startup.SetEnabled(on, _settings.StartInTray), able: () => !Blocked()),
-            page.Only(Blocked, new SettingRow(Strings.T("Windows keeps WinZap from starting"),
+            page.Only("startup", Blocked, new SettingRow(Strings.T("Windows keeps WinZap from starting"),
                 Strings.T("It is turned off in Windows' settings, under Apps > Startup."),
                 SettingsPage.Word(Strings.T("Open settings"), () => _ = Launcher.LaunchUriAsync(new Uri("ms-settings:startupapps")))).View),
             page.Switch("hidden", () => _settings.StartInTray, on =>

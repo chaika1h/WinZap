@@ -11,7 +11,7 @@ internal static class Leftovers
 {
     private static readonly string[] InTemp =
     [
-        "WinZap voice *.wav", "WinZap seg *.wav", "WinZap preview *.wav",
+        "WinZap voice *.wav", "WinZap seg *.wav", "WinZap preview *.wav", "WinZap level *.wav",
         "WinZap camera.jpg", "WinZap profile picture.jpg", "WinZap group icon *.jpg",
     ];
 

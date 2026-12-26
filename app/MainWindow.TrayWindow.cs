@@ -556,6 +556,8 @@ public sealed partial class MainWindow
     private void CleanUp()
     {
         _quitting = true;
+        // The camera, the microphone or a sound it has going.
+        LeaveSettings();
         StopTypingTimers();
         VoiceTranscriber.StopWorker();
         CancelPendingTrayReveal();

@@ -140,8 +140,9 @@ public sealed partial class MainWindow
             }
             // Online on WhatsApp only while WinZap is in front.
             Engine.SetOnline(_windowActive && AppWindow.IsVisible);
-            // The microphone is listened to in Settings only while that is seen.
-            _micMeter?.Hear(_windowActive && AppWindow.IsVisible);
+            // In Settings the microphone and the camera are on only while that
+            // is seen.
+            DevicesSeen(_windowActive && AppWindow.IsVisible);
             if (_windowActive)
             {
                 LookForLanguages();

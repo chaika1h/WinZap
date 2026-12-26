@@ -353,6 +353,8 @@ public sealed partial class MainWindow
             }
         };
         _callWindow = window;
+        // The call may want the camera, and only one can have it.
+        _closeMirror?.Invoke();
         _videoCodecTold = "";
         window.Open(activate: !incoming);
         if (incoming && !silenced)

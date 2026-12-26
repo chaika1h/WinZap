@@ -238,12 +238,12 @@ public sealed partial class MainWindow
         return
         [
             page.Switch("lock", () => AppLockOn, Turn),
-            page.Only(() => AppLockOn,
+            page.Only("lock", () => AppLockOn,
                 page.Pick("lockafter", () => LockAfter.Select(choice => (choice.Minutes.ToString(), choice.Label)).ToList(),
                     () => _settings.AppLockMinutes.ToString(), minutes => _settings.AppLockMinutes = int.Parse(minutes)),
                 page.Act("lockpassword", SettingsPage.Word(Strings.T("Change…"), async () =>
                 {
-                    if (await CheckPasswordAsync("Change password"))
+                    if (await CheckPasswordAsync(Strings.T("Change password")))
                     {
                         await SetLockPasswordAsync();
                     }

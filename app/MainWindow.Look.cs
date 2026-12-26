@@ -378,7 +378,7 @@ public sealed partial class MainWindow
             choose(now() with { Picture = "", Dim = 0 });
             page.Changed();
         }, width: 32, height: 32, size: 17);
-        FrameworkElement picture = page.Only(() => now().HasPicture,
+        FrameworkElement picture = page.Only("paper", () => now().HasPicture,
             new SettingRow(Strings.T("Darker"), "", SettingsPage.Side(8, slider, value, away), small).View);
         return new StackPanel { Children = { picture, palette } };
     }
@@ -472,7 +472,7 @@ public sealed partial class MainWindow
             page.Changed();
         });
         reset.Margin = new Thickness(16, 2, 16, 4);
-        page.Body.Children.Add(new StackPanel { Children = { said, page.Only(() => Own() is not null, reset) } });
+        page.Body.Children.Add(new StackPanel { Children = { said, page.Only("chattheme", () => Own() is not null, reset) } });
         body.Children.Add(page.Body);
     }
 

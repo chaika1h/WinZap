@@ -56,6 +56,21 @@ public sealed partial class MainWindow
 
     /// <summary>The microphone's level, while the page is open.</summary>
     private MicMeter? _micMeter;
+    /// <summary>Closes the camera, while we see ourselves in it.</summary>
+    private Action? _closeMirror;
+
+    /// <summary>The page is seen, or no longer: the window went behind another
+    /// or away, or a call wants the camera. The microphone is heard again when
+    /// it is back; the camera, whose light says that it is on, only when it is
+    /// asked for again.</summary>
+    private void DevicesSeen(bool seen)
+    {
+        _micMeter?.Hear(seen);
+        if (!seen)
+        {
+            _closeMirror?.Invoke();
+        }
+    }
 
     private void BuildDevicesPage(SettingsPage page)
     {
@@ -103,29 +118,56 @@ public sealed partial class MainWindow
         page.Card("transcribe", languages.ToArray());
     }
 
-    /// <summary>The devices of a kind, Windows' own choice first; they are
-    /// looked for as the page opens, and again when WinZap is come back to.</summary>
+    /// <summary>The devices of a kind, Windows' own choice first, as they are
+    /// plugged in and out while the page is open.</summary>
     private ValuePick DevicePick(SettingsPage page, string id, DeviceClass kind, Func<string> now, Action<string> choose)
     {
-        var there = new List<(string Key, string Name)> { ("", Strings.T("Windows' choice")) };
+        IReadOnlyList<(string Key, string Name)> there = new[] { ("", Strings.T("Windows' choice")) };
         ValuePick pick = page.Chooser(SettingsIndex.Of(id).Name, () => there,
             // One that was unplugged: Windows' choice does.
-            () => there.Exists(device => device.Key == now()) ? now() : "", choose);
+            () => there.Any(device => device.Key == now()) ? now() : "", choose);
         pick.Widest = 170;
-        _ = LookAsync();
+        DeviceWatcher watcher = DeviceInformation.CreateWatcher(kind);
+        // It tells of each of them as it starts; then of what comes and goes.
+        bool counted = false;
+        watcher.EnumerationCompleted += (_, _) =>
+        {
+            counted = true;
+            Look();
+        };
+        watcher.Added += (_, _) => Look();
+        watcher.Removed += (_, _) => Look();
+        watcher.Updated += (_, _) => Look();
+        watcher.Start();
+        page.WhenLeft(() =>
+        {
+            if (watcher.Status is DeviceWatcherStatus.Started or DeviceWatcherStatus.EnumerationCompleted)
+            {
+                watcher.Stop();
+            }
+        });
         return pick;
+
+        // Told on a thread of Windows' own.
+        void Look()
+        {
+            if (counted)
+            {
+                DispatcherQueue.TryEnqueue(() => _ = LookAsync());
+            }
+        }
 
         async Task LookAsync()
         {
             try
             {
                 DeviceInformationCollection devices = await DeviceInformation.FindAllAsync(kind);
-                there.AddRange(devices.Where(device => device.IsEnabled).Select(device => (device.Id, device.Name)));
+                there = devices.Where(device => device.IsEnabled).Select(device => (device.Id, device.Name)).Prepend(("", Strings.T("Windows' choice"))).ToList();
                 pick.Show();
             }
             catch (Exception)
             {
-                // Only Windows' choice, then.
+                // As they were, then.
             }
         }
     }
@@ -207,7 +249,12 @@ public sealed partial class MainWindow
                 Open();
             }
         });
-        page.WhenLeft(Close);
+        _closeMirror = Close;
+        page.WhenLeft(() =>
+        {
+            _closeMirror = null;
+            Close();
+        });
         pick.View.HorizontalAlignment = see.HorizontalAlignment = HorizontalAlignment.Left;
         var beside = new StackPanel { Spacing = 10, VerticalAlignment = VerticalAlignment.Center, Children = { pick.View, see } };
         Grid row = InfoPieces.Columns(16, (dark, false), (beside, true));

@@ -77,9 +77,17 @@ internal sealed class SettingsPage
         Ask();
     }
 
-    /// <summary>The row of a setting, if it is on the page (and not one that
-    /// waits for another).</summary>
-    public SettingRow? RowOf(string id) => _rows.GetValueOrDefault(id);
+    /// <summary>The row of a setting, if it has one.</summary>
+    public SettingRow? RowOf(string id) => _rows.GetValueOrDefault(Seen(id));
+
+    /// <summary>Rows that are there only while something is so, and the
+    /// setting that says whether it is.</summary>
+    private readonly List<(FrameworkElement[] Rows, string Of, Func<bool> So)> _waiting = new();
+
+    /// <summary>The setting itself, or when its row isn't there now the one it
+    /// waits for: the app lock, for its password.</summary>
+    private string Seen(string id) =>
+        _rows.TryGetValue(id, out SettingRow? row) && _waiting.Find(wait => wait.Rows.Contains(row.View)) is { Of: { } of } hidden && !hidden.So() ? of : id;
 
     /// <summary>A part of a card that is a setting without being a row.</summary>
     private readonly Dictionary<string, FrameworkElement> _places = new();
@@ -87,7 +95,7 @@ internal sealed class SettingsPage
     public void Place(string id, FrameworkElement part) => _places[id] = part;
 
     /// <summary>Where a setting is on the page.</summary>
-    public FrameworkElement? PlaceOf(string id) => _rows.TryGetValue(id, out SettingRow? row) ? row.View : _places.GetValueOrDefault(id);
+    public FrameworkElement? PlaceOf(string id) => RowOf(id)?.View ?? _places.GetValueOrDefault(id);
 
     // --- cards -----------------------------------------------------------------
 
@@ -131,8 +139,10 @@ internal sealed class SettingsPage
 
     /// <summary>Rows that are there only while something is so; they come and
     /// go with their height.</summary>
-    public FrameworkElement Only(Func<bool> so, params FrameworkElement[] rows)
+    /// <param name="of">The setting they are there for.</param>
+    public FrameworkElement Only(string of, Func<bool> so, params FrameworkElement[] rows)
     {
+        _waiting.Add((rows, of, so));
         var inside = new StackPanel();
         foreach (FrameworkElement row in rows)
         {
@@ -247,7 +257,8 @@ internal sealed class SettingsPage
     /// <summary>Some of several.</summary>
     public FrameworkElement Chips(string id, params (string Name, Func<bool> Now, Action<bool> Set)[] choices)
     {
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        // On two lines where they don't fit on one.
+        var row = new FlowRow();
         foreach ((string name, Func<bool> now, Action<bool> set) in choices)
         {
             var chip = new Chip(name, () =>
@@ -261,6 +272,7 @@ internal sealed class SettingsPage
                 chip.Set(now(), still: first);
                 first = false;
             });
+            chip.View.Margin = new Thickness(0, 2, 0, 2);
             row.Children.Add(chip.View);
         }
         return Row(id, row).View;
