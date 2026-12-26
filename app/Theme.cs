@@ -136,7 +136,10 @@ internal static class Theme
 
     /// <summary>Each brush WinUI has for a resource in a theme: what XAML
     /// shows (the probe's) and what its dictionaries answer code with, when
-    /// they differ.</summary>
+    /// they differ. WinUI makes a dictionary's brush as it is first read, in
+    /// the colour of the theme the app is in then, and keeps it: the other
+    /// theme's, read before the probes are in the window, stay in the wrong
+    /// one. Only for brushes that are painted after (the accent's).</summary>
     public static IEnumerable<Brush> Instances(string key, ElementTheme theme)
     {
         var found = new List<Brush>();
@@ -373,7 +376,6 @@ internal static class Theme
             return;
         }
         var cache = new Dictionary<string, Brush?>();
-        Repaint(roots, Replacement);
         Brush? Replacement(object? value)
         {
             // Only a brush of the old theme: one XAML has already moved to
@@ -388,43 +390,15 @@ internal static class Theme
             }
             if (!cache.TryGetValue(key, out Brush? replacement))
             {
-                // One that follows from here on, where there is one.
-                cache[key] = replacement = to == Current && ProbeKeys.Contains(key) ? Brush(key) : Lookup(key, to) as Brush;
+                cache[key] = replacement = Lookup(key, to) as Brush;
             }
             return ReferenceEquals(replacement, brush) ? null : replacement;
         }
-    }
-
-    /// <summary>What a window's own XAML gave the theme's brushes gets ours,
-    /// which follow the theme wherever they are: a {ThemeResource} on what
-    /// isn't seen as the theme changes ("Do Not Disturb" under the chat
-    /// list's title) can keep the old one's.</summary>
-    public static void Adopt(DependencyObject root)
-    {
-        if (new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast)
-        {
-            return;
-        }
-        var known = new Dictionary<Brush, string>(ReferenceEqualityComparer.Instance);
-        foreach (string key in ProbeKeys)
-        {
-            foreach (Brush brush in Instances(key, ElementTheme.Light).Concat(Instances(key, ElementTheme.Dark)))
-            {
-                known.TryAdd(brush, key);
-            }
-        }
-        Repaint(new[] { root }, value => value is Brush brush && known.TryGetValue(brush, out string? key) ? Brush(key) : null);
-    }
-
-    /// <summary>Other brushes for those set on what is under these roots.</summary>
-    /// <param name="replacement">The one for a value; null leaves it.</param>
-    private static void Repaint(IEnumerable<DependencyObject> roots, Func<object?, Brush?> replacement)
-    {
         void Fix(DependencyObject element, DependencyProperty property)
         {
-            if (replacement(element.ReadLocalValue(property)) is Brush brush)
+            if (Replacement(element.ReadLocalValue(property)) is Brush replacement)
             {
-                element.SetValue(property, brush);
+                element.SetValue(property, replacement);
             }
         }
         void FixInlines(InlineCollection inlines)

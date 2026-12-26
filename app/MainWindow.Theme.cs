@@ -29,7 +29,12 @@ public sealed partial class MainWindow
         Theme.Current = first;
         Root.RequestedTheme = first;
         ControlColours.Follow();
-        Theme.Adopt(Root);
+        // Words that may not be on screen as the theme changes, when a
+        // {ThemeResource} can keep the old one's colour: a brush of ours.
+        foreach (TextBlock words in new[] { ConnectionText, LoadingText, EmptyText })
+        {
+            words.Foreground = Theme.Brush("TextFillColorSecondaryBrush");
+        }
         // Windows switched between light and dark (by hand, on a schedule,
         // or by PowerToys).
         _uiSettings.ColorValuesChanged += (_, _) => DispatcherQueue.TryEnqueue(() =>
