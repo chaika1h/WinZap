@@ -130,9 +130,14 @@ public sealed partial class MainWindow
             _player.MediaEnded += (_, _) => _window.DispatcherQueue.TryEnqueue(AtItsEnd);
             _player.MediaFailed += (_, _) => _window.DispatcherQueue.TryEnqueue(() =>
             {
-                if (!_closed && Item is { } item && item.IsSound && _loaded.Length > 0)
+                if (_closed || Item is not { } item || _loaded.Length == 0)
                 {
-                    ReleasePlayer();
+                    return;
+                }
+                // Let go of, so that Play tries it again.
+                ReleasePlayer();
+                if (item.IsSound)
+                {
                     _window.Toast(Strings.T("This file can't be played here."), ToastKind.Info);
                 }
             });
@@ -253,9 +258,28 @@ public sealed partial class MainWindow
         {
             if (!_frames.TryGetValue(file.Path, out Task<List<BitmapImage>>? frames) || frames.IsFaulted || frames.IsCanceled)
             {
-                _frames[file.Path] = frames = VideoEditor.ExtractFilmstripAsync(file, frameCount: 10, frameWidth: 160, _noFrames.Token);
+                _frames[file.Path] = frames = ReadFramesAsync(file);
             }
             return frames;
+        }
+
+        /// <summary>Read once more when it didn't work, or gave none: the
+        /// player opens the same file at the same moment.</summary>
+        private async Task<List<BitmapImage>> ReadFramesAsync(StorageFile file)
+        {
+            try
+            {
+                if (await VideoEditor.ExtractFilmstripAsync(file, frameCount: 10, frameWidth: 160, _noFrames.Token) is { Count: > 0 } frames)
+                {
+                    return frames;
+                }
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                CrashLog.Write("reading a video's strip of frames", error);
+            }
+            await Task.Delay(700, _noFrames.Token);
+            return await VideoEditor.ExtractFilmstripAsync(file, frameCount: 10, frameWidth: 160, _noFrames.Token);
         }
 
         // --- playing it ----------------------------------------------------------------------

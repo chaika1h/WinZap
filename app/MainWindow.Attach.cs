@@ -447,7 +447,7 @@ public sealed partial class MainWindow
                 // its metadata keeps Windows' (turned for it), the frame
                 // grabber may not turn it.
                 using IRandomAccessStream? frame = video.Orientation == VideoOrientation.Normal
-                    ? await VideoEditor.FirstFrameAsync(file, 640) ?? await file.GetThumbnailAsync(ThumbnailMode.VideosView, 640)
+                    ? await VideoEditor.FirstFrameAsync(file, 1280) ?? await file.GetThumbnailAsync(ThumbnailMode.VideosView, 640)
                     : await file.GetThumbnailAsync(ThumbnailMode.VideosView, 640);
                 if (frame is not null)
                 {

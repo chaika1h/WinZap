@@ -84,11 +84,7 @@ public sealed partial class MainWindow
                 if (building)
                 {
                     brush.ImageOpened += (_, _) => Drawn();
-                    var late = DispatcherQueue.CreateTimer();
-                    late.Interval = TimeSpan.FromMilliseconds(400);
-                    late.IsRepeating = false;
-                    late.Tick += (_, _) => Drawn();
-                    late.Start();
+                    Later(400, Drawn);
                     return;
                 }
                 var fade = new Storyboard();

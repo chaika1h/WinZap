@@ -323,11 +323,7 @@ public sealed partial class MainWindow
                     return;
                 }
                 Faces.Fill(picture, next);
-                DispatcherQueueTimer settle = picture.DispatcherQueue.CreateTimer();
-                settle.Interval = TimeSpan.FromMilliseconds(Motion.Slow);
-                settle.IsRepeating = false;
-                settle.Tick += (_, _) => Done();
-                settle.Start();
+                Later(Motion.Slow, Done);
             };
         };
     }

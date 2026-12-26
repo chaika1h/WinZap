@@ -73,6 +73,16 @@ internal static class Ui
         VerticalAlignment = VerticalAlignment.Center,
     };
 
+    /// <summary>Something done once, on this (the window's) thread, a moment
+    /// from now. Not with a DispatcherQueueTimer that only the method which
+    /// started it knew: now and then one of those never ticked, and what
+    /// waited for it was left undone.</summary>
+    public static async void Later(int milliseconds, Action action)
+    {
+        await Task.Delay(milliseconds);
+        action();
+    }
+
     /// <summary>The nearest of a kind that an element is in, if it is in one.</summary>
     public static T? FindAncestor<T>(DependencyObject node) where T : DependencyObject
     {

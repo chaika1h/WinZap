@@ -213,10 +213,9 @@ public sealed partial class MainWindow
             _window.ConversationView.IsHitTestVisible = false;
             _window.ChatColumn.Children.Add(_view);
             Motion.SlideUp(_layout, distance: 16, milliseconds: Motion.Slow);
-            Microsoft.UI.Dispatching.DispatcherQueueTimer settled = _window.DispatcherQueue.CreateTimer();
-            settled.Interval = TimeSpan.FromMilliseconds(Motion.Slow + 80);
-            settled.IsRepeating = false;
-            settled.Tick += (_, _) =>
+            // What takes this thread long (a video's player, its strip of
+            // frames) once it stands still.
+            Later(Motion.Slow + 80, () =>
             {
                 _settling = false;
                 if (!_closed)
@@ -224,8 +223,7 @@ public sealed partial class MainWindow
                     Show();
                     TakeKeyboard();
                 }
-            };
-            settled.Start();
+            });
             TakeKeyboard();
             try
             {

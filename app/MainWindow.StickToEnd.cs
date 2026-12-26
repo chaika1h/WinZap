@@ -509,11 +509,7 @@ public sealed partial class MainWindow
         DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, Again);
         foreach (int wait in new[] { 150, 450 })
         {
-            var later = DispatcherQueue.CreateTimer();
-            later.Interval = TimeSpan.FromMilliseconds(wait);
-            later.IsRepeating = false;
-            later.Tick += (_, _) => Again();
-            later.Start();
+            Later(wait, Again);
         }
     }
 

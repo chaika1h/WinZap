@@ -335,7 +335,6 @@ internal static class Motion
         storyboard.SeekAlignedToLastTick(TimeSpan.Zero);
         int frames = 0;
         bool resumed = false;
-        Microsoft.UI.Dispatching.DispatcherQueueTimer? late = null;
         void Resume()
         {
             if (resumed)
@@ -345,7 +344,6 @@ internal static class Motion
             resumed = true;
             element.LayoutUpdated -= Laid;
             CompositionTarget.Rendering -= Frame;
-            late?.Stop();
             if (still())
             {
                 storyboard.Resume();
@@ -362,14 +360,7 @@ internal static class Motion
         }
         element.LayoutUpdated += Laid;
         CompositionTarget.Rendering += Frame;
-        if (element.DispatcherQueue is { } queue)
-        {
-            late = queue.CreateTimer();
-            late.Interval = TimeSpan.FromMilliseconds(Fast);
-            late.IsRepeating = false;
-            late.Tick += (_, _) => Resume();
-            late.Start();
-        }
+        Later(Fast, Resume);
     }
 
     /// <summary>An element's opacity to a value, at once begun (a surface

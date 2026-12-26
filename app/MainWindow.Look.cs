@@ -668,11 +668,7 @@ public sealed partial class MainWindow
                     // Drawn: on screen with the next frame. And should it
                     // never draw (no graphics device), swapped all the same.
                     canvas.Draw += (_, _) => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, Swap);
-                    var late = DispatcherQueue.CreateTimer();
-                    late.Interval = TimeSpan.FromMilliseconds(600);
-                    late.IsRepeating = false;
-                    late.Tick += (_, _) => Swap();
-                    late.Start();
+                    Later(600, Swap);
                 }
             }
         }
