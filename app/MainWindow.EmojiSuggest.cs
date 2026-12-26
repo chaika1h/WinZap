@@ -485,6 +485,10 @@ public sealed partial class MainWindow
         {
             UpdateEmojiSuggestions();
             _sendScreen?.SuggestMentions();
+            if (ThreadShown)
+            {
+                _threadMention.Look();
+            }
         }
     }
 

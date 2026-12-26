@@ -22,7 +22,6 @@ public sealed partial class MainWindow
         bool mine = message.FromMe;
         Brush? fore = mine ? MessageItem.OwnBubbleTextBrush : Res<Brush>("TextFillColorPrimaryBrush");
         Brush? dim = mine ? MessageItem.OwnBubbleSubtleBrush : Res<Brush>("TextFillColorSecondaryBrush");
-        var shade = new SolidColorBrush(Windows.UI.Color.FromArgb(0x1F, 0, 0, 0));
         var content = new StackPanel { Spacing = 4 };
         if (withQuote && message.QuoteId.Length > 0)
         {
@@ -33,97 +32,7 @@ public sealed partial class MainWindow
         }
         if (message.IsPicture || message.IsVideo)
         {
-            // As big as fits, in the picture's own shape.
-            double width = message.PictureWidth > 0 ? message.PictureWidth : Widest;
-            double height = message.PictureHeight > 0 ? message.PictureHeight : Widest * 0.6;
-            double scale = Math.Min(1, (message.IsSticker ? 160 : Widest) / width);
-            if (tallest > 0)
-            {
-                // No taller than asked (a thread's pictures, the talk around them first).
-                scale = Math.Min(scale, tallest / height);
-            }
-            // A sticker stands on its own, as in the chat: no box behind it.
-            var frame = new Grid
-            {
-                Width = width * scale,
-                Height = height * scale,
-                Background = message.IsSticker ? null : shade,
-                CornerRadius = message.PictureCorner,
-                HorizontalAlignment = HorizontalAlignment.Left,
-            };
-            // A picture still decoding (a preview, a video's frame) comes
-            // in when ready, as in the chat.
-            var image = new Image { Source = message.Picture, Stretch = message.IsSticker ? Stretch.Uniform : Stretch.UniformToFill };
-            frame.Children.Add(image);
-            FontIcon? play = null;
-            // As in the chat: a shade along its foot, under the video's
-            // length and, with no caption, the time on the picture.
-            var white = new SolidColorBrush(Microsoft.UI.Colors.White);
-            if (message.PictureShadeVisibility == Visibility.Visible)
-            {
-                frame.Children.Add(new Border { Height = 40, VerticalAlignment = VerticalAlignment.Bottom, Background = MessageItem.FootShade });
-            }
-            if (message.IsVideo)
-            {
-                play = new FontIcon
-                {
-                    Glyph = "\uE768",
-                    FontSize = 28,
-                    Foreground = white,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Visibility = message.Unavailable.Length == 0 ? Visibility.Visible : Visibility.Collapsed,
-                };
-                frame.Children.Add(play);
-                var length = new StackPanel
-                {
-                    Orientation = Orientation.Horizontal,
-                    Spacing = 4,
-                    Margin = new Thickness(8, 0, 0, 5),
-                    HorizontalAlignment = HorizontalAlignment.Left,
-                    VerticalAlignment = VerticalAlignment.Bottom,
-                };
-                length.Children.Add(new FontIcon { Glyph = "\uE714", FontSize = 12, Foreground = white });
-                length.Children.Add(new TextBlock { Text = message.DurationText, Style = Res<Style>("CaptionTextBlockStyle"), Foreground = white });
-                frame.Children.Add(length);
-            }
-            // Couldn't be downloaded: why, on its middle, as in the chat.
-            var whyGlyph = new FontIcon { FontSize = 14, Foreground = white };
-            var whyText = new TextBlock { Style = Res<Style>("CaptionTextBlockStyle"), Foreground = white };
-            var whyRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-            whyRow.Children.Add(whyGlyph);
-            whyRow.Children.Add(whyText);
-            var why = new Border
-            {
-                Padding = new Thickness(12, 6, 12, 6),
-                CornerRadius = new CornerRadius(16),
-                Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0x99, 0, 0, 0)),
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-                IsHitTestVisible = false,
-                Child = whyRow,
-            };
-            frame.Children.Add(why);
-            void ShowWhy()
-            {
-                whyGlyph.Glyph = message.UnavailableGlyph;
-                whyText.Text = message.UnavailableText;
-                why.Visibility = message.Unavailable.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-                if (play is not null)
-                {
-                    play.Visibility = message.Unavailable.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-                }
-            }
-            ShowWhy();
-            FollowMessage(message, image, ShowWhy);
-            if (message.TimeOnPicture)
-            {
-                TextBlock onPicture = TickShape.Stamp(message.Time, white, message.Status >= 2, message.PictureTickBrush, mine);
-                onPicture.Margin = new Thickness(0, 0, 8, 5);
-                onPicture.HorizontalAlignment = HorizontalAlignment.Right;
-                onPicture.VerticalAlignment = VerticalAlignment.Bottom;
-                frame.Children.Add(onPicture);
-            }
+            Grid frame = InfoPicture(message, Widest, tallest, stamped: message.TimeOnPicture);
             content.Children.Add(frame);
             if (message.IsMediaBubble)
             {
@@ -154,15 +63,7 @@ public sealed partial class MainWindow
         }
         if (message.IsViewOnce)
         {
-            // A view once message: its mark and what it is (or that it was opened).
-            var once = new TextBlock { Foreground = dim, TextWrapping = TextWrapping.Wrap };
-            once.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run
-            {
-                Text = KindGlyphs.ViewOnce,
-                FontFamily = Res<FontFamily>("WinZapIcons"),
-            });
-            once.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = message.Heard ? Strings.T("Opened") : Strings.T("View once message") });
-            content.Children.Add(once);
+            content.Children.Add(OnceLine(message, dim));
         }
         if (message.CardShown)
         {
@@ -204,23 +105,143 @@ public sealed partial class MainWindow
         };
     }
 
+    /// <summary>A view once message: its mark and what it is, or that it was opened.</summary>
+    private static TextBlock OnceLine(MessageItem message, Brush? ink)
+    {
+        var once = new TextBlock { Foreground = ink, TextWrapping = TextWrapping.Wrap };
+        once.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run
+        {
+            Text = KindGlyphs.ViewOnce,
+            FontFamily = Res<FontFamily>("WinZapIcons"),
+        });
+        once.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = message.Heard ? Strings.T("Opened") : Strings.T("View once message") });
+        return once;
+    }
+
+    /// <summary>A photo, a sticker or a video's picture, as big as fits in
+    /// <paramref name="widest"/> by <paramref name="tallest"/> (0, as high as it is).</summary>
+    /// <param name="stamped">The time on it, as on a picture with no caption.</param>
+    private static Grid InfoPicture(MessageItem message, double widest, double tallest, bool stamped)
+    {
+        // As big as fits, in the picture's own shape.
+        double width = message.PictureWidth > 0 ? message.PictureWidth : widest;
+        double height = message.PictureHeight > 0 ? message.PictureHeight : widest * 0.6;
+        double scale = Math.Min(1, (message.IsSticker ? Math.Min(160, widest) : widest) / width);
+        if (tallest > 0)
+        {
+            // No taller than asked (a thread's pictures, the talk around them first).
+            scale = Math.Min(scale, tallest / height);
+        }
+        // A sticker stands on its own, as in the chat: no box behind it.
+        var frame = new Grid
+        {
+            Width = width * scale,
+            Height = height * scale,
+            Background = message.IsSticker ? null : new SolidColorBrush(Windows.UI.Color.FromArgb(0x1F, 0, 0, 0)),
+            CornerRadius = message.PictureCorner,
+            HorizontalAlignment = HorizontalAlignment.Left,
+        };
+        // A picture still decoding (a preview, a video's frame) comes
+        // in when ready, as in the chat.
+        var image = new Image { Source = message.Picture, Stretch = message.IsSticker ? Stretch.Uniform : Stretch.UniformToFill };
+        frame.Children.Add(image);
+        FontIcon? play = null;
+        // As in the chat: a shade along its foot, under the video's
+        // length and, with no caption, the time on the picture.
+        var white = new SolidColorBrush(Microsoft.UI.Colors.White);
+        if (stamped || (message.IsVideo && message.PictureShadeVisibility == Visibility.Visible))
+        {
+            frame.Children.Add(new Border { Height = 40, VerticalAlignment = VerticalAlignment.Bottom, Background = MessageItem.FootShade });
+        }
+        if (message.IsVideo)
+        {
+            play = new FontIcon
+            {
+                Glyph = "\uE768",
+                FontSize = 28,
+                Foreground = white,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Visibility = message.Unavailable.Length == 0 ? Visibility.Visible : Visibility.Collapsed,
+            };
+            frame.Children.Add(play);
+            var length = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 4,
+                Margin = new Thickness(8, 0, 0, 5),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Bottom,
+            };
+            length.Children.Add(new FontIcon { Glyph = "\uE714", FontSize = 12, Foreground = white });
+            length.Children.Add(new TextBlock { Text = message.DurationText, Style = Res<Style>("CaptionTextBlockStyle"), Foreground = white });
+            frame.Children.Add(length);
+        }
+        // Couldn't be downloaded: why, on its middle, as in the chat.
+        var whyGlyph = new FontIcon { FontSize = 14, Foreground = white };
+        var whyText = new TextBlock { Style = Res<Style>("CaptionTextBlockStyle"), Foreground = white };
+        var whyRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        whyRow.Children.Add(whyGlyph);
+        whyRow.Children.Add(whyText);
+        var why = new Border
+        {
+            Padding = new Thickness(12, 6, 12, 6),
+            CornerRadius = new CornerRadius(16),
+            Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0x99, 0, 0, 0)),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false,
+            Child = whyRow,
+        };
+        frame.Children.Add(why);
+        void ShowWhy()
+        {
+            whyGlyph.Glyph = message.UnavailableGlyph;
+            whyText.Text = message.UnavailableText;
+            why.Visibility = message.Unavailable.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (play is not null)
+            {
+                play.Visibility = message.Unavailable.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            }
+        }
+        ShowWhy();
+        FollowMessage(message, image, ShowWhy);
+        if (stamped)
+        {
+            TextBlock onPicture = TickShape.Stamp(message.Time, white, message.Status >= 2, message.PictureTickBrush, message.FromMe);
+            onPicture.Margin = new Thickness(0, 0, 8, 5);
+            onPicture.HorizontalAlignment = HorizontalAlignment.Right;
+            onPicture.VerticalAlignment = VerticalAlignment.Bottom;
+            frame.Children.Add(onPicture);
+        }
+        return frame;
+    }
+
     /// <summary>The message's picture shown by <paramref name="image"/> as it
     /// changes, and <paramref name="unavailable"/> told when a download fails
     /// or comes, while the image is on screen.</summary>
     private static void FollowMessage(MessageItem message, Image image, Action unavailable)
     {
-        bool subscribed = false;
-        void Changed(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+        WhileShown(image, message, name =>
         {
-            if (args.PropertyName == nameof(MessageItem.Picture))
+            if (name is "" or nameof(MessageItem.Picture))
             {
                 image.Source = message.Picture;
             }
-            else if (args.PropertyName == nameof(MessageItem.Unavailable))
+            if (name is nameof(MessageItem.Unavailable))
             {
                 unavailable();
             }
-        }
+        });
+    }
+
+    /// <summary>Tells <paramref name="changed"/> what changes on the message
+    /// while <paramref name="element"/> is on screen, and "" as it comes there:
+    /// what changed before.</summary>
+    private static void WhileShown(FrameworkElement element, MessageItem message, Action<string> changed)
+    {
+        bool subscribed = false;
+        void Changed(object? sender, System.ComponentModel.PropertyChangedEventArgs args) => changed(args.PropertyName ?? "");
         void Attach()
         {
             if (!subscribed)
@@ -229,24 +250,24 @@ public sealed partial class MainWindow
                 subscribed = true;
             }
         }
-        void Detach()
+        if (element.IsLoaded)
         {
-            if (subscribed)
+            Attach();
+        }
+        element.Loaded += (_, _) =>
+        {
+            Attach();
+            changed("");
+        };
+        element.Unloaded += (_, _) =>
+        {
+            // Not of one put back at once, which can hear of it late.
+            if (subscribed && !element.IsLoaded)
             {
                 message.PropertyChanged -= Changed;
                 subscribed = false;
             }
-        }
-        if (image.IsLoaded)
-        {
-            Attach();
-        }
-        image.Loaded += (_, _) =>
-        {
-            Attach();
-            image.Source = message.Picture;
         };
-        image.Unloaded += (_, _) => Detach();
     }
 
     private (MessageItem Message, System.ComponentModel.PropertyChangedEventHandler Handler)? _infoVoiceWatch;
@@ -287,25 +308,7 @@ public sealed partial class MainWindow
             Child = new FontIcon { Glyph = message.VoiceKindGlyph, FontSize = 13, Foreground = icon },
         });
         grid.Children.Add(face);
-        var play = new Microsoft.UI.Xaml.Shapes.Path
-        {
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            Fill = icon,
-            Stroke = icon,
-            StrokeThickness = 2,
-            StrokeLineJoin = PenLineJoin.Round,
-        };
-        void ShowGlyph() => play.Data = (Geometry)Microsoft.UI.Xaml.Markup.XamlBindingHelper.ConvertValue(typeof(Geometry),
-            message.VoicePlaying ? "M0,0 H2 V11 H0 Z M6,0 H8 V11 H6 Z" : "M2,0 L12,6 L2,12 Z");
-        ShowGlyph();
-        var button = new Border { Width = 36, Height = 36, CornerRadius = new CornerRadius(18), Background = message.VoiceControlFillBrush, BorderBrush = message.VoiceControlBorderBrush, BorderThickness = new Thickness(1), Child = play };
-        Cursors.Clickable(button);
-        button.Tapped += (_, args) =>
-        {
-            args.Handled = true;
-            ToggleVoice(message);
-        };
+        Border button = VoicePlayButton(message, 36);
         Grid.SetColumn(button, 1);
         grid.Children.Add(button);
         // The waveform level with the play button; the length and time hang below it.
@@ -329,12 +332,7 @@ public sealed partial class MainWindow
         grid.Children.Add(right);
         System.ComponentModel.PropertyChangedEventHandler handler = (_, change) =>
         {
-            if (change.PropertyName == nameof(MessageItem.VoiceGlyph))
-            {
-                ShowGlyph();
-                Motion.PopIn(play);
-            }
-            else if (change.PropertyName == nameof(MessageItem.VoiceTime))
+            if (change.PropertyName == nameof(MessageItem.VoiceTime))
             {
                 length.Text = message.VoiceTime;
             }
@@ -350,5 +348,42 @@ public sealed partial class MainWindow
             Background = mine ? MessageItem.OwnBubbleBrush : MessageItem.IncomingBubbleBrush,
             Child = grid,
         };
+    }
+
+    /// <summary>A voice message's play button, a circle this wide.</summary>
+    private Border VoicePlayButton(MessageItem message, double wide)
+    {
+        Brush? icon = message.VoiceIconBrush;
+        var play = new Microsoft.UI.Xaml.Shapes.Path
+        {
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Fill = icon,
+            Stroke = icon,
+            StrokeThickness = 2,
+            StrokeLineJoin = PenLineJoin.Round,
+        };
+        void ShowGlyph() => play.Data = (Geometry)Microsoft.UI.Xaml.Markup.XamlBindingHelper.ConvertValue(typeof(Geometry),
+            message.VoicePlaying ? "M0,0 H2 V11 H0 Z M6,0 H8 V11 H6 Z" : "M2,0 L12,6 L2,12 Z");
+        ShowGlyph();
+        var button = new Border { Width = wide, Height = wide, CornerRadius = new CornerRadius(wide / 2), Background = message.VoiceControlFillBrush, BorderBrush = message.VoiceControlBorderBrush, BorderThickness = new Thickness(1), Child = play };
+        Cursors.Clickable(button);
+        button.Tapped += (_, args) =>
+        {
+            args.Handled = true;
+            ToggleVoice(message);
+        };
+        WhileShown(button, message, name =>
+        {
+            if (name is "" or nameof(MessageItem.VoiceGlyph))
+            {
+                ShowGlyph();
+            }
+            if (name is nameof(MessageItem.VoiceGlyph))
+            {
+                Motion.PopIn(play);
+            }
+        });
+        return button;
     }
 }

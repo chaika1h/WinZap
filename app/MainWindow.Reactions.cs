@@ -35,7 +35,7 @@ public sealed partial class MainWindow
         string chat = json.GetProperty("chat").GetString() ?? "";
         string id = json.GetProperty("id").GetString() ?? "";
         JsonElement reactions = json.GetProperty("reactions");
-        foreach (MessageItem message in AllChatMessages().Where(item => item.Chat == chat && item.Id == id))
+        foreach (MessageItem message in AllChatMessages().Where(item => item.Chat == chat && item.Id == id).Concat(ThreadCopies(chat, id)))
         {
             message.SetReactions(reactions);
         }

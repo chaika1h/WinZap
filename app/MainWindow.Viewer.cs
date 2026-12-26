@@ -461,7 +461,7 @@ public sealed partial class MainWindow
             return;
         }
         TileThumbArrived(chat, id, bytes);
-        foreach (MessageItem message in Messages.Where(item => item.Chat == chat && item.Id == id).Concat(StarredItems(chat, id)))
+        foreach (MessageItem message in Messages.Where(item => item.Chat == chat && item.Id == id).Concat(StarredItems(chat, id)).Concat(ThreadCopies(chat, id)))
         {
             message.ShowThumb(bytes);
         }
@@ -1373,6 +1373,10 @@ public sealed partial class MainWindow
         {
             reply.ShowQuoteMedia(id, path);
         }
+        foreach (MessageItem copy in ThreadCopies(chat, id))
+        {
+            copy.MediaArrived(path);
+        }
         MessageItem? inGallery = GalleryFileArrived(chat, id, path);
         StarredMediaArrived(chat, id, path);
         ViewerMediaArrived(chat, id, path);
@@ -1399,7 +1403,7 @@ public sealed partial class MainWindow
         AutoTranscribeMedia(chat, id, "", why);
         NoteMediaFailed(chat, id);
         NotifyMediaFailed(chat, id);
-        foreach (MessageItem message in AllChatMessages().Where(item => item.Chat == chat && item.Id == id))
+        foreach (MessageItem message in AllChatMessages().Where(item => item.Chat == chat && item.Id == id).Concat(ThreadCopies(chat, id)))
         {
             MarkUnavailable(message, why);
         }

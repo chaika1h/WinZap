@@ -26,6 +26,19 @@ public sealed partial class RichBody : DependencyObject
 
     public static void SetMessage(DependencyObject element, MessageItem? value) => element.SetValue(MessageProperty, value);
 
+    /// <summary>Set, before the message, where our own words lie on the
+    /// window's ground and not on our bubble (a thread): its colours are
+    /// everybody's there.</summary>
+    public static readonly DependencyProperty OnPaneProperty = DependencyProperty.RegisterAttached(
+        "OnPane", typeof(bool), typeof(RichBody), new PropertyMetadata(false));
+
+    public static bool GetOnPane(DependencyObject element) => element.GetValue(OnPaneProperty) is true;
+
+    public static void SetOnPane(DependencyObject element, bool value) => element.SetValue(OnPaneProperty, value);
+
+    /// <summary>Whether its words are on our bubble, in the bubble's colours.</summary>
+    private static bool OnOurs(TextBlock block, MessageItem message) => message.FromMe && !GetOnPane(block);
+
     public static readonly DependencyProperty CodeBlocksProperty = DependencyProperty.RegisterAttached(
         "CodeBlocks", typeof(MessageItem), typeof(RichBody), new PropertyMetadata(null, OnCodeBlocksChanged));
 
@@ -121,7 +134,7 @@ public sealed partial class RichBody : DependencyObject
         }
         PopulateTextBlock(block, message, start);
         block.Inlines.Add(new Run { Text = "… " });
-        Brush? moreBrush = message.FromMe ? MessageItem.OwnLink : message.AccentTextBrush;
+        Brush? moreBrush = OnOurs(block, message) ? MessageItem.OwnLink : message.AccentTextBrush;
         var more = new Hyperlink
         {
             Foreground = moreBrush,
@@ -440,8 +453,8 @@ public sealed partial class RichBody : DependencyObject
             }
         }
 
-        Brush? linkBrush = message.FromMe ? MessageItem.OwnLink : message.AccentTextBrush;
-        Brush? quoteBrush = message.FromMe ? MessageItem.OwnSubtle : Resource("TextFillColorSecondaryBrush");
+        Brush? linkBrush = OnOurs(block, message) ? MessageItem.OwnLink : message.AccentTextBrush;
+        Brush? quoteBrush = OnOurs(block, message) ? MessageItem.OwnSubtle : Resource("TextFillColorSecondaryBrush");
         Hyperlink? open = null;
         int openLink = -1;
         var run = new System.Text.StringBuilder();

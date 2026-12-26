@@ -466,6 +466,7 @@ public sealed partial class MainWindow
         {
             message.ThemeChanged();
         }
+        RepaintThread();
         if (_wallpaper is not null)
         {
             PaintWallpaper(_wallpaper);

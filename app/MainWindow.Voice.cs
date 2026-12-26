@@ -385,10 +385,11 @@ public sealed partial class MainWindow
     }
 
     /// <summary>When returning to the chat whose voice message is still playing,
-    /// re-binds live playback state to the visible bubble item.</summary>
+    /// re-binds live playback state to the visible bubble item. One played in
+    /// an open thread stays that one's.</summary>
     private void SyncPlayingVoiceItem()
     {
-        if (_voiceFor is null || _open?.Id != _voiceFor.Chat)
+        if (_voiceFor is null || _open?.Id != _voiceFor.Chat || (ThreadShown && _threadItems.Contains(_voiceFor)))
         {
             UpdateVoiceMiniBar();
             return;

@@ -739,6 +739,7 @@ public sealed partial class MainWindow
                     }
                 }
                 KeptChatDeleted(chat, id, text);
+                ThreadChanged(chat, id);
                 break;
             }
             case "edited":
@@ -762,6 +763,7 @@ public sealed partial class MainWindow
                         Messages[index] = RebuildAlbum(updated);
                     }
                 }
+                ThreadChanged(chat, id);
                 break;
             }
             case "deleted":
@@ -791,13 +793,14 @@ public sealed partial class MainWindow
                 }
                 // Deleted on the phone while this chat was kept, not open.
                 KeptChatDeleted(chat, id, null);
+                ThreadForgets(chat, [id]);
                 break;
             }
             case "kept_in_chat":
             {
                 string id = json.GetProperty("id").GetString() ?? "";
                 bool kept = json.GetProperty("kept").GetBoolean();
-                foreach (MessageItem message in AllChatMessages().Where(item => item.Chat == chat && item.Id == id))
+                foreach (MessageItem message in AllChatMessages().Where(item => item.Chat == chat && item.Id == id).Concat(ThreadCopies(chat, id)))
                 {
                     message.Kept = kept;
                 }
@@ -807,7 +810,7 @@ public sealed partial class MainWindow
             {
                 string id = json.GetProperty("id").GetString() ?? "";
                 bool starred = json.GetProperty("starred").GetBoolean();
-                foreach (MessageItem message in AllChatMessages().Where(item => item.Chat == chat && item.Id == id))
+                foreach (MessageItem message in AllChatMessages().Where(item => item.Chat == chat && item.Id == id).Concat(ThreadCopies(chat, id)))
                 {
                     message.Starred = starred;
                 }

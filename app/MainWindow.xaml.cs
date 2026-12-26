@@ -311,6 +311,10 @@ public sealed partial class MainWindow : Window
                     sent.Status = Math.Max(sent.Status, json.GetProperty("status").GetInt32());
                     RefreshMessageInfo(sent);
                 }
+                foreach (MessageItem copy in ThreadCopies(json.GetProperty("chat").GetString() ?? "", json.GetProperty("id").GetString() ?? ""))
+                {
+                    copy.Status = Math.Max(copy.Status, json.GetProperty("status").GetInt32());
+                }
                 break;
             case "receipt":
                 // Someone got, read or opened one of ours: its info, if shown, again.
@@ -395,6 +399,7 @@ public sealed partial class MainWindow : Window
                 {
                     kept.Messages.RemoveAll(message => ids.Contains(message.Id));
                 }
+                ThreadForgets(chat, ids);
                 break;
             }
             case "link_preview":
@@ -419,7 +424,8 @@ public sealed partial class MainWindow : Window
             {
                 string heardChat = json.GetProperty("chat").GetString() ?? "";
                 var heardIds = json.GetProperty("ids").EnumerateArray().Select(id => id.GetString() ?? "").ToHashSet();
-                foreach (MessageItem message in AllChatMessages().Where(item => item.Chat == heardChat && heardIds.Contains(item.Id)))
+                foreach (MessageItem message in AllChatMessages().Where(item => item.Chat == heardChat && heardIds.Contains(item.Id))
+                    .Concat(heardIds.SelectMany(id => ThreadCopies(heardChat, id))))
                 {
                     message.Heard = true;
                 }
@@ -584,6 +590,7 @@ public sealed partial class MainWindow : Window
                 ClearRemindersOnLogout();
                 ClearScheduledOnLogout();
                 ClearSentPlacesOnLogout();
+                ClearThreadOnLogout();
                 ClearDndAndPinsOnLogout();
                 ShowLoading(Strings.T("Logged out. Getting a new code…"), busy: true);
                 break;
@@ -650,6 +657,8 @@ public sealed partial class MainWindow : Window
             KeptChatMessage(chatId, json);
             return;
         }
+        // An open thread it joins shows it, or that it was sent.
+        ThreadHears(json);
         MessageItem message = MessageItem.From(json, _open.IsGroup, lazy: true);
         int known = -1;
         int knownChild = -1;
@@ -721,7 +730,7 @@ public sealed partial class MainWindow : Window
             }
             return;
         }
-        // What it answers counts it; an open thread it joins shows it.
+        // What it answers counts it.
         ThreadReplyArrived(message);
         if (_moreNewer && message.FromMe)
         {
@@ -1962,7 +1971,10 @@ public sealed partial class MainWindow : Window
         }
         else if (ThreadShown)
         {
-            HideThreadPane();
+            if (!ThreadEscape())
+            {
+                HideThreadPane();
+            }
         }
         else if (_mediaPane.Visibility == Visibility.Visible)
         {
@@ -2482,16 +2494,20 @@ public sealed partial class MainWindow : Window
     private void StartReply(MessageItem message, string? author = null)
     {
         _replyTo = message;
-        (string glyph, string line) = message.SummaryLine;
-        _replyView.Say(
-            author ?? (message.FromMe ? Strings.T("You") : message.SenderName.Length > 0 ? message.SenderName : _open?.Name ?? ""),
-            line);
-        // Its picture, or the icon of what it is.
-        bool pictured = (message.IsPicture || message.IsVideo || message.HasLinkPreview) && !message.IsViewOnce && message.Picture is not null;
-        _replyView.Show(pictured, message.Picture, message.IsSticker ? Stretch.Uniform : Stretch.UniformToFill, glyph, message.IsRound);
+        SayReply(_replyView, message, author ?? (message.FromMe ? Strings.T("You") : message.SenderName.Length > 0 ? message.SenderName : _open?.Name ?? ""));
         ColourReply(message);
         OpenReplyBar();
         Composer.Focus(FocusState.Programmatic);
+    }
+
+    /// <summary>The message being answered, over a text box: whose it is, its
+    /// words, and its picture or the icon of what it is.</summary>
+    private static void SayReply(QuoteView view, MessageItem message, string author)
+    {
+        (string glyph, string line) = message.SummaryLine;
+        view.Say(author, line);
+        bool pictured = (message.IsPicture || message.IsVideo || message.HasLinkPreview) && !message.IsViewOnce && message.Picture is not null;
+        view.Show(pictured, message.Picture, message.IsSticker ? Stretch.Uniform : Stretch.UniformToFill, glyph, message.IsRound);
     }
 
     /// <summary>Out over the text box, the chat moving up with it; at once
