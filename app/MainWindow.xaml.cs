@@ -660,7 +660,7 @@ public sealed partial class MainWindow : Window
             // anyone else typing in the same group intact).
             bool isGroup = chatId.EndsWith("@g.us", StringComparison.Ordinal);
             string senderId = json.GetProperty("sender").GetString() ?? "";
-            ClearTyper(chatId, isGroup && senderId.Length > 0 ? senderId : chatId);
+            ClearTyper(chatId, isGroup && senderId.Length > 0 ? senderId : chatId, arrived: true);
             AutoTranscribeArrived(chatId, json);
         }
         if (_open is null || chatId != _open.Id)
@@ -759,6 +759,7 @@ public sealed partial class MainWindow : Window
         }
         else
         {
+            TakeTypingRoom();
             if (Messages.Count > 0 && Messages[^1] is MessageItem last
                 && CanJoinAlbum(last, last.IsAlbum ? last.AlbumItems[^1] : last, message))
             {
@@ -866,6 +867,8 @@ public sealed partial class MainWindow : Window
         _newBelow = 0;
         ClearUnreadMentions();
         ResetReader();
+        // The rows of the chat left, still on screen, don't move for it.
+        UpdateTypingBarForOpenChat(animate: false);
         SetScrollMode(keepLast: true);
         UpdateDownButton();
         _phoneAskedBefore = "";
@@ -1035,7 +1038,7 @@ public sealed partial class MainWindow : Window
         _infoLeft = null;
         _open = null;
         UpdateScheduledBanner();
-        AnimateTypingBar(on: false, animate: false);
+        UpdateTypingBarForOpenChat(animate: false);
         ClearUnreadMentions();
         CancelReply(atOnce: true);
         Messages.Clear();

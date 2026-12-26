@@ -1567,6 +1567,7 @@ public sealed partial class MainWindow
             MaxLines = 1,
             TextTrimming = TextTrimming.CharacterEllipsis,
             Style = Res<Style>("CaptionTextBlockStyle"),
+            FontSize = 13,
             Foreground = Res<Brush>("AccentTextFillColorPrimaryBrush"),
             Visibility = Visibility.Collapsed,
         };
@@ -1688,13 +1689,12 @@ public sealed partial class MainWindow
             _headerVerified.Visibility = chat.Verified ? Visibility.Visible : Visibility.Collapsed;
         }
         // Another chat: its own typing, if any.
-        // Typing shows in the Fluent status strip above the composer; the line
-        // under the name keeps online or last seen.
+        // Typing shows under the messages at the chat's end; further up, in
+        // the place of the line under the name (MainWindow.TypingRoom.cs).
         bool self = IsSelf(chat.Id);
         ShowHeaderCalls(chat);
         _headerTyping.Visibility = Visibility.Collapsed;
         _headerSubtitle.Visibility = Visibility.Visible;
-        UpdateTypingBarForOpenChat(animate: false);
         // The last chat's hint, if still going, ends here.
         ResetHeaderSubtitleMotion();
         _headerSubtitle.Text = chat.Kind switch
@@ -1834,8 +1834,9 @@ public sealed partial class MainWindow
     /// when it goes, then swapped in with a Fluent cross-slide.</summary>
     private void SetSubtitle(string text)
     {
-        // A community's chat has its community there.
-        if (_communitySwitch.Visibility == Visibility.Visible)
+        // A community's chat has its community there, or who types in it.
+        if (_communitySwitch.Visibility == Visibility.Visible
+            || (_headerTyping.Visibility == Visibility.Visible && _open is ChatItem chat && CommunityOf(chat.Id).Length > 0))
         {
             return;
         }

@@ -157,6 +157,8 @@ public sealed partial class MainWindow
     {
         _typingSweepTimer?.Stop();
         _typingIdle?.Stop();
+        _typingRoomKept?.Stop();
+        StopTypingRoom();
         _activeTypers.Clear();
     }
 
@@ -217,7 +219,8 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Clears one sender's typing state (when they stop, time out, or send a message).</summary>
-    private void ClearTyper(string chat, string senderKey)
+    /// <param name="arrived">Their message is here, and takes the pill's place.</param>
+    private void ClearTyper(string chat, string senderKey, bool arrived = false)
     {
         if (!_activeTypers.TryGetValue(chat, out Dictionary<string, TypingEntry>? typers))
         {
@@ -244,7 +247,7 @@ public sealed partial class MainWindow
         }
         if (changed)
         {
-            RefreshTyping(chat, animate: true);
+            RefreshTyping(chat, animate: !arrived);
         }
     }
 
@@ -547,18 +550,22 @@ public sealed partial class MainWindow
         {
             return;
         }
-        if (_open is null || IsSelf(_open.Id))
+        List<TypingEntry> entries = _open is null || IsSelf(_open.Id) ? [] : ActiveTypersFor(_open.Id);
+        if (_open is null || entries.Count == 0)
         {
-            AnimateTypingBar(on: false, animate: animate);
+            _typingText = "";
+            if (animate)
+            {
+                LeaveTypingRoom();
+            }
+            else
+            {
+                MakeTypingRoom(wanted: false, still: true);
+            }
+            PlaceTyping(animate);
             return;
         }
-        List<TypingEntry> entries = ActiveTypersFor(_open.Id);
-        if (entries.Count == 0)
-        {
-            AnimateTypingBar(on: false, animate: animate);
-            return;
-        }
-        string text = FormatTypingText(_open.IsGroup, entries);
+        string text = _typingText = FormatTypingText(_open.IsGroup, entries);
         _typingLabel.Text = text;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_typingPill, text);
 
@@ -583,7 +590,8 @@ public sealed partial class MainWindow
                 _typingDots?.Begin();
             }
         }
-        AnimateTypingBar(on: true, animate: animate);
+        MakeTypingRoom(wanted: true, still: !animate);
+        PlaceTyping(animate);
     }
 
     /// <summary>Builds up to 3 overlapping circular mini avatars for active group typers.</summary>

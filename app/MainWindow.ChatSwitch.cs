@@ -50,6 +50,7 @@ public sealed partial class MainWindow
         }
         UpdateDays();
         ApplyChatTheme();
+        SettleTypingRoom();
         FollowingRows.CatchUp(ShownMessages, Messages);
         InvalidateNearRows();
         RestartSettling();
@@ -94,7 +95,7 @@ public sealed partial class MainWindow
             return null;
         }
         double foot = lastTop + lastRow.ActualHeight;
-        if (foot > scroll.ViewportHeight + 1 || foot < scroll.ViewportHeight - EndSlack)
+        if (foot > scroll.ViewportHeight + 1 || foot < scroll.ViewportHeight - EndSlack - _typingRoom)
         {
             return null;
         }

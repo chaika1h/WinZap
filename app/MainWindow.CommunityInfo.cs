@@ -483,7 +483,8 @@ public sealed partial class MainWindow
         string community = CommunityOf(chat.Id);
         bool inCommunity = community.Length > 0;
         bool announcement = inCommunity && IsAnnouncement(chat.Id);
-        _communitySwitch.Visibility = inCommunity ? Visibility.Visible : Visibility.Collapsed;
+        // Not while the header says who types there.
+        _communitySwitch.Visibility = inCommunity && _headerTyping.Visibility == Visibility.Collapsed ? Visibility.Visible : Visibility.Collapsed;
         if (inCommunity)
         {
             string name = CommunityName(community);

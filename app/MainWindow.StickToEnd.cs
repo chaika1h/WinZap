@@ -346,6 +346,7 @@ public sealed partial class MainWindow
         KeepAtEnd(scroll);
         LoadNearEdges(scroll);
         UpdateDownButton();
+        PlaceTyping();
     }
 
     private void StopEndGlide()
@@ -414,6 +415,7 @@ public sealed partial class MainWindow
         _stickToEnd = !_moreNewer && AtEnd(scroll);
         LoadNearEdges(scroll);
         UpdateDownButton();
+        PlaceTyping();
     }
 
     /// <summary>A view change: the reader's moves decide whether the list
@@ -452,6 +454,7 @@ public sealed partial class MainWindow
         {
             LoadNearEdges(scroll);
         }
+        PlaceTyping();
     }
 
     /// <summary>To the end, when the list keeps to it and isn't there.</summary>
@@ -494,6 +497,7 @@ public sealed partial class MainWindow
         AimEndGlide(scroll);
         KeepAtEnd(scroll);
         UpdateDownButton();
+        PlaceTyping();
     }
 
     /// <summary>A message just added at the end, followed: once its row is
