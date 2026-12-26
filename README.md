@@ -161,6 +161,8 @@ Found something wrong? [Open an issue](https://github.com/chaika1h/WinZap/issues
 > [!WARNING]
 > Issues are public. Cover names, numbers, photos and messages in screenshots, and read a log before you paste it.
 
+A security problem doesn't go in an issue: [SECURITY.md](SECURITY.md) says how to report it privately.
+
 Want to change something? For anything larger than a fix, open an issue first, so we can talk about it. Pull requests go to the `in-testing` branch, where work is tried before it reaches `main`. Run the engine's tests, and try what you changed on Windows, in light and dark.
 
 [AGENTS.md](AGENTS.md) says what the code keeps to, for people as much as for coding agents, [CHECKLIST.md](CHECKLIST.md) how each part should behave, and [docs/RELEASING.md](docs/RELEASING.md) how versions, updates and licenses are kept.

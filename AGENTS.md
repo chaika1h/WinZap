@@ -2,6 +2,13 @@
 
 For coding agents working on WinZap. What it is and does is in the [README](README.md), with a table of where things are; how versions are published is in [docs/RELEASING.md](docs/RELEASING.md).
 
+## What WinZap is, and isn't
+
+- A native Windows app for a person's own WhatsApp: no web page inside, no server, no account of its own, no telemetry.
+- Status and channels are left out on purpose. What else is missing is in the README, and isn't a decision against it.
+- Ask the owner before adding a setting, a dependency from Git, somewhere new that WinZap connects to, or a way for other programs to read or send messages.
+- Do what was asked, not the refactoring beside it. What works for people today goes on working.
+
 ## Building and checking
 
 The app (C#, WinUI 3) builds only on Windows:
@@ -24,6 +31,14 @@ cargo test --locked --manifest-path installer/Cargo.toml
 - Format the Rust files you touched, one by one, with `rustfmt --edition 2024 --config skip_children=true <file>`. Not `core/src/engine.rs`, which isn't formatted, and so not `cargo fmt`.
 - `build.ps1` runs in Windows PowerShell 5.1 too: no newer syntax in it.
 
+## How it holds together
+
+- The app loads the engine as a library, `winzap_core.dll`. `Engine.cs` sends commands (`wz_command`) and gets events, on the engine's own thread; `MainWindow` takes them to the window's thread before touching anything. An answer can come after another chat was opened: check whose it is.
+- In the engine, one loop takes WhatsApp's events and the app's commands one at a time (`engine.rs`). Nothing slow runs in it: downloads, encoding and requests are tasks of their own.
+- The archive (`archive.db`) and the session (`session.db`) are SQLCipher databases under one key, which Windows seals for the user (`vault.rs`). WhatsApp sends the history once, when the device is linked, so what is lost from the archive may be lost for good: no error is answered by deleting or replacing it, and a new column is added to the archives people have (`store.rs`).
+- Chats and people are filed by phone number, also when WhatsApp names them by a private id (`@lid`).
+- The speech models and OpenH264 aren't in the installer: they are downloaded, checked against a known checksum and then used.
+
 ## The app (`app`)
 
 - **Native AOT.** Nothing found by reflection at run time: no `dynamic`, no serializing of anonymous types. JSON goes through `JsonObject` and `JsonDocument`, or a generated context as `SettingsJson` is.
@@ -45,6 +60,7 @@ cargo test --locked --manifest-path installer/Cargo.toml
 ## Privacy and safety
 
 - No real names, phone numbers, messages, pictures, tags or keys in code, tests, commits or issues. Tests use invented numbers, such as `905551112233`.
+- The data folder (`%LOCALAPPDATA%\WinZap`) is somebody's private life. Don't open the archive, the media or an export, not even to look: give the user the command, and let them say what came out.
 - The logs say what went wrong, never what was written, to whom, or which address was opened.
 - WinZap speaks only to those the README lists under Privacy. A new one is the owner's decision, and goes in that table.
 - File names from others pass through `FileNames.Safe` (app) or `safe_file_name` (engine), and a file that can run is never opened without asking.
