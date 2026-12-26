@@ -222,6 +222,7 @@ public sealed partial class MainWindow
     {
         int rows = MessageList.ItemsPanelRoot is Panel panel ? panel.Children.Count : 0;
         string made = $"rows {rows}, GIFs {GifPlayer.Open}";
-        _ = Task.Run(() => MemoryUse.Note(when, made));
+        bool away = _inBackground;
+        _ = Task.Run(() => MemoryUse.Note(when, made, threads: away));
     }
 }
