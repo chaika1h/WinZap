@@ -164,12 +164,9 @@ public sealed partial class MainWindow
         ClearStripCache();
         ReleasePictures();
         ReleaseGifs();
-        // The doodles' drawing surface is as big as the chat: drawn again
-        // when the window comes back.
-        if (_wallpaper is not null)
-        {
-            ReleaseCanvases(_wallpaper);
-        }
+        DropRows();
+        ReleaseDoodles();
+        _noteDevice = null;
         VoiceTranscriber.SetBackground(true);
         Efficiency.Set(true);
         // Once the clean-up has settled: collected, and handed back.

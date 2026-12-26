@@ -88,15 +88,11 @@ public sealed partial class MainWindow
     /// <summary>Called once the list's scroller is found.</summary>
     private void WatchReader(ScrollViewer scroll)
     {
-        MakeRowsAhead();
         // The rows' real heights, a picture that came, a reaction, the typing
         // dots, a taller message box: the end moves, and the list with it.
         scroll.RegisterPropertyChangedCallback(ScrollViewer.ExtentHeightProperty, (_, _) => ExtentChanged());
         scroll.RegisterPropertyChangedCallback(ScrollViewer.ViewportHeightProperty, (_, _) => ExtentChanged());
-        if (MessageList.ItemsPanelRoot is Panel panel)
-        {
-            panel.SizeChanged += (_, _) => ExtentChanged();
-        }
+        WatchRows();
         // Intercept discrete mouse-wheel ticks inside ScrollContentPresenter
         // (before ScrollViewer's large viewport-percentage jumps) for smooth,
         // consistent pixel scrolling; precision touchpads continue via DirectManipulation.
@@ -163,6 +159,41 @@ public sealed partial class MainWindow
                 ThumbLetGo();
             }
         }), true);
+    }
+
+    /// <summary>The panel the list's rows are in, as last seen: it gets
+    /// another when they are dropped.</summary>
+    private Panel? _rowsPanel;
+
+    private void WatchRows()
+    {
+        if (MessageList.ItemsPanelRoot is Panel panel && !ReferenceEquals(panel, _rowsPanel))
+        {
+            _rowsPanel = panel;
+            panel.SizeChanged += (_, _) => ExtentChanged();
+            MakeRowsAhead();
+        }
+    }
+
+    /// <summary>The rows the list made, let go of while nobody looks. Emptied,
+    /// it keeps them for the next chat, which opens the sooner for it, with
+    /// all that is in them; they only go with the panel they are in.</summary>
+    private void DropRows()
+    {
+        if (_open is not null || ShownMessages.Count > 0 || MessageList.ItemsPanelRoot is not Panel { Children.Count: > 0 })
+        {
+            return;
+        }
+        ItemsPanelTemplate own = MessageList.ItemsPanel;
+        Visibility shown = ConversationView.Visibility;
+        // Hidden, it isn't laid out.
+        ConversationView.Visibility = Visibility.Visible;
+        MessageList.ClearValue(ItemsControl.ItemsPanelProperty);
+        MessageList.UpdateLayout();
+        MessageList.ItemsPanel = own;
+        MessageList.UpdateLayout();
+        ConversationView.Visibility = shown;
+        WatchRows();
     }
 
     private DispatcherTimer? _thumbLoadTimer;
@@ -493,6 +524,7 @@ public sealed partial class MainWindow
         {
             return;
         }
+        WatchRows();
         LoadNearRows();
         AimEndGlide(scroll);
         KeepAtEnd(scroll);

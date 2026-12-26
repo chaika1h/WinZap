@@ -1047,10 +1047,6 @@ public sealed partial class MainWindow : Window
         GifPlayer.LetGo();
         Messages.Clear();
         ShowRows();
-        // While the list still shows: hidden, it isn't laid out, and its rows,
-        // with all they hold, stayed till another chat was opened. In the tray
-        // that was for as long as WinZap was there.
-        MessageList.UpdateLayout();
         TrimSoon();
         ConversationView.Visibility = Visibility.Collapsed;
         EmptyText.Visibility = Visibility.Visible;
