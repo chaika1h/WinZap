@@ -60,6 +60,8 @@ public sealed partial class MainWindow : Window
         // A poll's vote, a contact's chat, a contact to add (Cards).
         Cards.Voted += (message, options) => Engine.VotePoll(message.Chat, message.Id, options);
         BusinessButtons.Pressed += BusinessButtonPressed;
+        ShopPicture.Opened += OpenShopPicture;
+        ShopPicture.ByItself = () => _settings.AutoDownloadPhotos;
         Cards.Answered += (message, answer) => Engine.AnswerEvent(message.Chat, message.Id, answer);
         Cards.OpenLink += OpenLinkWhenReady;
         Cards.AddContact += (number, name) => _ = AddContactAsync(number, name);
@@ -402,6 +404,11 @@ public sealed partial class MainWindow : Window
                 ThreadForgets(chat, ids);
                 break;
             }
+            case "order":
+            case "order_picture":
+            case "order_failed":
+                OrderEvent(type, json);
+                break;
             case "link_preview":
                 LinkPreviewArrived(json);
                 break;

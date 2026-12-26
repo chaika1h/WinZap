@@ -1,5 +1,5 @@
-using System.Text.Json;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 
@@ -9,9 +9,9 @@ namespace WinZap;
 /// A business's buttons under its message, as WhatsApp shows them: each a
 /// pill the bubble's colour and width, two quick replies side by side,
 /// the others one under another; a link's, call's, code's or list's with
-/// its mark. Set on a panel under the bubble in its template
-/// (local:BusinessButtons.Message); a press goes to the window
-/// (<see cref="Pressed"/>), a list's rows open in a menu to pick from.
+/// its mark. One only the phone can answer says so. Set on a panel under the
+/// bubble in its template (local:BusinessButtons.Message); a press goes to the
+/// window (<see cref="Pressed"/>), a list's rows open in a menu to pick from.
 /// </summary>
 public sealed partial class BusinessButtons : DependencyObject
 {
@@ -22,10 +22,9 @@ public sealed partial class BusinessButtons : DependencyObject
 
     public static void SetMessage(DependencyObject element, MessageItem? value) => element.SetValue(MessageProperty, value);
 
-    /// <summary>A button pressed, or a list's row picked: the message, and
-    /// the button's kind ("reply", "url", "call", "copy"), id, words, value
-    /// and place.</summary>
-    public static event Action<MessageItem, string, string, string, string, uint>? Pressed;
+    /// <summary>A button pressed, or a list's row picked: the message, the
+    /// button, and the card it is on (none, under the message itself).</summary>
+    internal static event Action<MessageItem, BusinessButton, uint?>? Pressed;
 
     private static void OnMessageChanged(DependencyObject element, DependencyPropertyChangedEventArgs args)
     {
@@ -34,82 +33,108 @@ public sealed partial class BusinessButtons : DependencyObject
             return;
         }
         panel.Children.Clear();
-        if (args.NewValue is not MessageItem message || message.ButtonsJson.Length == 0)
+        if (args.NewValue is not MessageItem message)
         {
             return;
         }
-        try
+        List<BusinessButton> buttons = message.Business.Buttons;
+        if (message.Business.Product is ProductPart product)
         {
-            using JsonDocument document = JsonDocument.Parse(message.ButtonsJson);
-            Build(panel, message, document.RootElement);
+            // Its shop's page, when it has one; and a question about it, which
+            // answers this message.
+            buttons = [.. buttons];
+            if (product.Url.Length > 0)
+            {
+                buttons.Add(new BusinessButton("url", "", Strings.T("See it on the website"), product.Url));
+            }
+            buttons.Add(new BusinessButton("ask", "", Strings.T("Ask about it")));
         }
-        catch (JsonException)
-        {
-            // Buttons that can't be read: the message's words still show.
-        }
-    }
-
-    private static void Build(Panel panel, MessageItem message, JsonElement root)
-    {
-        var buttons = root.GetProperty("buttons").EnumerateArray().ToList();
-        JsonElement? list = root.TryGetProperty("list", out JsonElement found) && found.ValueKind == JsonValueKind.Object ? found : null;
         // Two quick replies sit side by side ("✅ Yes" "❌ No"), as WhatsApp's.
-        bool pair = buttons.Count == 2 && buttons.All(button => Text(button, "kind") == "reply");
-        if (pair)
+        if (buttons.Count == 2 && buttons.TrueForAll(button => button.Kind == "reply"))
         {
             var row = new Grid { ColumnSpacing = 4 };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             for (int index = 0; index < 2; index++)
             {
-                FrameworkElement pill = Pill(message, buttons[index], list);
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                FrameworkElement pill = Pill(message, buttons[index]);
                 Grid.SetColumn(pill, index);
                 row.Children.Add(pill);
             }
             panel.Children.Add(row);
             return;
         }
-        foreach (JsonElement button in buttons)
+        foreach (BusinessButton button in buttons)
         {
-            panel.Children.Add(Pill(message, button, list));
+            panel.Children.Add(Pill(message, button));
         }
     }
 
-    private static string Text(JsonElement json, string key) =>
-        json.TryGetProperty(key, out JsonElement value) && value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : "";
-
-    private static FrameworkElement Pill(MessageItem message, JsonElement button, JsonElement? list)
+    /// <summary>What stands on a button: its mark and its words.</summary>
+    private static StackPanel Face(BusinessButton button, Brush? ink, double size)
     {
-        string kind = Text(button, "kind");
-        string id = Text(button, "id");
-        string text = Text(button, "text");
-        string value = Text(button, "value");
-        uint index = button.TryGetProperty("index", out JsonElement place) && place.TryGetUInt32(out uint at) ? at : 0;
-        Brush? accent = Theme.Brush("AccentTextFillColorPrimaryBrush");
-        var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center };
-        string glyph = kind switch
+        string? icon = button.Kind switch
         {
-            "url" => "",
-            "call" => "",
-            "copy" => "",
-            "list" => "",
-            _ => "",
+            "url" => FluentIcons.Outside,
+            "call" => FluentIcons.Call,
+            "copy" => FluentIcons.Copy,
+            "phone" => FluentIcons.Phone,
+            "reply" or "ask" => FluentIcons.Reply,
+            _ => null,
         };
-        if (glyph.Length > 0)
+        var face = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center };
+        if (icon is not null)
         {
-            content.Children.Add(new FontIcon { Glyph = glyph, FontSize = 14, Foreground = accent, VerticalAlignment = VerticalAlignment.Center });
+            face.Children.Add(FluentIcons.Make(icon, size + 2, ink));
         }
-        content.Children.Add(new TextBlock
+        else if (button.Kind == "list")
         {
-            Text = text,
-            Foreground = accent,
-            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            face.Children.Add(new FontIcon { Glyph = "\uE8FD", FontSize = size, Foreground = ink, VerticalAlignment = VerticalAlignment.Center });
+        }
+        face.Children.Add(new TextBlock
+        {
+            Text = Words(button),
+            FontSize = size,
+            Foreground = ink,
+            FontWeight = button.Kind == "phone" ? Microsoft.UI.Text.FontWeights.Normal : Microsoft.UI.Text.FontWeights.SemiBold,
             TextTrimming = TextTrimming.CharacterEllipsis,
             VerticalAlignment = VerticalAlignment.Center,
         });
+        return face;
+    }
+
+    private static string Words(BusinessButton button) => button switch
+    {
+        { Kind: "phone", Value: "form" } => Strings.T("Fill in the form on your phone"),
+        { Kind: "phone", Value: "pay", Sum: Money sum } => Strings.F($"Pay {sum} on your phone"),
+        { Kind: "phone", Value: "pay" } => Strings.T("Pay on your phone"),
+        { Kind: "phone", Value: "catalog" } => Strings.T("See the products on your phone"),
+        { Kind: "phone" } => Strings.T("Open it on your phone"),
+        _ => button.Text,
+    };
+
+    private static FrameworkElement Pill(MessageItem message, BusinessButton button)
+    {
+        if (button.Kind == "phone")
+        {
+            // Only says where it is: there is nothing to press here.
+            var said = new Border
+            {
+                Padding = new Thickness(12, 8, 12, 8),
+                CornerRadius = new CornerRadius(8),
+                Background = message.InBubbleBrush,
+                BorderBrush = Theme.Brush("CardStrokeColorDefaultBrush"),
+                BorderThickness = new Thickness(1),
+                Child = Face(button, Theme.Brush("TextFillColorSecondaryBrush"), 14),
+            };
+            if (button.Text.Length > 0)
+            {
+                ToolTipService.SetToolTip(said, button.Text);
+            }
+            return said;
+        }
         var pill = new Button
         {
-            Content = content,
+            Content = Face(button, Theme.Brush("AccentTextFillColorPrimaryBrush"), 14),
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Center,
             Padding = new Thickness(12, 8, 12, 8),
@@ -118,40 +143,69 @@ public sealed partial class BusinessButtons : DependencyObject
             BorderBrush = Theme.Brush("CardStrokeColorDefaultBrush"),
             BorderThickness = new Thickness(1),
         };
-        Cursors.Hand(pill);
-        if (kind == "list" && list is JsonElement rows)
+        return Wired(pill, message, button, null);
+    }
+
+    /// <summary>One along the foot of a card, as wide as it, a line over it.</summary>
+    internal static FrameworkElement Row(MessageItem message, BusinessButton button, uint card)
+    {
+        FrameworkElement inside;
+        if (button.Kind == "phone")
         {
-            pill.Flyout = ListMenu(message, rows);
+            inside = Face(button, Theme.Brush("TextFillColorSecondaryBrush"), 13);
         }
         else
         {
-            pill.Click += (_, _) => Pressed?.Invoke(message, kind, id, text, value, index);
+            Button row = PanelTab.Quiet(Face(button, Theme.Brush("AccentTextFillColorPrimaryBrush"), 13), 38, 0);
+            row.HorizontalAlignment = HorizontalAlignment.Stretch;
+            row.HorizontalContentAlignment = HorizontalAlignment.Center;
+            row.Padding = new Thickness(10, 0, 10, 0);
+            inside = Wired(row, message, button, card);
         }
-        return pill;
+        return new Border
+        {
+            Height = 39,
+            BorderThickness = new Thickness(0, 1, 0, 0),
+            BorderBrush = Theme.Brush("DividerStrokeColorDefaultBrush"),
+            Child = inside,
+        };
+    }
+
+    private static Button Wired(Button button, MessageItem message, BusinessButton of, uint? card)
+    {
+        AutomationProperties.SetName(button, of.Text);
+        Cursors.Hand(button);
+        if (of.Kind == "list")
+        {
+            button.Flyout = ListMenu(message);
+        }
+        else
+        {
+            button.Click += (_, _) => Pressed?.Invoke(message, of, card);
+        }
+        return button;
     }
 
     /// <summary>A list's rows, by section, to pick one from.</summary>
-    private static MenuFlyout ListMenu(MessageItem message, JsonElement list)
+    private static MenuFlyout ListMenu(MessageItem message)
     {
         var menu = WindowMenu(Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Bottom);
-        foreach (JsonElement section in list.GetProperty("sections").EnumerateArray())
+        foreach (PickSection section in message.Business.Sections)
         {
-            string heading = Text(section, "title");
-            if (heading.Length > 0)
+            if (section.Title.Length > 0)
             {
                 if (menu.Items.Count > 0)
                 {
                     menu.Items.Add(new MenuFlyoutSeparator());
                 }
-                menu.Items.Add(new MenuFlyoutItem { Text = heading, IsEnabled = false });
+                menu.Items.Add(new MenuFlyoutItem { Text = section.Title, IsEnabled = false });
             }
-            foreach (JsonElement row in section.GetProperty("rows").EnumerateArray())
+            for (int index = 0; index < section.Rows.Count; index++)
             {
-                string id = Text(row, "id");
-                string title = Text(row, "title");
-                string description = Text(row, "description");
-                var item = new MenuFlyoutItem { Text = description.Length > 0 ? $"{title}\n{description}" : title };
-                item.Click += (_, _) => Pressed?.Invoke(message, "reply", id, title, "", 0);
+                BusinessButton row = section.Rows[index];
+                string about = section.About[index];
+                var item = new MenuFlyoutItem { Text = about.Length > 0 ? $"{row.Text}\n{about}" : row.Text };
+                item.Click += (_, _) => Pressed?.Invoke(message, row, null);
                 menu.Items.Add(item);
             }
         }

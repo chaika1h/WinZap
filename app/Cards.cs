@@ -95,6 +95,10 @@ public sealed partial class Cards : DependencyObject
                 panel.Children.Clear();
                 Build(panel, message);
             }
+            else if (change.PropertyName == nameof(MessageItem.OrderLines) && panel.Children is [FrameworkElement { Tag: OrderView order }])
+            {
+                order.Show();
+            }
             else if (change.PropertyName == nameof(MessageItem.Picture) && panel.Children is [FrameworkElement { Tag: Image map }])
             {
                 map.Source = message.Picture;
@@ -133,6 +137,15 @@ public sealed partial class Cards : DependencyObject
                 break;
             case "call":
                 panel.Children.Add(CallCard(message));
+                break;
+            case "product" when message.Business.Product is ProductPart product:
+                panel.Children.Add(ProductCard(message, product));
+                break;
+            case "order" when message.Business.Order is OrderPart order:
+                panel.Children.Add(new OrderView(message, order).View);
+                break;
+            case "phone" when message.Business.Phone is PhonePart part:
+                panel.Children.Add(PhoneCard(message, part));
                 break;
         }
     }

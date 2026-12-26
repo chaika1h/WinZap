@@ -1377,6 +1377,7 @@ public sealed partial class MainWindow
         {
             copy.MediaArrived(path);
         }
+        ShopPicture.Arrived(chat, id, path);
         MessageItem? inGallery = GalleryFileArrived(chat, id, path);
         StarredMediaArrived(chat, id, path);
         ViewerMediaArrived(chat, id, path);
@@ -1399,6 +1400,11 @@ public sealed partial class MainWindow
 
     private void MediaFailed(string chat, string id, string why)
     {
+        if (ShopPicture.Arrived(chat, id, ""))
+        {
+            bool gone = why is "gone" or "missing";
+            Toast(Strings.T(gone ? "No longer available" : "Couldn't download"), ToastKind.Error);
+        }
         VoiceMediaFailed(chat, id);
         AutoTranscribeMedia(chat, id, "", why);
         NoteMediaFailed(chat, id);

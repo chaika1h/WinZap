@@ -220,7 +220,8 @@ internal static unsafe class Engine
 
     /// <summary>A business's button pressed, or a row of its list picked:
     /// answered as WhatsApp answers it, quoting the message.</summary>
-    public static void PressButton(string chat, string id, string button, string text, uint index) => Send(new JsonObject
+    /// <param name="card">The one of its cards it is on.</param>
+    public static void PressButton(string chat, string id, string button, string text, uint index, uint? card = null) => Send(new JsonObject
     {
         ["cmd"] = "press_button",
         ["chat"] = chat,
@@ -228,7 +229,12 @@ internal static unsafe class Engine
         ["button"] = button,
         ["text"] = text,
         ["index"] = index,
+        ["card"] = card,
     });
+
+    /// <summary>What was ordered: answered with an "order" event (and an
+    /// "order_picture" for each picture), or "order_failed".</summary>
+    public static void GetOrder(string chat, string id) => Send(new JsonObject { ["cmd"] = "get_order", ["chat"] = chat, ["id"] = id });
 
     /// <summary>A link typed in the message box: its page's preview, as a "link_preview" event.</summary>
     public static void PreviewLink(string url) => Send(new JsonObject { ["cmd"] = "preview_link", ["url"] = url });

@@ -648,7 +648,7 @@ public sealed partial class MessageItem : INotifyPropertyChanged
     /// <summary>What the reply bar and a quote show of this message.</summary>
     /// <summary>A message the engine writes the words of: a location, a
     /// contact, a poll, an event, a group's invite, a call, or another.</summary>
-    public bool IsCard => Kind is "location" or "contact" or "poll" or "event" or "invite" or "call" or "card";
+    public bool IsCard => Kind is "location" or "contact" or "poll" or "event" or "invite" or "call" or "card" or "product" or "order" or "phone";
 
     public string Summary => Kind switch
     {
@@ -716,7 +716,48 @@ public sealed partial class MessageItem : INotifyPropertyChanged
     /// as the engine keeps them (JSON); empty for none.</summary>
     public string ButtonsJson { get; set; } = "";
 
-    public bool HasButtons => ButtonsJson.Length > 0;
+    private BusinessParts? _business;
+
+    /// <summary>What a business sent beside the words, read when it is first
+    /// asked for.</summary>
+    internal BusinessParts Business => _business ??= BusinessParts.Read(ButtonsJson);
+
+    public bool HasButtons => ButtonsJson.Length > 0 && (Business.Buttons.Count > 0 || Business.Product is not null);
+
+    /// <summary>Cards to swipe through under it (CardDeck).</summary>
+    public bool HasDeck => ButtonsJson.Length > 0 && Business.Deck.Count > 0;
+
+    /// <summary>A product's small picture (base64), and whether there is a
+    /// photo of it to be fetched.</summary>
+    internal string ShopThumb { get; private set; } = "";
+
+    internal bool HasShopFile => Kind == "product" && Width > 0;
+
+    /// <summary>An order's lines once they were asked for, whether they are
+    /// shown, and why they didn't come.</summary>
+    internal List<OrderLine>? OrderLines { get; private set; }
+
+    internal Money? OrderTotal { get; private set; }
+
+    internal bool OrderOpen { get; set; }
+
+    internal string OrderFailed { get; set; } = "";
+
+    /// <summary>The "order" event, or (null) that it couldn't be read.</summary>
+    internal void OrderCame(List<OrderLine>? lines, Money? total, string failed = "")
+    {
+        (OrderLines, OrderTotal, OrderFailed) = (lines ?? OrderLines, total ?? OrderTotal, failed);
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(OrderLines)));
+    }
+
+    internal void OrderPictureCame(int line, string picture)
+    {
+        if (OrderLines is { } lines && line >= 0 && line < lines.Count)
+        {
+            lines[line].Picture = picture;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(OrderLines)));
+        }
+    }
     /// <summary>A video note: round, recorded in the chat.</summary>
     public bool IsRound => Kind == "ptv";
     public bool IsFile => Kind == "document";
@@ -741,7 +782,7 @@ public sealed partial class MessageItem : INotifyPropertyChanged
 
     /// <summary>A bubble whose top is a card as wide as it, close to its
     /// edge: a photo or video, or a link's preview, as WhatsApp's.</summary>
-    public bool IsCardBubble => IsMediaBubble || HasLinkPreview || Kind == "location";
+    public bool IsCardBubble => IsMediaBubble || HasLinkPreview || Kind is "location" or "product";
 
     public Thickness BubblePadding => IsCardBubble ? new Thickness(3) : new Thickness(12, 8, 12, 8);
 
@@ -761,7 +802,7 @@ public sealed partial class MessageItem : INotifyPropertyChanged
     /// <summary>A media bubble is no wider than its picture, a link's no
     /// wider than its preview, and a document's or a call's no wider than its card:
     /// a long name is cut and the text wraps to it, as WhatsApp's.</summary>
-    public double BubbleContentMaxWidth => IsAlbum ? AlbumLayout.Width : IsMediaBubble ? PictureWidth : IsFile || (Kind == "call" && CardShown) ? FileCardWidth : HasLinkPreview ? LinkCardWidth : Kind == "location" ? 280 : double.PositiveInfinity;
+    public double BubbleContentMaxWidth => IsAlbum ? AlbumLayout.Width : IsMediaBubble ? PictureWidth : IsFile || (Kind == "call" && CardShown) ? FileCardWidth : HasLinkPreview ? LinkCardWidth : Kind == "location" ? 280 : Kind == "product" ? Cards.ProductWide : Kind is "order" or "phone" ? Cards.ShopWide : double.PositiveInfinity;
 
     /// <summary>No caption: the time (and our ticks) in white on the
     /// picture's bottom corner.</summary>
@@ -2255,7 +2296,7 @@ public sealed partial class MessageItem : INotifyPropertyChanged
 
     /// <summary>Drawn as a card of its own rather than as its words (a call
     /// kept before its details were stays words).</summary>
-    public bool CardShown => Kind is "location" or "contact" or "poll" or "event"
+    public bool CardShown => Kind is "location" or "contact" or "poll" or "event" or "product" or "order" or "phone"
         || (Kind == "call" && FileName is "voice" or "video" or "voice_chat");
 
     /// <summary>A group's voice chat: it rings nobody, people come and go.</summary>
@@ -2530,6 +2571,11 @@ public sealed partial class MessageItem : INotifyPropertyChanged
         string thumb = json.GetProperty("thumb").GetString() ?? "";
         string quoteMediaPath = json.TryGetProperty("quote_media_path", out JsonElement qmp) ? qmp.GetString() ?? "" : "";
         string quoteThumb = json.TryGetProperty("quote_thumb", out JsonElement qt) ? qt.GetString() ?? "" : "";
+        if (item.Kind is "product")
+        {
+            // Its card shows it (ShopPicture).
+            (item.ShopThumb, thumb) = (thumb, "");
+        }
         if (item.IsVoice)
         {
             if (thumb.Length > 0)

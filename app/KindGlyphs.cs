@@ -35,6 +35,13 @@ internal static class KindGlyphs
     /// <summary>What a chat is, at the end of its row.</summary>
     public const string Pin = "\uE025";
     public const string Muted = "\uE026";
+    /// <summary>A shop's: a product or its catalog, an order, a payment, a
+    /// form filled in, an invoice.</summary>
+    public const string Shop = "\uE027";
+    public const string Cart = "\uE028";
+    public const string Payment = "\uE029";
+    public const string Form = "\uE02A";
+    public const string Receipt = "\uE02B";
     /// <summary>Our own last message, before its words in the chat list: sent,
     /// and delivered (blue once read).</summary>
     public const string ListSent = "\uE004";
@@ -45,11 +52,12 @@ internal static class KindGlyphs
     [
         "\U0001F4DE", "\U0001F4F9", "\U0001F4CD", "\U0001F464", "\U0001F465", "\U0001F4C5",
         "\U0001F4CA", "\U0001F4F7", "\U0001F3A5", "\U0001F3A4", "\U0001F4C4", "@",
+        "\U0001F6CD", "\U0001F6D2", "\U0001F4B3", "\U0001F9FE", "\U0001F4CB", "\U0001F9E9",
     ];
 
     /// <summary>Kinds whose words the engine writes, a label among them.</summary>
     private static bool Labelled(string kind) =>
-        kind is "call" or "location" or "contact" or "poll" or "event" or "invite" or "card";
+        kind is "call" or "location" or "contact" or "poll" or "event" or "invite" or "card" or "product" or "order" or "phone";
 
     /// <summary>The icon an engine label stands for (<paramref name="raw"/>,
     /// as the engine wrote it, in English), or "" for none: a call's by its
@@ -75,6 +83,12 @@ internal static class KindGlyphs
             _ when Starts(raw, "\U0001F4C5 ") => Event,
             _ when Starts(raw, "\U0001F4CA ") => Poll,
             _ when Starts(raw, "@ ") => Mention,
+            _ when Starts(raw, "\U0001F6CD ") => Shop,
+            _ when Starts(raw, "\U0001F6D2 ") => Cart,
+            _ when Starts(raw, "\U0001F4B3 ") => Payment,
+            _ when Starts(raw, "\U0001F9FE ") => Receipt,
+            _ when Starts(raw, "\U0001F4CB ") => Form,
+            _ when Starts(raw, "\U0001F9E9 ") => Sticker,
             _ => kind switch
             {
                 "location" => Location,

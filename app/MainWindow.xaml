@@ -866,6 +866,12 @@
                             </Border>
                         </StackPanel>
                             </Border>
+                            <!--  A business's cards to swipe through (CardDeck.cs).  -->
+                            <Grid
+                                x:Name="DeckPart"
+                                HorizontalAlignment="Left"
+                                x:Load="{x:Bind HasDeck}"
+                                local:CardDeck.Message="{x:Bind Self}" />
                             <StackPanel
                                 x:Name="ButtonsPart"
                                 Spacing="4"

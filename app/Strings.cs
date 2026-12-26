@@ -199,7 +199,7 @@ internal static partial class Strings
         "system" => Engine(Phone.InNotice(text)),
         "revoked" or "waiting" or "view_once" => Engine(text),
         "image" or "video" or "gif" or "ptv" or "audio" or "document" or "sticker" => MediaLabel(text),
-        "call" or "location" or "contact" or "poll" or "event" or "invite" or "card" => CardLabel(text),
+        "call" or "location" or "contact" or "poll" or "event" or "invite" or "card" or "product" or "order" or "phone" => CardLabel(text),
         _ => text,
     };
 
@@ -329,6 +329,9 @@ internal static partial class Strings
         "Select one or more", "Canceled", "\U0001F4DE Missed voice call", "\U0001F4F9 Missed video call",
         "\U0001F4DE Voice call", "\U0001F4F9 Video call", "\U0001F4DE Voice chat", "\U0001F4C5 Scheduled call", "\U0001F465 WhatsApp group invite",
         "@ Mentioned you in their status", "\U0001F4DE Asked for your phone number", "\U0001F4CD Location", "\U0001F464 Contacts",
+        "\U0001F6CD Product", "\U0001F6CD Catalog", "\U0001F6D2 Order", "\U0001F4B3 Payment request", "\U0001F4B3 Payment",
+        "\U0001F4B3 Payment invitation", "\U0001F9FE Invoice", "\U0001F4CB Form sent", "\U0001F9E9 Sticker pack", "\U0001F4E3 Channel invitation",
+        "This message can't be shown here",
     ];
 
     private static readonly string[] CardLabels =
