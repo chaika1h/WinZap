@@ -217,6 +217,17 @@ fn people_ahead<'a>(
         .collect()
 }
 
+/// Us first, then admins, then our contacts, then everyone else, each by
+/// name, as in WhatsApp.
+fn sort_members(members: &mut [Member]) {
+    members.sort_by(|a, b| {
+        b.me.cmp(&a.me)
+            .then(b.admin.cmp(&a.admin))
+            .then(b.saved.cmp(&a.saved))
+            .then(a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
+}
+
 /// A group's info as the server sends it, for its details.
 fn group_extra(metadata: whatsapp_rust::GroupMetadata) -> DetailsExtra {
     use whatsapp_rust::wacore::iq::groups::ParticipantType;
@@ -1153,6 +1164,7 @@ impl Engine {
             .chat_details(&details.chat)
             .and_then(|json| serde_json::from_str::<KeptDetails>(&json).ok())
         else {
+            self.with_roster(details);
             return;
         };
         details.complete = true;
@@ -1187,6 +1199,41 @@ impl Engine {
                 .collect();
             details.subtitle = format!("Group · {} members", details.members.len());
         }
+    }
+
+    /// A group whose info was never fetched (joined just now): who is in it,
+    /// if the rosters of the groups in common have it. Not who its admins
+    /// are, so it isn't complete.
+    fn with_roster(&self, details: &mut Details) {
+        let Some((_, people)) = self
+            .rosters
+            .as_ref()
+            .and_then(|rosters| rosters.get(&details.chat))
+            .filter(|_| details.kind == "group")
+        else {
+            return;
+        };
+        details.members = people
+            .iter()
+            .map(|id| Member {
+                id: id.clone(),
+                jid: id.clone(),
+                me: self.is_me(id),
+                saved: self.store.contact(id).is_some(),
+                number: id
+                    .strip_suffix("@s.whatsapp.net")
+                    .map(|user| format!("+{user}"))
+                    .unwrap_or_default(),
+                name: self.name_of(id),
+                label: self
+                    .store
+                    .member_label(&details.chat, id)
+                    .unwrap_or_default(),
+                admin: false,
+            })
+            .collect();
+        sort_members(&mut details.members);
+        details.subtitle = format!("Group · {} members", details.members.len());
     }
 
     fn base_details(&self, chat: &str) -> Details {
@@ -1548,14 +1595,7 @@ impl Engine {
                     }
                 })
                 .collect();
-            // Us first, then admins, then our contacts, then everyone else,
-            // each by name, as in WhatsApp.
-            members.sort_by(|a, b| {
-                b.me.cmp(&a.me)
-                    .then(b.admin.cmp(&a.admin))
-                    .then(b.saved.cmp(&a.saved))
-                    .then(a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-            });
+            sort_members(&mut members);
             details.subtitle = format!("Group · {} members", members.len());
             // Keeps the members for the ticks and the header too.
             let others: Vec<String> = members
@@ -2907,5 +2947,35 @@ mod tests {
         );
         assert_eq!(mapped.entries[1].mode, "open_24h");
         assert_eq!(mapped.entries[2].mode, "appointment_only");
+    }
+
+    #[test]
+    fn a_group_never_looked_at_shows_who_the_rosters_have_in_it() {
+        let store = crate::store::Store::open(std::path::Path::new(":memory:")).unwrap();
+        let (inputs, _) = tokio::sync::mpsc::unbounded_channel();
+        let (urgent, _) = tokio::sync::mpsc::unbounded_channel();
+        let key = crate::vault::DbKey::for_tests(7);
+        let emit = crate::engine::Emitter::new(|_| {});
+        let mut engine = Engine::new(std::env::temp_dir(), key, store, emit, inputs, urgent);
+        let (us, ada, bora) = (
+            "905551112233@s.whatsapp.net",
+            "905551112244@s.whatsapp.net",
+            "905551112255@s.whatsapp.net",
+        );
+        engine.me = Some(us.to_owned());
+        engine.store.set_contact(ada, Some("Ada")).unwrap();
+        let people = [bora, ada, us].map(str::to_owned).to_vec();
+        engine.rosters = Some([("7@g.us".to_owned(), ("Picnic".to_owned(), people))].into());
+        let details = |chat: &str| {
+            let mut details = engine.base_details(chat);
+            engine.with_kept_details(&mut details);
+            details
+        };
+        let group = details("7@g.us");
+        let ids: Vec<&str> = group.members.iter().map(|one| one.id.as_str()).collect();
+        assert_eq!(ids, [us, ada, bora]);
+        assert!(!group.complete);
+        assert_eq!(group.subtitle, "Group · 3 members");
+        assert!(details("8@g.us").members.is_empty());
     }
 }

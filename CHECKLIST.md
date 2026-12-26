@@ -80,6 +80,7 @@ Run through this 2-minute check on Windows before installing or tagging a releas
 - [ ] The search finds a setting on any page ("ses", "kilit"); a click on one opens its page, scrolls to it and lights it for a moment. `Esc` empties the box.
 - [ ] With Windows' clock on 24 hours and WinZap in English (and the other way round, in Turkish): every time is as on Windows' clock, in the chats, an event's card, scheduling and the small chat in Appearance; the days' names are in WinZap's language.
 - [ ] Start in light, switch to dark, then: delete a message (the dialog and its buttons are dark), a chat's menu with Add to list open, a tooltip, a text's scroll bar. The same the other way round.
+- [ ] From a group's info, a member's: their groups in common come once, with the rest, and don't fade in again a moment later. A group's info never opens on "Loading…" where its members go, unless the connection is slow.
 - [ ] With Settings open, switch Windows between light and dark: switches, lists, buttons, sliders and check boxes (in a dialog too) are all in the new theme.
 - [ ] Appearance: the small chat over the page follows each change as it is made (theme, bubble, wallpaper, a picture and how dark it is, the pattern) and stays there as the page scrolls. A chat's own theme (its info › Chat theme) is changed the same way, and goes back to that of all chats.
 - [ ] General: the size changes when the slider is let go of; the keys for showing WinZap from anywhere are changed by pressing others, `Esc` leaves them.

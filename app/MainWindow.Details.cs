@@ -377,6 +377,7 @@ public sealed partial class MainWindow
         _detailsBody.Children.Clear();
         _detailsBody.Spacing = InfoGap;
         _infoBuiltDownTo = Math.Max(keepAt, _infoReturnAt);
+        _infoBuilding = true;
         if (chat == _me)
         {
             // Our own info (from a group's list): as WhatsApp shows it.
@@ -388,11 +389,19 @@ public sealed partial class MainWindow
         }
         _peopleSearch?.Resume(searching);
         RefillAbouts(chat);
+        _infoBuilding = false;
         if (keepAt > 0)
         {
             ScrollInfoTo(keepAt);
         }
     }
+
+    /// <summary>The info is being built, maybe again: what is known of it
+    /// goes in with it. Only what comes later comes in on its own.</summary>
+    private bool _infoBuilding;
+
+    /// <summary>A group's info on screen has no members in it yet.</summary>
+    private bool _infoNoMembers;
 
     /// <summary>At once, over what was just built.</summary>
     private void ScrollInfoTo(double at)
@@ -416,6 +425,7 @@ public sealed partial class MainWindow
         ChatItem? item = _allChats.FirstOrDefault(candidate => candidate.Id == chat);
         // Whether we are an admin, and what members may change.
         List<JsonElement> members = json.GetProperty("members").EnumerateArray().ToList();
+        _infoNoMembers = group && members.Count == 0;
         bool iAmAdmin = members.Any(member => Flag(member, "me") && Flag(member, "admin"));
         bool canEdit = group && complete && members.Count > 0 && (iAmAdmin || !Flag(json, "locked"));
 
@@ -485,7 +495,7 @@ public sealed partial class MainWindow
         _detailsBody.Children.Add(MediaCard(chat, name));
         if (group)
         {
-            _detailsBody.Children.Add(MembersCard(chat, name, members, iAmAdmin, Flag(json, "admin_add"), item));
+            _detailsBody.Children.Add(MembersCard(chat, name, members, iAmAdmin, Flag(json, "admin_add") || !complete, item));
         }
         else
         {
@@ -990,7 +1000,7 @@ public sealed partial class MainWindow
             && abouts.TryGetValue(chat.Split('@')[0], out string? own) && own.Trim().Length > 0)
         {
             string about = own.Trim();
-            if (_revealFor is null && person.View.Visibility == Visibility.Collapsed)
+            if (!_infoBuilding && _revealFor is null && person.View.Visibility == Visibility.Collapsed)
             {
                 // Late: the tiles and cards make room for it.
                 Motion.Reflow(person.View, () => person.Text = about, () => new[] { person.View });
@@ -1074,7 +1084,7 @@ public sealed partial class MainWindow
             at.Child = card;
             at.Visibility = card is null ? Visibility.Collapsed : Visibility.Visible;
         }
-        if (_revealFor is null && card is not null && at.Visibility == Visibility.Collapsed)
+        if (!_infoBuilding && _revealFor is null && card is not null && at.Visibility == Visibility.Collapsed)
         {
             // Late, from the server: what is under it makes room.
             Motion.Reflow(at, Put, () => new[] { at });
