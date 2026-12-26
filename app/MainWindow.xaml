@@ -1815,8 +1815,22 @@
                                 TextTrimming="CharacterEllipsis" />
                         </Border>
                     </local:FlowRow>
+                    <!--  What it answers, in a bubble of its own over it (Quotes.cs).  -->
+                    <Border
+                        x:Name="QuotePart"
+                        MaxWidth="312"
+                        Margin="0,0,0,4"
+                        Padding="3"
+                        HorizontalAlignment="{x:Bind Side}"
+                        Background="{x:Bind BubbleBackBrush, Mode=OneWay}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        x:Load="{x:Bind QuoteShown}">
+                        <Grid local:Quotes.Message="{x:Bind Self}" Tag="quote" />
+                    </Border>
                     <!--  Unseen while the sticker is up on its card (MainWindow.StickerCard.cs).  -->
-                    <Grid Opacity="{x:Bind StickerOpacity, Mode=OneWay}">
+                    <Grid HorizontalAlignment="{x:Bind Side}" Opacity="{x:Bind StickerOpacity, Mode=OneWay}">
                         <!--  An animated sticker plays once through when it comes on screen and when the pointer comes over it, as WhatsApp's (StickerMotion.cs).  -->
                         <Image
                             Width="{x:Bind PictureWidth}"
@@ -1973,6 +1987,19 @@
                                     TextTrimming="CharacterEllipsis" />
                             </Border>
                         </local:FlowRow>
+                    </Border>
+                    <!--  What it answers, in a bubble of its own over it (Quotes.cs).  -->
+                    <Border
+                        x:Name="QuotePart"
+                        MaxWidth="312"
+                        Padding="3"
+                        HorizontalAlignment="{x:Bind Side}"
+                        Background="{x:Bind BubbleBackBrush, Mode=OneWay}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        x:Load="{x:Bind QuoteShown}">
+                        <Grid local:Quotes.Message="{x:Bind Self}" Tag="quote" />
                     </Border>
                     <!--  The circle, played where it is (NoteCircle.cs).  -->
                     <Grid
