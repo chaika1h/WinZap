@@ -1418,7 +1418,11 @@ pub(super) fn describe(message: &wa::Message) -> Option<String> {
             .or(document.title.as_deref())
             .filter(|name| !name.is_empty())
             .unwrap_or("Document");
-        Some(caption(&format!("📄 {name}")))
+        // Sent from some phones and computers, its caption is its name again.
+        Some(match message.get_caption() {
+            Some(words) if words.trim() == name.trim() => format!("📄 {name}"),
+            _ => caption(&format!("📄 {name}")),
+        })
     } else if base.sticker_message.is_set() {
         Some("Sticker".to_owned())
     } else if base.location_message.is_set() || base.live_location_message.is_set() {
@@ -1852,6 +1856,25 @@ mod tests {
         assert_eq!(shown.caption, "A page");
         assert_eq!(shown.thumb, [1, 2, 3]);
         assert_eq!((shown.width, shown.height, shown.duration), (300, 150, 0));
+    }
+
+    #[test]
+    fn a_quoted_file_says_its_name_once() {
+        use whatsapp_rust::waproto::protobuf::MessageField;
+
+        let file = |caption: &str| {
+            let mut document = wa::message::DocumentMessage::default();
+            document.file_name = Some("Plan.pdf".into());
+            document.caption = Some(caption.into());
+            let mut message = wa::Message::default();
+            message.document_message = MessageField::some(document);
+            message
+        };
+        assert_eq!(describe(&file("Plan.pdf")).as_deref(), Some("📄 Plan.pdf"));
+        assert_eq!(
+            describe(&file("The last one")).as_deref(),
+            Some("📄 Plan.pdf The last one")
+        );
     }
 
     #[test]
