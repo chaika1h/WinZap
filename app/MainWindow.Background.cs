@@ -179,7 +179,6 @@ public sealed partial class MainWindow
                 return;
             }
             Trim(deep: true);
-            Efficiency.EmptyWorkingSet();
         });
     }
 

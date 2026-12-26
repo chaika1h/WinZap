@@ -38,6 +38,18 @@ internal static class Efficiency
     [DllImport("kernel32.dll", EntryPoint = "K32EmptyWorkingSet", SetLastError = true)]
     private static extern bool EmptyWorkingSetNative(IntPtr process);
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct HeapOptimizeResourcesInformation
+    {
+        public uint Version;
+        public uint Flags;
+    }
+
+    private const int HeapOptimizeResources = 3;
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool HeapSetInformation(IntPtr heap, int informationClass, ref HeapOptimizeResourcesInformation information, nuint size);
+
     /// <summary>Efficiency mode on or off (off: Windows decides again).</summary>
     public static void Set(bool on)
     {
@@ -62,6 +74,22 @@ internal static class Efficiency
         catch (Exception)
         {
             // An older Windows: WinZap simply runs as it is.
+        }
+    }
+
+    /// <summary>What was freed in Windows' heaps (WinUI's and the engine's
+    /// memory), but is kept at hand by them for the next one who asks: given
+    /// up, all of them at once.</summary>
+    public static void TidyHeaps()
+    {
+        try
+        {
+            var kept = new HeapOptimizeResourcesInformation { Version = 1 };
+            HeapSetInformation(IntPtr.Zero, HeapOptimizeResources, ref kept, (nuint)Marshal.SizeOf<HeapOptimizeResourcesInformation>());
+        }
+        catch (Exception)
+        {
+            // A Windows that can't: they keep it.
         }
     }
 

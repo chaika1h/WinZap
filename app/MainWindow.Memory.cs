@@ -183,15 +183,34 @@ public sealed partial class MainWindow
         _trimTimer.Start();
     }
 
-    private static void Trim(bool deep)
+    private void Trim(bool deep)
     {
         if (!deep)
         {
             GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, blocking: false);
             return;
         }
-        GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
-        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
-        GC.WaitForPendingFinalizers();
+        // Twice: what WinUI holds for a .NET object goes once that has been
+        // finalized, and only then can the .NET objects it held go too.
+        for (int pass = 0; pass < 2; pass++)
+        {
+            GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+            GC.WaitForPendingFinalizers();
+        }
+        try
+        {
+            // What the graphics card's driver keeps for the next drawing.
+            _doodleDevice?.Trim();
+        }
+        catch (Exception)
+        {
+            // The device was lost: nothing is kept by it.
+        }
+        Efficiency.TidyHeaps();
+        if (_inBackground)
+        {
+            Efficiency.EmptyWorkingSet();
+        }
     }
 }
