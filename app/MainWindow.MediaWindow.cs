@@ -99,6 +99,7 @@ public sealed partial class MainWindow
         Flyout gone = _mediaWindow;
         _mediaWindow = null;
         EndMediaWindowMotion();
+        VeilMediaWindow(false);
         _mwFrame = null;
         if (gone.IsOpen)
         {
@@ -130,6 +131,7 @@ public sealed partial class MainWindow
             // Back before it was gone: it stays, from where it had got to.
             (double size, double seen) = (zoom.ScaleX, frame.Opacity);
             EndMediaWindowMotion();
+            VeilMediaWindow(true);
             BringMediaWindowIn(size, seen);
         }
         else if (!_mediaWindow.IsOpen)
@@ -192,7 +194,28 @@ public sealed partial class MainWindow
     {
         EndMediaWindowMotion();
         _mwFrame ??= FindAncestor<FlyoutPresenter>(_mwContent);
+        VeilMediaWindow(true);
         BringMediaWindowIn(0.95, 0);
+    }
+
+    private bool _mwVeiled;
+
+    /// <summary>The window behind it darkens, or is light again.</summary>
+    private void VeilMediaWindow(bool on)
+    {
+        if (_mwVeiled == on || Veil.Of(Root.XamlRoot) is not { } veil)
+        {
+            return;
+        }
+        _mwVeiled = on;
+        if (on)
+        {
+            veil.Come();
+        }
+        else
+        {
+            veil.Go();
+        }
     }
 
     /// <summary>To its whole size, all of it seen, from this much.</summary>
@@ -237,6 +260,7 @@ public sealed partial class MainWindow
         }
         args.Cancel = true;
         _mwLeaving = true;
+        VeilMediaWindow(false);
         // Nothing more is opened from it meanwhile.
         _mwContent.IsHitTestVisible = false;
         Motion.Cancel(frame);
@@ -260,8 +284,8 @@ public sealed partial class MainWindow
 
     private Flyout BuildMediaWindow(double width, double height)
     {
-        // Its own motion, not the flyout's.
-        var flyout = new Flyout { LightDismissOverlayMode = LightDismissOverlayMode.On, AreOpenCloseAnimationsEnabled = false };
+        // Its own motion, not the flyout's; and the window's own veil (Veil.cs).
+        var flyout = new Flyout { LightDismissOverlayMode = LightDismissOverlayMode.Off, AreOpenCloseAnimationsEnabled = false };
         var style = new Style(typeof(FlyoutPresenter));
         style.Setters.Add(new Setter(FrameworkElement.MaxWidthProperty, double.PositiveInfinity));
         style.Setters.Add(new Setter(FrameworkElement.MaxHeightProperty, double.PositiveInfinity));
@@ -306,6 +330,14 @@ public sealed partial class MainWindow
         flyout.Content = _mwContent;
         flyout.Opened += (_, _) => MediaWindowOpened();
         flyout.Closing += (_, args) => MediaWindowClosing(flyout, args);
+        flyout.Closed += (_, _) =>
+        {
+            // Not of one another has already taken the place of.
+            if (_mediaWindow is not { IsOpen: true })
+            {
+                VeilMediaWindow(false);
+            }
+        };
         flyout.Closed += (_, _) => DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () => MediaWindowClosed(flyout));
         return flyout;
     }

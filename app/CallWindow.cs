@@ -684,6 +684,7 @@ internal sealed partial class CallWindow : Window
         _root.Children.Add(PipLayout(peer, name, picture, group));
         ShowPipMute();
         Content = _root;
+        Veil.Give(_root);
 
         ShowCamera();
         ShowShare();
@@ -692,6 +693,7 @@ internal sealed partial class CallWindow : Window
         SetState(incoming ? "incoming" : "calling", 0, false);
         Closed += (_, _) =>
         {
+            Veil.Take(_root);
             _ticker.Stop();
             _noticeTimer?.Stop();
             _reactionTimer.Stop();

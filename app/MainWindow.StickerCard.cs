@@ -217,7 +217,9 @@ public sealed partial class MainWindow
         void Move(DependencyObject what, string property, double now, double gone, double rest, int comes, int goes) =>
             storyboard.Children.Add(Motion.Tween(what, property, coming ? gone : now, coming ? rest : gone,
                 coming ? comes : goes, coming ? Motion.DecelerateMax : Motion.EasyEase));
-        Move(_stickerSmoke, "Opacity", _stickerSmoke.Opacity, 0, 1, 180, 200);
+        // As softly as behind a dialog.
+        storyboard.Children.Add(Motion.Tween(_stickerSmoke, "Opacity", coming ? 0 : _stickerSmoke.Opacity, coming ? 1 : 0,
+            coming ? Veil.Comes : Motion.Normal, Motion.EasyEase));
         Move(_stickerGround, "Opacity", _stickerGround.Opacity, 0, 1, 260, 150);
         Move(ground, "ScaleX", ground.ScaleX, 0.94, 1, 260, 150);
         Move(ground, "ScaleY", ground.ScaleY, 0.94, 1, 260, 150);

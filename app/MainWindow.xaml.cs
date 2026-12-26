@@ -31,6 +31,7 @@ public sealed partial class MainWindow : Window
         UsePresenter();
         // The theme first: the pages built below take their colours from it.
         StartTheme();
+        Veil.Give(Root);
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(TitleBarArea);
         TitleBarFor(Theme.Current);

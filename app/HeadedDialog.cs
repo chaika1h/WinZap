@@ -38,25 +38,48 @@ internal static class HeadedDialog
     /// its own ShowAsync.</summary>
     public static async Task<ContentDialogResult> AskAsync(ContentDialog dialog)
     {
-        Action? back = null;
+        // The window's own veil in place of WinUI's (Veil.cs).
+        Veil? veil = Veil.Of(dialog.XamlRoot);
+        bool veiled = false;
+        void Leave()
+        {
+            if (veiled)
+            {
+                veiled = false;
+                veil?.Go();
+            }
+        }
+        void Opened(ContentDialog sender, ContentDialogOpenedEventArgs args) => Veil.Bare(dialog.XamlRoot);
         void Going(ContentDialog sender, ContentDialogClosingEventArgs args)
         {
             if (!args.Cancel)
             {
-                back = Motion.VeilGoes(dialog);
+                Leave();
             }
         }
-        dialog.Closing += Going;
+        if (veil is not null)
+        {
+            Veil.Unveil(dialog);
+            dialog.Opened += Opened;
+            dialog.Closing += Going;
+        }
         try
         {
             Windows.Foundation.IAsyncOperation<ContentDialogResult> asked = dialog.ShowAsync();
+            if (veil is not null)
+            {
+                veiled = true;
+                veil.Come();
+                Veil.Bare(dialog.XamlRoot);
+            }
             Motion.DialogComes(dialog);
             return await asked;
         }
         finally
         {
+            Leave();
+            dialog.Opened -= Opened;
             dialog.Closing -= Going;
-            back?.Invoke();
         }
     }
 }
