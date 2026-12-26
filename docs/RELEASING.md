@@ -51,5 +51,3 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1 -Publish
 ```
 
 It gives GitHub the public key (the repository's variable `UPDATE_KEY`), pushes the version's tag and waits for the build. Then it downloads the installer, checks GitHub's proof that it was built from that tag, signs `latest.json` here and makes the release public. GitHub builds, but can't make an update: the key that signs never leaves this PC. Stopped halfway, or after a build that failed and was run again, the same command goes on from there. It needs GitHub CLI (`gh`), signed in.
-
-Up to 0.14.0, WinZap looked in a private repository, `chaika1h/WinZap-releases`, with a token built in. With `-AlsoOld` a version is put there too: those WinZaps take it as any other, and look here from then on. That repository and its token are needed until the last of them has moved.

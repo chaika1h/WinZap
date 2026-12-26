@@ -26,19 +26,15 @@
 #                          it was built from that tag, signs it here and makes
 #                          the release public, for every WinZap to find.
 #                          Stopped halfway, the same again goes on from there.
-#   ... -Publish -AlsoOld  puts it in chaika1h/WinZap-releases too, the private
-#                          repository where the WinZaps up to 0.14.0 look. This
-#                          version looks here, so once is enough for them.
 param(
     [switch]$Engine, [switch]$Installer, [switch]$ReadyToRun, [switch]$Aot,
-    [switch]$Publish, [switch]$AlsoOld, [switch]$NewSigningKey)
+    [switch]$Publish, [switch]$NewSigningKey)
 
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 
 $releaseDir = Join-Path $env:USERPROFILE '.winzap-release'
 $releaseRepo = 'chaika1h/WinZap'
-$oldReleaseRepo = 'chaika1h/WinZap-releases'
 $signingPrivate = Join-Path $releaseDir 'signing-private.txt'
 $signingPublic = Join-Path $releaseDir 'signing-public.txt'
 
@@ -110,9 +106,6 @@ if ($Publish) {
     }
     $publisher = gh api user --jq .login
     if ($LASTEXITCODE -ne 0) { throw 'GitHub CLI is not signed in: gh auth login.' }
-    if ($AlsoOld -and (gh api "repos/$oldReleaseRepo" --jq .permissions.push) -ne 'true') {
-        throw "$publisher can't publish to $oldReleaseRepo."
-    }
 
     if ((Get-Content 'app\WinZap.csproj' -Raw) -notmatch '<Version>([^<]+)</Version>') {
         throw 'app\WinZap.csproj has no <Version>.'
@@ -210,18 +203,6 @@ if ($Publish) {
 
     gh release upload $tag --repo $releaseRepo --clobber $manifestPath $signaturePath
     if ($LASTEXITCODE -ne 0) { throw 'The signed latest.json could not be uploaded.' }
-    # The old repository first: a stop between the two can be run again.
-    if ($AlsoOld) {
-        # The same installer and the same key. Those WinZaps know of one text
-        # only, shown as it is: all the languages in it, without the marks.
-        $oldStage = (New-Item -ItemType Directory -Force (Join-Path $stage 'old')).FullName
-        $manifest.notes = ((@($notesIn.Values) + $notes) -join "`n`n") -replace '(?m)^#+ ', ''
-        $manifest.Remove('notes_in')
-        Write-Signed $oldStage
-        gh release create $tag --repo $oldReleaseRepo --title "WinZap $version" --notes-file $notesPath $setup.FullName (Join-Path $oldStage 'latest.json') (Join-Path $oldStage 'latest.json.sig')
-        if ($LASTEXITCODE -ne 0) { throw "It could not be put in $oldReleaseRepo (is there a $tag there? Then run this without -AlsoOld)." }
-        Write-Host "In $oldReleaseRepo too, for the WinZaps that still look there."
-    }
     gh release edit $tag --repo $releaseRepo --draft=false --latest --notes-file $notesPath
     if ($LASTEXITCODE -ne 0) { throw 'The release could not be made public. Run this again.' }
     Write-Host "Published. Every WinZap with the updater finds $version within a few hours, or at once from Settings, About WinZap, Check for updates."
