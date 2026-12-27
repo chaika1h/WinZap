@@ -41,7 +41,7 @@ public sealed partial class MainWindow
         (0xC15BDE, "Orchid"), (0xF1D9F7, "Lilac"), (0xE76E55, "Coral"), (0xFEE1D8, "Peach"),
         (0x008069, "Teal"), (0xCDF1EC, "Seafoam"), (0x2D6AE8, "Ocean"), (0xD3E8FF, "Ice"),
         (0x0B4A7A, "Navy"), (0xD1E1EC, "Mist"), (0x3D513A, "Forest"), (0xDFE7DE, "Sage"),
-        (0x741B31, "Maroon"), (0xFCCBD9, "Pink"), (0x333333, "Charcoal"), (0xDADBDB, "Light grey"),
+        (0x741B31, "Maroon"), (0xFCCBD9, "Pink"), (0x333333, "Charcoal"), (0xDADBDB, "Light gray"),
         (0x2E90FF, "Blue"), (0xD3E7FF, "Powder blue"), (0x343537, "Graphite"), (0xDCDDDD, "Silver"),
         (0x009DE2, "Sky"), (0xD1E1EB, "Pale sky"), (0x9D6A46, "Brown"), (0xF2DDD3, "Blush"),
         (0xC2A887, "Tan"), (0xEFE7DE, "Cream"), (0x00A884, "Mint"), (0xD5FCEF, "Pale mint"),
@@ -60,7 +60,7 @@ public sealed partial class MainWindow
     [
         (0xF5F1EB, "Classic"), (0xFFFFFF, "White"), (0xFDEEF3, "Light pink"), (0xFEEDE6, "Peach"),
         (0xFEF4E6, "Vanilla"), (0xF1F3EE, "Sage"), (0xE8F0FB, "Ice"), (0xEAF1F7, "Mist"),
-        (0xF0F2EE, "Light grey"), (0xF3E9F7, "Lilac"), (0xE6F4F1, "Seafoam"), (0xF7F7F7, "Silver"),
+        (0xF0F2EE, "Light gray"), (0xF3E9F7, "Lilac"), (0xE6F4F1, "Seafoam"), (0xF7F7F7, "Silver"),
         (0xFFF8D6, "Lemon"), (0xEDE4DA, "Sand"), (0xE4EDF5, "Powder blue"), (0xF6E9E4, "Rose"),
     ];
 
@@ -170,7 +170,7 @@ public sealed partial class MainWindow
             page.Opens("quick", QuickRepliesList(page), value: () => _settings.QuickReplies.Count > 0 ? _settings.QuickReplies.Count.ToString() : ""));
         page.Card("files",
             page.Segments("quality", new[] { Strings.T("Standard"), "HD" }, () => _settings.HdPhotos ? 1 : 0, which => _settings.HdPhotos = which == 1,
-                under: () => _settings.HdPhotos ? Strings.T("Sharper, up to 6 times as large.") : Strings.T("Goes fast and takes little space.")),
+                under: () => _settings.HdPhotos ? Strings.T("Sharper, up to 6 times as large.") : Strings.T("Sends fast and takes up little space.")),
             page.Chips("download",
                 (Strings.T("Photos"), () => _settings.AutoDownloadPhotos, on => _settings.AutoDownloadPhotos = on),
                 (Strings.T("Audio"), () => _settings.AutoDownloadAudio, on => _settings.AutoDownloadAudio = on),
@@ -391,7 +391,7 @@ public sealed partial class MainWindow
         }
         catch (Exception error)
         {
-            Toast(Strings.F($"Could not load wallpaper image: {error.Message}"), ToastKind.Error);
+            Toast(Strings.F($"Couldn't load the wallpaper: {error.Message}"), ToastKind.Error);
             return null;
         }
     }

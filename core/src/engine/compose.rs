@@ -181,7 +181,7 @@ impl Engine {
         };
         let Ok(to) = chat.parse::<Jid>() else {
             let _ = std::fs::remove_file(&path);
-            return self.error("This chat has no usable WhatsApp id");
+            return self.error("This chat has no usable WhatsApp ID");
         };
         self.upload_sticker(client, to, chat, reply_to, move || {
             let bytes = std::fs::read(&path).map_err(|error| error.to_string())?;
@@ -218,7 +218,7 @@ impl Engine {
             if let Some(ref audio) = audio_path {
                 let _ = std::fs::remove_file(audio);
             }
-            return self.error("This chat has no usable WhatsApp id");
+            return self.error("This chat has no usable WhatsApp ID");
         };
         let context = reply_to.as_deref().and_then(|id| self.quote(&chat, id));
         let expiration = self.store.ephemeral(&chat);
@@ -332,7 +332,7 @@ impl Engine {
             let _ =
                 inputs
                     .send(result.unwrap_or_else(|error| {
-                        Input::Error(format!("Sticker not sent: {error}"))
+                        Input::Error(format!("Couldn't send the sticker: {error}"))
                     }));
         });
     }
@@ -398,7 +398,7 @@ impl Engine {
             let _ =
                 inputs
                     .send(result.unwrap_or_else(|error| {
-                        Input::Error(format!("Sticker not sent: {error}"))
+                        Input::Error(format!("Couldn't send the sticker: {error}"))
                     }));
         });
     }
@@ -416,7 +416,7 @@ impl Engine {
             return self.error("Not connected to WhatsApp");
         };
         let Ok(to) = chat.parse::<Jid>() else {
-            return self.error("This chat has no usable WhatsApp id");
+            return self.error("This chat has no usable WhatsApp ID");
         };
         let decode = |text: &str| {
             base64::engine::general_purpose::STANDARD
@@ -475,11 +475,11 @@ impl Engine {
             return self.error("Not connected to WhatsApp");
         };
         let Ok(to) = chat.parse::<Jid>() else {
-            return self.error("This chat has no usable WhatsApp id");
+            return self.error("This chat has no usable WhatsApp ID");
         };
         let Some((kind, media, path)) = self.store.media(&from_chat, &from_id).ok().flatten()
         else {
-            return self.error("That sticker isn't on this computer any more");
+            return self.error("That sticker isn't on this computer anymore");
         };
         let context = reply_to
             .as_deref()
@@ -554,7 +554,7 @@ impl Engine {
             let _ = inputs.send(result.unwrap_or_else(|error| Input::SendFailed {
                 chat,
                 id: pending_id,
-                error: format!("Not sent: {error}"),
+                error: format!("Couldn't send it: {error}"),
             }));
         });
     }
@@ -872,7 +872,7 @@ impl Engine {
             return self.error("Not connected to WhatsApp");
         };
         let Ok(to) = chat.parse::<Jid>() else {
-            return self.error("This chat has no usable WhatsApp id");
+            return self.error("This chat has no usable WhatsApp ID");
         };
         let cards: Vec<wa::message::ContactMessage> = contacts
             .iter()
@@ -930,7 +930,7 @@ impl Engine {
             let _ =
                 inputs
                     .send(result.unwrap_or_else(|error| {
-                        Input::Error(format!("Contact not sent: {error}"))
+                        Input::Error(format!("Couldn't send the contact: {error}"))
                     }));
         });
     }
@@ -947,7 +947,7 @@ impl Engine {
             return self.error("Not connected to WhatsApp");
         };
         let Ok(to) = chat.parse::<Jid>() else {
-            return self.error("This chat has no usable WhatsApp id");
+            return self.error("This chat has no usable WhatsApp ID");
         };
         let options: Vec<String> = options
             .into_iter()
@@ -967,7 +967,7 @@ impl Engine {
                 .await
             {
                 Ok(created) => super::sent_input(chat, created.send_result()),
-                Err(error) => Input::Error(format!("Poll not sent: {error}")),
+                Err(error) => Input::Error(format!("Couldn't send the poll: {error}")),
             };
             let _ = inputs.send(input);
         });
@@ -979,7 +979,7 @@ impl Engine {
             return self.error("Not connected to WhatsApp");
         };
         let Ok(to) = request.chat.parse::<Jid>() else {
-            return self.error("This chat has no usable WhatsApp id");
+            return self.error("This chat has no usable WhatsApp ID");
         };
         if request.name.trim().is_empty() {
             return self.error("An event needs a name");
@@ -1005,7 +1005,7 @@ impl Engine {
                 .build();
             let input = match client.events().create(to, params).await {
                 Ok(created) => super::sent_input(request.chat, created.send_result()),
-                Err(error) => Input::Error(format!("Event not sent: {error}")),
+                Err(error) => Input::Error(format!("Couldn't send the event: {error}")),
             };
             let _ = inputs.send(input);
         });
@@ -1080,7 +1080,7 @@ impl Engine {
             return self.error("Not connected to WhatsApp");
         };
         let Ok(to) = request.chat.parse::<Jid>() else {
-            return self.error("This chat has no usable WhatsApp id");
+            return self.error("This chat has no usable WhatsApp ID");
         };
         if !request.latitude.is_finite()
             || !request.longitude.is_finite()
@@ -1125,7 +1125,7 @@ impl Engine {
                 Err(error) => Input::SendFailed {
                     chat,
                     id: pending_id,
-                    error: format!("Location not sent: {error}"),
+                    error: format!("Couldn't send the location: {error}"),
                 },
             };
             let _ = inputs.send(input);

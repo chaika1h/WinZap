@@ -75,7 +75,7 @@ public sealed partial class MainWindow
         {
             bool making = maker.Asked is not null;
             words.Text = why.Length > 0 ? why
-                : Strings.T("Its announcements are there from the start, and only admins write in them. Groups are added in the next step.");
+                : Strings.T("It starts with announcements, which only admins can write in. You add groups in the next step.");
             words.Foreground = why.Length > 0 ? InfoPieces.Danger : Res<Brush>("TextFillColorSecondaryBrush");
             dialog.PrimaryButtonText = making ? Strings.T("Creating…") : Strings.T("Create");
             dialog.IsPrimaryButtonEnabled = !making && name.Text.Trim().Length > 0;
@@ -169,7 +169,7 @@ public sealed partial class MainWindow
     {
         TextBlock title = InfoPieces.Words(Strings.T("Bring your groups together"), 22, strong: true);
         TextBlock line = InfoPieces.Words(
-            Strings.T("A neighbourhood, a school or a club: the groups that belong together are in one community, and an announcement reaches all of them at once."), 14, second: true);
+            Strings.T("A neighborhood, a school or a club: the groups that belong together are in one community, and an announcement reaches all of them at once."), 14, second: true);
         line.LineHeight = 21;
         foreach (TextBlock text in new[] { title, line })
         {

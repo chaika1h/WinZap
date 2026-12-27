@@ -211,7 +211,7 @@ impl Engine {
             };
             let input = match result {
                 Ok(()) => Input::DetailsRefresh(chat),
-                Err(error) => Input::Error(format!("Group setting not changed: {error}")),
+                Err(error) => Input::Error(format!("Couldn't change the group setting: {error}")),
             };
             let _ = inputs.send(input);
         });
@@ -302,7 +302,7 @@ impl Engine {
                 }
                 Err(error) => {
                     let _ = inputs.send(Input::Error(format!(
-                        "Couldn't update join request: {error}"
+                        "Couldn't answer the join request: {error}"
                     )));
                 }
             }
@@ -329,7 +329,7 @@ impl Engine {
                         .await
                         .map(|_| true),
                     Err(error) => {
-                        let _ = inputs.send(Input::Error(format!("Picture not read: {error}")));
+                        let _ = inputs.send(Input::Error(format!("Couldn't read the picture: {error}")));
                         return;
                     }
                 },
@@ -345,7 +345,7 @@ impl Engine {
                 }
                 Err(error) => {
                     let _ =
-                        inputs.send(Input::Error(format!("Group picture not changed: {error}")));
+                        inputs.send(Input::Error(format!("Couldn't change the group picture: {error}")));
                 }
             }
         });
@@ -387,7 +387,7 @@ impl Engine {
                 .await
             {
                 Ok(()) => Input::Notice("Reported to group admins".to_owned()),
-                Err(error) => Input::Error(format!("Report not sent: {error}")),
+                Err(error) => Input::Error(format!("Couldn't send the report: {error}")),
             };
             let _ = inputs.send(input);
         });
@@ -436,9 +436,9 @@ impl Engine {
                     Input::DetailsRefresh(chat)
                 }
                 Err(error) => Input::Error(if what == "name" {
-                    format!("Group name not changed: {error}")
+                    format!("Couldn't change the group name: {error}")
                 } else {
-                    format!("Group description not changed: {error}")
+                    format!("Couldn't change the group description: {error}")
                 }),
             };
             let _ = inputs.send(input);
@@ -466,7 +466,7 @@ impl Engine {
                 .await
             {
                 Ok(()) => Input::OwnLabel { chat, label },
-                Err(error) => Input::Error(format!("Member tag not saved: {error}")),
+                Err(error) => Input::Error(format!("Couldn't save the member tag: {error}")),
             };
             let _ = inputs.send(input);
         });

@@ -79,7 +79,7 @@ impl Engine {
                     found: None,
                     key_required: false,
                 },
-                Err(error) => Input::Error(format!("Username not looked up: {error}")),
+                Err(error) => Input::Error(format!("Couldn't look up the username: {error}")),
             };
             let _ = inputs.send(input);
         });
@@ -136,7 +136,7 @@ impl Engine {
                     id: created.metadata.id.to_non_ad_string(),
                     name,
                 },
-                Err(error) => Input::Error(format!("Group not created: {error}")),
+                Err(error) => Input::Error(format!("Couldn't create the group: {error}")),
             };
             let _ = inputs.send(input);
         });
@@ -175,7 +175,7 @@ impl Engine {
                 .await
             {
                 let _ = inputs.send(Input::Error(format!(
-                    "Contact not saved on the phone: {error}"
+                    "Couldn't save the contact on your phone: {error}"
                 )));
             }
         });

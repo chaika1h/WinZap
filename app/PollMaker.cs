@@ -66,7 +66,7 @@ internal sealed class PollMaker
         head.Margin = new Thickness(0, 4, 0, 0);
 
         _many = new ToggleSwitch { IsOn = true, OnContent = "", OffContent = "", MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
-        TextBlock many = InfoPieces.Words(Strings.T("More than one can be ticked"), 14);
+        TextBlock many = InfoPieces.Words(Strings.T("Allow more than one answer"), 14);
         AutomationProperties.SetName(_many, many.Text);
         _many.Toggled += (_, _) =>
         {
@@ -91,7 +91,7 @@ internal sealed class PollMaker
         List<string> options = Options;
         return Question.Length == 0 ? Strings.T("Write your question first")
             : options.Count < 2 ? Strings.T("Write at least two options")
-            : options.Distinct(StringComparer.CurrentCultureIgnoreCase).Count() < options.Count ? Strings.T("The same option is there twice")
+            : options.Distinct(StringComparer.CurrentCultureIgnoreCase).Count() < options.Count ? Strings.T("The same option is listed twice")
             : "";
     }
 
@@ -236,7 +236,7 @@ internal sealed class PollMaker
         for (int index = 0; index < _options.Count; index++)
         {
             Option option = _options[index];
-            option.Named(Strings.F($"Option {index + 1}"), index > 1 && index == _options.Count - 1 ? Strings.T("One more option") : null);
+            option.Named(Strings.F($"Option {index + 1}"), index > 1 && index == _options.Count - 1 ? Strings.T("Add another option") : null);
             option.Twice(option.Words.Length > 0 && !before.Add(option.Words));
             filled += option.Words.Length > 0 ? 1 : 0;
         }
@@ -264,7 +264,7 @@ internal sealed class PollMaker
         {
             Box = new TextBox { MaxLength = longest };
             _mark = new Border { Width = 16, Height = 16, BorderThickness = new Thickness(1.5), BorderBrush = Theme.Brush("TextFillColorSecondaryBrush"), VerticalAlignment = VerticalAlignment.Center };
-            _twice = InfoPieces.Words(Strings.T("This option is there already"), 12.5);
+            _twice = InfoPieces.Words(Strings.T("This option is already there"), 12.5);
             _twice.Foreground = InfoPieces.Danger;
             _twice.Margin = new Thickness(2, 0, 2, 0);
             _twice.Visibility = Visibility.Collapsed;

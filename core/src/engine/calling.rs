@@ -1533,7 +1533,7 @@ impl Engine {
             tokio::spawn(async move {
                 if let Err(error) = handle.set_hand_raised(raised).await {
                     let _ = inputs.send(Input::Error(format!(
-                        "Couldn't change raised hand: {error}"
+                        "Couldn't raise or lower your hand: {error}"
                     )));
                 }
             });
@@ -1563,7 +1563,7 @@ impl Engine {
             };
             if let Err(error) = result {
                 let _ = inputs.send(Input::Error(format!(
-                    "Couldn't update waiting room: {error}"
+                    "Couldn't update the waiting room: {error}"
                 )));
             }
         });
@@ -1583,7 +1583,7 @@ impl Engine {
         tokio::spawn(async move {
             if let Err(error) = handle.set_approval_required(enabled).await {
                 let _ = inputs.send(Input::Error(format!(
-                    "Couldn't change approval setting: {error}"
+                    "Couldn't change the approval setting: {error}"
                 )));
             }
         });

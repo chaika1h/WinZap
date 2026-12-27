@@ -122,7 +122,7 @@ public sealed partial class MainWindow
             Visibility = Visibility.Collapsed,
             Child = body,
         };
-        ToolTipService.SetToolTip(_syncBar, Strings.T("They come in the background: use WinZap as ever, or close it, and it goes on from where it was."));
+        ToolTipService.SetToolTip(_syncBar, Strings.T("They arrive in the background. Keep using WinZap as usual, or close it: it picks up where it left off."));
         Cursors.Clickable(_syncBar);
         _syncBar.Tapped += (_, _) => _ = SyncInfoAsync();
         // Under the search box.

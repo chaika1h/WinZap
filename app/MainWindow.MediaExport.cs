@@ -325,8 +325,8 @@ public sealed partial class MainWindow
         if (cts.IsCancellationRequested)
         {
             Toast(exported > 0
-                ? Strings.F($"Export cancelled after {exported} files.")
-                : Strings.T("Media export cancelled."), ToastKind.Info);
+                ? Strings.F($"Export canceled after {exported} files.")
+                : Strings.T("Media export canceled."), ToastKind.Info);
         }
         else
         {

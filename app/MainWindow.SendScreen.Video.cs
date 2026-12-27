@@ -113,7 +113,7 @@ public sealed partial class MainWindow
             Grid.SetColumn(_trim.View, 1);
 
             _sound = new SendTool(FluentIcons.Speaker, Strings.T("With sound"), Strings.T("Mute audio"), () => ChangeVideo(item => item.Muted = !item.Muted));
-            _gif = new SendTool(FluentIcons.Gif, Strings.T("GIF"), Strings.T("Send as silent looping GIF (up to 6s)"), () => ChangeVideo(item =>
+            _gif = new SendTool(FluentIcons.Gif, Strings.T("GIF"), Strings.T("Send as a silent looping GIF (up to 6 s)"), () => ChangeVideo(item =>
             {
                 item.AsGif = !item.AsGif;
                 if (item.AsGif)
@@ -216,8 +216,8 @@ public sealed partial class MainWindow
             _gif.Set(item.AsGif);
             _onceVideo.Set(item.ViewOnce);
             // WhatsApp has no GIF that opens once: each waits for the other.
-            _gif.Allow(cut && !item.ViewOnce, item.ViewOnce ? Strings.T("A GIF can't be sent to be opened once") : null);
-            _onceVideo.Allow(!item.AsGif, Strings.T("A GIF can't be sent to be opened once"));
+            _gif.Allow(cut && !item.ViewOnce, item.ViewOnce ? Strings.T("A GIF can't be sent as view once") : null);
+            _onceVideo.Allow(!item.AsGif, Strings.T("A GIF can't be sent as view once"));
             _rotateVideo.Allow(cut);
             return _videoTools;
         }
@@ -611,7 +611,7 @@ public sealed partial class MainWindow
             catch (Exception error)
             {
                 CrashLog.Write("applying video edits", error);
-                _window.Toast(Strings.T("Could not process video."), ToastKind.Error);
+                _window.Toast(Strings.T("Couldn't process the video."), ToastKind.Error);
                 return false;
             }
         }

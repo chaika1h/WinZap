@@ -79,11 +79,11 @@ public sealed partial class MainWindow
 
     private string NumberSaid(NumberAsk number) => number.Is switch
     {
-        NumberIs.Asked => Strings.T("Looking on WhatsApp…"),
+        NumberIs.Asked => Strings.T("Checking WhatsApp…"),
         NumberIs.Nobody => Strings.F($"{Phone.Format("+" + number.Digits)} isn't on WhatsApp."),
         NumberIs.Offline => Strings.T("Not connected. Try again once WinZap is online."),
-        _ when Phone.OwnCode is { Length: > 0 } code => Strings.F($"Type the whole number. Without a country code, {code} is put before it."),
-        _ => Strings.T("Type the whole number, with its country code."),
+        _ when Phone.OwnCode is { Length: > 0 } code => Strings.F($"Type the full number. Without a country code, {code} is added to it."),
+        _ => Strings.T("Type the full number, with its country code."),
     };
 
     private Grid NumberHint(NumberAsk number)
@@ -192,7 +192,7 @@ public sealed partial class MainWindow
         Show();
         // Whether it is somebody in the address book already.
         Engine.GetContacts();
-        dialog = HeadedDialog.Make(Content.XamlRoot, Strings.T("To a number"), new StackPanel { Spacing = 14, Children = { field, place } });
+        dialog = HeadedDialog.Make(Content.XamlRoot, Strings.T("Text a number"), new StackPanel { Spacing = 14, Children = { field, place } });
         dialog.Opened += (_, _) => box.Focus(FocusState.Programmatic);
         await HeadedDialog.AskAsync(dialog);
         DropNumberAsk(number);

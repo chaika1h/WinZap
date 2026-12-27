@@ -228,7 +228,7 @@ public sealed partial class MainWindow
             }
             if (rows.Count > 0)
             {
-                rows.Insert(0, Heading(Strings.T("Last written to")));
+                rows.Insert(0, Heading(Strings.T("Recently messaged")));
             }
         }
         rows.AddRange(ByLetter(known.Values));

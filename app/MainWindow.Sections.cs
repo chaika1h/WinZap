@@ -850,7 +850,7 @@ public sealed partial class MainWindow
         catch (Exception ex)
         {
             CrashLog.Write($"opening file {path}", ex);
-            Toast(Strings.T("Could not open this file. It may have been moved or deleted."), ToastKind.Error);
+            Toast(Strings.T("Couldn't open this file. It may have been moved or deleted."), ToastKind.Error);
         }
     }
 
@@ -873,7 +873,7 @@ public sealed partial class MainWindow
             Title = Strings.T("Open this file?"),
             Content = new TextBlock
             {
-                Text = Strings.F($"{Path.GetFileName(path)} can run programs on this PC. Open it only if you trust who sent it."),
+                Text = Strings.F($"{Path.GetFileName(path)} can run programs on this PC. Only open it if you trust the sender."),
                 TextWrapping = TextWrapping.Wrap,
             },
             PrimaryButtonText = Strings.T("Open"),

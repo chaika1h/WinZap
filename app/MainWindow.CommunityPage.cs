@@ -468,7 +468,7 @@ public sealed partial class MainWindow
     /// <summary>A community just made: the ways to put groups in it.</summary>
     private Border NoGroupsYet(string community, bool admin)
     {
-        TextBlock words = InfoPieces.Words(Strings.T("The community is ready, with only its announcements in it so far. Add your first group."), 13.5, second: true);
+        TextBlock words = InfoPieces.Words(Strings.T("The community is ready. It only has its announcements so far: add your first group."), 13.5, second: true);
         words.TextWrapping = TextWrapping.Wrap;
         words.LineHeight = 20;
         var fresh = new Button { Content = Strings.T("Create new group"), Style = Res<Style>("AccentButtonStyle") };

@@ -891,11 +891,11 @@ public sealed partial class MainWindow
             Spacing = 6,
             Children = { icon, words, FluentIcons.MakeSmall(FluentIcons.Small.Dismiss, 9, Theme.Brush("TextFillColorSecondaryBrush")) },
         };
-        Button chip = InfoPieces.Quiet(content, 28, Strings.T("Take this filter away"), () => FilterFind(drop));
+        Button chip = InfoPieces.Quiet(content, 28, Strings.T("Remove this filter"), () => FilterFind(drop));
         chip.Padding = new Thickness(4, 0, 10, 0);
         chip.CornerRadius = new CornerRadius(14);
         chip.Background = AccentTint.Found;
-        AutomationProperties.SetName(chip, $"{name}, {Strings.T("Take this filter away")}");
+        AutomationProperties.SetName(chip, $"{name}, {Strings.T("Remove this filter")}");
         return chip;
     }
 
@@ -1084,7 +1084,7 @@ public sealed partial class MainWindow
             FillFindWords();
         });
         ((TextBlock)clear.Content).Foreground = Theme.Brush("AccentTextFillColorPrimaryBrush");
-        TextBlock heading = InfoPieces.Words(Strings.T("Last searches"), 12.5, second: true, strong: true);
+        TextBlock heading = InfoPieces.Words(Strings.T("Recent searches"), 12.5, second: true, strong: true);
         Grid head = InfoPieces.TwoEnds(8, heading, clear);
         head.Margin = new Thickness(FindSide, -4, FindSide - 10, 2);
         _findWords.Children.Add(head);

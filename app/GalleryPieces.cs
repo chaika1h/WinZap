@@ -194,7 +194,7 @@ internal sealed class GalleryHeading : GalleryPiece
     public override void Show(bool selecting, bool picked, bool still)
     {
         _selecting = selecting;
-        _word.Text = picked ? Strings.T("Unselect") : Strings.T("Select all");
+        _word.Text = picked ? Strings.T("Deselect all") : Strings.T("Select all");
         ShowAll(still);
     }
 }
@@ -1069,7 +1069,7 @@ internal sealed class GalleryBar
         {
             _count.Text = count switch
             {
-                0 => Strings.T("Choose some"),
+                0 => Strings.T("Select items"),
                 1 => Strings.T("1 selected"),
                 _ => Strings.F($"{count} selected"),
             };

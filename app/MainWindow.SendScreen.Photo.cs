@@ -64,7 +64,7 @@ public sealed partial class MainWindow
             {
                 new SendTool(FluentIcons.Crop, Strings.T("Crop"), Strings.T("Crop"), () => Use(PhotoTool.Crop)),
                 new SendTool(FluentIcons.Pen, Strings.T("Draw"), Strings.T("Draw"), () => Use(PhotoTool.Draw)),
-                new SendTool(FluentIcons.Blur, Strings.T("Hide a place"), Strings.T("Blur a part of the photo"), () => Use(PhotoTool.Hide)),
+                new SendTool(FluentIcons.Blur, Strings.T("Hide"), Strings.T("Blur part of the photo"), () => Use(PhotoTool.Hide)),
                 RotateTool(),
                 null,
                 _hd,
@@ -107,7 +107,7 @@ public sealed partial class MainWindow
             crop.AddRange(new object?[] { null, RotateTool(), _wholeAgain, DoneButton() });
             _cropTools = _bar.Add(crop);
 
-            TextBlock hint = InfoPieces.Words(Strings.T("Drag over what to hide"), 13, second: true);
+            TextBlock hint = InfoPieces.Words(Strings.T("Drag over what you want to hide"), 13, second: true);
             hint.Margin = new Thickness(12, 0, 8, 0);
             _undoPlace = new SendTool(FluentIcons.Undo, "", Strings.T("Undo"), () => Undo());
             _hideTools = _bar.Add(new object?[] { hint, _undoPlace, DoneButton() });
@@ -368,7 +368,7 @@ public sealed partial class MainWindow
                 }
                 if (made is null)
                 {
-                    _window.Toast(Strings.T("Could not apply photo edits."), ToastKind.Error);
+                    _window.Toast(Strings.T("Couldn't apply the photo edits."), ToastKind.Error);
                     return false;
                 }
                 // Decoded before it is shown, or its small picture would blink.

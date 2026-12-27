@@ -219,7 +219,7 @@ public sealed partial class MainWindow
             Title = Strings.F($"Call {group}?"),
             Told = count => count == 0
                 ? Strings.F($"Choose up to {CallMostOthers} people to call.")
-                : Strings.F($"{count} of {CallMostOthers} chosen"),
+                : Strings.F($"{count} of {CallMostOthers} selected"),
             Hint = Strings.T("Search name or number"),
             Rows = query => query.Length == 0
                 ? ByLetter(everyone).ToList()
@@ -547,10 +547,10 @@ public sealed partial class MainWindow
         switch (json.GetProperty("notice").GetString())
         {
             case "mic_silent":
-                window.Notice(Strings.T("Your microphone isn't picking anything up. Check that WinZap may use it in Windows' privacy settings (Microphone), and the microphone picked in Settings."));
+                window.Notice(Strings.T("Your microphone isn't picking anything up. Check that WinZap is allowed to use it in Windows' privacy settings (Microphone), and which microphone is selected in Settings."));
                 break;
             case "audio_silent":
-                window.Notice(Strings.T("The other side's sound is coming but can't be played. Calling again may help."), lasting: false);
+                window.Notice(Strings.T("The other side's audio is arriving but can't be played. Calling again may help."), lasting: false);
                 break;
             case "audio_stalled":
                 window.Notice(Strings.T("Poor connection — waiting for audio…"), lasting: false);
@@ -559,19 +559,19 @@ public sealed partial class MainWindow
                 window.Notice(Strings.T("Couldn't stay in the call waiting room."), lasting: true);
                 break;
             case "camera_failed":
-                window.CameraFailed(Strings.T("Your camera's picture couldn't be sent."));
+                window.CameraFailed(Strings.T("Your camera's video couldn't be sent."));
                 break;
             case "screen_failed":
-                window.ShareFailed(Strings.T("Your screen's picture couldn't be sent."));
+                window.ShareFailed(Strings.T("Your screen's video couldn't be sent."));
                 break;
             case "video_declined":
-                window.NoVideo(Strings.T("They'd rather go on with voice."));
+                window.NoVideo(Strings.T("They'd rather stay on voice."));
                 break;
             case "video_unanswered":
                 window.NoVideo(Strings.T("No answer to your video request."));
                 break;
             case "video_withdrawn":
-                window.NoVideo(Strings.T("Their video request has ended. You can ask with the camera button."));
+                window.NoVideo(Strings.T("Their video request has ended. You can send one with the camera button."));
                 break;
             case "video_failed":
                 window.NoVideo(Strings.T("Couldn't switch to video."));
@@ -580,7 +580,7 @@ public sealed partial class MainWindow
                 window.NoVideo(Strings.T("This call has voice only: OpenH264 is turned off in Settings › Video and audio."));
                 break;
             case "video_over":
-                window.NoVideo(Strings.T("The video has ended; the call goes on with voice."));
+                window.NoVideo(Strings.T("The video has ended; the call continues with voice."));
                 break;
         }
     }

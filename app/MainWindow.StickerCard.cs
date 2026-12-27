@@ -475,7 +475,7 @@ public sealed partial class MainWindow
                 Motion.Scale(star, 0.6, still: true);
                 Motion.Spring(star, 1);
             }
-            Toast(_stickerFavorited ? Strings.T("Added to favourites") : Strings.T("Removed from favourites"), ToastKind.Success);
+            Toast(_stickerFavorited ? Strings.T("Added to favorites") : Strings.T("Removed from favorites"), ToastKind.Success);
         });
         _stickerStar.Width = 40;
         _stickerStar.Margin = new Thickness(6, 0, 0, 0);
@@ -499,7 +499,7 @@ public sealed partial class MainWindow
         _stickerStarLine.Opacity = known ? 1 : 0.4;
         _stickerStarLine.Stroke = _stickerFavorited ? ChatAccent.Fill : Res<Brush>("TextFillColorPrimaryBrush");
         _stickerStarLine.Fill = _stickerFavorited ? ChatAccent.Fill : null;
-        string what = _stickerFavorited ? Strings.T("Remove from favourites") : Strings.T("Add to favourites");
+        string what = _stickerFavorited ? Strings.T("Remove from favorites") : Strings.T("Add to favorites");
         ToolTipService.SetToolTip(_stickerStar, what);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_stickerStar, what);
     }

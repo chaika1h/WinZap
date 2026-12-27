@@ -132,7 +132,7 @@ internal sealed partial class StickerMaker(IStickerMakerHost host)
         }
         catch (Exception error)
         {
-            host.Toast(Strings.F($"Could not read clipboard image: {error.Message}"), ToastKind.Error);
+            host.Toast(Strings.F($"Couldn't read the copied image: {error.Message}"), ToastKind.Error);
         }
     }
 

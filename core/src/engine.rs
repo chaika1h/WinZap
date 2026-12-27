@@ -3095,7 +3095,7 @@ impl Engine {
                 self.handle = Some(handle);
             }
             Err(Some(error)) => {
-                self.status("failed", &format!("Could not start WhatsApp: {error}"))
+                self.status("failed", &format!("Couldn't start WhatsApp: {error}"))
             }
             // The session's own failure is already shown.
             Err(None) => {}
@@ -3110,7 +3110,7 @@ impl Engine {
         let store = match crate::vault::open_session(&path, &self.key).await {
             Ok(store) => store,
             Err(error) => {
-                self.status("failed", &format!("Could not open the session: {error}"));
+                self.status("failed", &format!("Couldn't open the session: {error}"));
                 return Err(None);
             }
         };
@@ -3426,7 +3426,7 @@ impl Engine {
                             more,
                         });
                     }
-                    Err(error) => self.error(&format!("Could not read the chat: {error}")),
+                    Err(error) => self.error(&format!("Couldn't read the chat: {error}")),
                 }
             }
             Command::GroupMember {
@@ -3546,7 +3546,7 @@ impl Engine {
                         more,
                     });
                 }
-                Err(error) => self.error(&format!("Could not read the chat: {error}")),
+                Err(error) => self.error(&format!("Couldn't read the chat: {error}")),
             },
             Command::SendText {
                 chat,
@@ -3748,7 +3748,7 @@ impl Engine {
                     start: self.store.history_whole(chat),
                 });
             }
-            Err(error) => self.error(&format!("Could not read the chat: {error}")),
+            Err(error) => self.error(&format!("Couldn't read the chat: {error}")),
         }
     }
 
@@ -3784,7 +3784,7 @@ impl Engine {
                     newer,
                 });
             }
-            Err(error) => self.error(&format!("Could not read the chat: {error}")),
+            Err(error) => self.error(&format!("Couldn't read the chat: {error}")),
         }
     }
 
@@ -3810,7 +3810,7 @@ impl Engine {
                     messages,
                 });
             }
-            Err(error) => self.error(&format!("Could not read the thread: {error}")),
+            Err(error) => self.error(&format!("Couldn't read the thread: {error}")),
         }
     }
 
@@ -3920,7 +3920,7 @@ impl Engine {
             return self.error("Not connected to WhatsApp");
         };
         let Ok(to) = chat.parse::<Jid>() else {
-            return self.error("This chat has no usable WhatsApp id");
+            return self.error("This chat has no usable WhatsApp ID");
         };
         // Replying to a chat reads it (no-op when already read).
         self.mark_read(&chat);
@@ -4010,7 +4010,7 @@ impl Engine {
                 Err(error) => Input::SendFailed {
                     chat,
                     id: pending_id,
-                    error: format!("Message not sent: {error}"),
+                    error: format!("Couldn't send the message: {error}"),
                 },
             };
             let _ = inputs.send(input);
@@ -4088,7 +4088,7 @@ impl Engine {
                 let result = client.send_message(jid, wrap_sound_sticker(message)).await;
                 let input = match result {
                     Ok(sent) => sent_input(target, &sent),
-                    Err(error) => Input::Error(format!("Message not forwarded: {error}")),
+                    Err(error) => Input::Error(format!("Couldn't forward the message: {error}")),
                 };
                 let _ = inputs.send(input);
             });
@@ -4104,7 +4104,7 @@ impl Engine {
                     self.status("pairing", "");
                     self.emit.emit(&Event::Qr { size, modules });
                 }
-                None => self.error("Could not draw the pairing code"),
+                None => self.error("Couldn't draw the pairing code"),
             },
             E::PairingQrCodesExhausted(exhausted) => {
                 if exhausted.disconnected {
@@ -6066,7 +6066,7 @@ impl Engine {
                 let lists = self.store.lists().unwrap_or_default();
                 self.emit.emit(&Event::Chats { chats, lists });
             }
-            Err(error) => self.error(&format!("Could not read the chats: {error}")),
+            Err(error) => self.error(&format!("Couldn't read the chats: {error}")),
         }
     }
 

@@ -109,7 +109,7 @@ internal sealed class SecurityCodeWindow
         {
             "offline" => Strings.T("Not connected. Try again once WinZap is online."),
             "business" => Strings.F($"Meta answers messages for {_name}, so there is no code to compare."),
-            _ => Strings.T("The code couldn't be made just now: WhatsApp didn't give the keys of all your devices and theirs."),
+            _ => Strings.T("The code couldn't be created right now: WhatsApp didn't provide the keys of all your devices and theirs."),
         });
         Motion.FadeIn(_digitsShown.Length > 0 ? _code : _why, 0.3);
     }

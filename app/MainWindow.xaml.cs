@@ -2256,7 +2256,7 @@ public sealed partial class MainWindow : Window
 
     private void NotHere()
     {
-        Toast(Strings.T("That message isn't on this computer. It may have been deleted, or be older than this device's link."), ToastKind.Info);
+        Toast(Strings.T("That message isn't on this computer. It may have been deleted, or sent before this computer was linked."), ToastKind.Info);
     }
 
     private bool JumpToLoaded(string id)
@@ -2719,7 +2719,7 @@ public sealed partial class MainWindow : Window
             XamlRoot = Content.XamlRoot,
             RequestedTheme = Theme.Current,
             Title = Strings.T("Log out?"),
-            Content = Strings.T("This computer will be unlinked from your WhatsApp, and the chats kept here removed."),
+            Content = Strings.T("This computer will be unlinked from your WhatsApp, and the chats stored here will be removed."),
             PrimaryButtonText = Strings.T("Log out"),
             CloseButtonText = Strings.T("Cancel"),
             DefaultButton = ContentDialogButton.Close,

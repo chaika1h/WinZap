@@ -152,7 +152,7 @@ impl Engine {
             let update = DisallowedListUpdate { dhash, users };
             let which = PrivacyCategory::from(category.as_str());
             if let Err(error) = client.set_privacy_disallowed_list(which, update).await {
-                let _ = inputs.send(Input::Error(format!("Privacy not changed: {error}")));
+                let _ = inputs.send(Input::Error(format!("Couldn't change the privacy setting: {error}")));
             }
             refetch_privacy(&client, &inputs).await;
         });
@@ -169,7 +169,7 @@ impl Engine {
                     let _ = inputs.send(Input::DefaultTimer(seconds));
                 }
                 Err(error) => {
-                    let _ = inputs.send(Input::Error(format!("Timer not changed: {error}")));
+                    let _ = inputs.send(Input::Error(format!("Couldn't change the timer: {error}")));
                 }
             }
             refetch_privacy(&client, &inputs).await;
@@ -190,7 +190,7 @@ impl Engine {
                 .set_link_previews_disabled(off)
                 .await
             {
-                let _ = inputs.send(Input::Error(format!("Link previews not changed: {error}")));
+                let _ = inputs.send(Input::Error(format!("Couldn't change link previews: {error}")));
             }
             refetch_privacy(&client, &inputs).await;
         });

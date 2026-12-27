@@ -521,7 +521,7 @@ public sealed partial class MainWindow
         if (rows.Count == 0 && _communitiesKnown)
         {
             rows.Add(all.Count == 0
-                ? NothingThere("none", Strings.T("You have no communities yet"), Strings.T("One shows here too once you join a group of it."))
+                ? NothingThere("none", Strings.T("You have no communities yet"), Strings.T("A community also shows up here once you join one of its groups."))
                 : NothingThere("not found", "", Strings.T("No community or group by that name")));
         }
         _communityListRows.Show(rows);

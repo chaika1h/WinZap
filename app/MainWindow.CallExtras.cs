@@ -84,7 +84,7 @@ public sealed partial class MainWindow
         AutomationProperties.SetName(approval, ask.Text);
         Grid approve = InfoPieces.TwoEnds(16, new StackPanel { Spacing = 1, Children = { ask, always } }, approval);
 
-        TextBlock told = InfoPieces.Words(Strings.T("Anyone who opens the link can join the call, and sees your name and picture."), 12.5, second: true);
+        TextBlock told = InfoPieces.Words(Strings.T("Anyone who opens the link can join the call and see your name and picture."), 12.5, second: true);
         told.TextWrapping = TextWrapping.Wrap;
         Grid us = InfoPieces.Columns(12, (Faces.Make(_me, _meName.Text, 32, _meAvatar.ProfilePicture), false), (told, true));
         us.Padding = new Thickness(12, 10, 12, 10);
@@ -218,7 +218,7 @@ public sealed partial class MainWindow
         mark.Children.Add(icon);
 
         TextBlock title = InfoPieces.Words(Strings.T("Calls are scheduled on your phone"), 14, strong: true);
-        TextBlock how = InfoPieces.Words(Strings.T("Open WhatsApp on your phone to schedule one. It shows here too, in the chat you send it to."), 13, second: true);
+        TextBlock how = InfoPieces.Words(Strings.T("Open WhatsApp on your phone to schedule one. It will show up here too, in the chat you send it to."), 13, second: true);
         title.TextWrapping = how.TextWrapping = TextWrapping.Wrap;
         how.LineHeight = 18;
         var words = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center, Children = { title, how } };

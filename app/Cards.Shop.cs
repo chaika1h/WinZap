@@ -265,7 +265,7 @@ public sealed partial class Cards
             }
             else if (_message.OrderFailed.Length > 0)
             {
-                TextBlock why = Said(_message.OrderFailed == "offline" ? Strings.T("No connection. Try again") : Strings.T("Couldn't be read. Try again"), 13, Words(_message));
+                TextBlock why = Said(_message.OrderFailed == "offline" ? Strings.T("No connection. Try again") : Strings.T("Couldn't read it. Try again"), 13, Words(_message));
                 Button again = InfoPieces.Quiet(why, 32, null, () =>
                 {
                     _message.OrderFailed = "";

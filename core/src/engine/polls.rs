@@ -102,7 +102,7 @@ impl Engine {
             return;
         };
         let Some((known, secret, creator)) = self.poll_seal(&chat, &id) else {
-            return self.error("This poll can't be voted in here");
+            return self.error("You can't vote in this poll here");
         };
         let options: Vec<String> = options
             .into_iter()
@@ -123,7 +123,7 @@ impl Engine {
                     options,
                     ts: now(),
                 },
-                Err(error) => Input::Error(format!("Vote not sent: {error}")),
+                Err(error) => Input::Error(format!("Couldn't send the vote: {error}")),
             };
             let _ = inputs.send(input);
         });
@@ -256,7 +256,7 @@ impl Engine {
             return;
         };
         let Some((secret, creator)) = self.event_seal(&chat, &id) else {
-            return self.error("This event can't be answered here");
+            return self.error("You can't respond to this event here");
         };
         let response = match answer.as_str() {
             "going" => EventResponseType::GOING,
@@ -279,7 +279,7 @@ impl Engine {
                     options: vec![answer],
                     ts: now(),
                 },
-                Err(error) => Input::Error(format!("Answer not sent: {error}")),
+                Err(error) => Input::Error(format!("Couldn't send the answer: {error}")),
             };
             let _ = inputs.send(input);
         });

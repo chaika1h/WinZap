@@ -441,7 +441,7 @@ impl Engine {
             return;
         };
         let Some(original) = self.store.original(&chat, &id).ok().flatten() else {
-            return self.error("That message isn't here any more");
+            return self.error("That message isn't here anymore");
         };
         let Some(message) = content::original_message(&original) else {
             return;
@@ -450,7 +450,7 @@ impl Engine {
             return;
         };
         let Some(mut reply) = reply_to(&message, &button, &text, index, card, context) else {
-            return self.error("That button can't be answered here");
+            return self.error("That button can't be used here");
         };
         let expiration = self.store.ephemeral(&chat);
         if expiration > 0 {
@@ -461,7 +461,7 @@ impl Engine {
         tokio::spawn(async move {
             let input = match client.send_message(to, reply).await {
                 Ok(sent) => content::sent_input(chat, &sent),
-                Err(error) => Input::Error(format!("Answer not sent: {error}")),
+                Err(error) => Input::Error(format!("Couldn't send the answer: {error}")),
             };
             let _ = inputs.send(input);
         });

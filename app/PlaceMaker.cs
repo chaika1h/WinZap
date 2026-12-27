@@ -68,7 +68,7 @@ internal sealed class PlaceMaker : IDisposable
         _hereIcon.HorizontalAlignment = HorizontalAlignment.Center;
         _hereUnder = InfoPieces.Words("", 12.5, second: true);
         Grid here = InfoPieces.Columns(13, (mark, false),
-            (new StackPanel { Spacing = 1, Children = { InfoPieces.Words(Strings.T("Where I am"), 14.5), _hereUnder } }, true));
+            (new StackPanel { Spacing = 1, Children = { InfoPieces.Words(Strings.T("My location"), 14.5), _hereUnder } }, true));
         here.Padding = new Thickness(13, 0, 13, 0);
         _here = new Button
         {
@@ -80,7 +80,7 @@ internal sealed class PlaceMaker : IDisposable
             VerticalContentAlignment = VerticalAlignment.Stretch,
             Content = here,
         };
-        AutomationProperties.SetName(_here, Strings.T("Where I am"));
+        AutomationProperties.SetName(_here, Strings.T("My location"));
         Cursors.Hand(_here);
         _here.Click += (_, _) => _ = FindAsync();
 
@@ -112,7 +112,7 @@ internal sealed class PlaceMaker : IDisposable
 
         // Those sent before.
         _beforeRows = new StackPanel { Margin = new Thickness(-8, 0, -8, 0) };
-        TextBlock lately = InfoPieces.Words(Strings.T("Sent lately"), 12.5, second: true, strong: true);
+        TextBlock lately = InfoPieces.Words(Strings.T("Recently sent"), 12.5, second: true, strong: true);
         lately.Margin = new Thickness(0, 4, 0, 4);
         _before = new StackPanel { Children = { lately, _beforeRows } };
         FillBefore();
@@ -147,7 +147,7 @@ internal sealed class PlaceMaker : IDisposable
         card.BorderThickness = new Thickness(1);
         card.BorderBrush = Theme.Brush("CardStrokeColorDefaultBrush");
         card.Background = Theme.Brush("CardBackgroundFillColorDefaultBrush");
-        _name = new TextBox { PlaceholderText = Strings.T("Its name (optional)"), MaxLength = LongestName };
+        _name = new TextBox { PlaceholderText = Strings.T("Name of the place (optional)"), MaxLength = LongestName };
         _address = new TextBox { PlaceholderText = Strings.T("Address or directions (optional)"), MaxLength = LongestAddress };
         _chosen = new StackPanel { Spacing = 10, Visibility = Visibility.Collapsed, Children = { card, Plain(_name), Plain(_address) } };
 
@@ -228,7 +228,7 @@ internal sealed class PlaceMaker : IDisposable
         }
         else if (text.Trim().Length > 0)
         {
-            Say(Strings.T("No place was found in this. Coordinates do too, like 41.0082, 28.9784."), wrong: true);
+            Say(Strings.T("No place was found in this. Coordinates also work, like 41.0082, 28.9784."), wrong: true);
         }
     }
 
@@ -284,7 +284,7 @@ internal sealed class PlaceMaker : IDisposable
     {
         _hereRing.IsActive = on;
         _hereIcon.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
-        _hereUnder.Text = on ? Strings.T("Finding it…") : Strings.T("Found by Windows, roughly");
+        _hereUnder.Text = on ? Strings.T("Finding it…") : Strings.T("Approximate, found by Windows");
         _here.IsHitTestVisible = !on;
     }
 

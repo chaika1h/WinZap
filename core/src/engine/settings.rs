@@ -27,7 +27,7 @@ impl Engine {
         tokio::spawn(async move {
             let input = match client.profile().set_push_name(&name).await {
                 Ok(_) => Input::ProfileSaved("name"),
-                Err(error) => Input::Error(format!("Name not changed: {error}")),
+                Err(error) => Input::Error(format!("Couldn't change your name: {error}")),
             };
             let _ = inputs.send(input);
         });
@@ -54,7 +54,7 @@ impl Engine {
                         .await
                         .map(|_| ()),
                     Err(error) => {
-                        let _ = inputs.send(Input::Error(format!("Picture not read: {error}")));
+                        let _ = inputs.send(Input::Error(format!("Couldn't read the picture: {error}")));
                         return;
                     }
                 },
@@ -62,7 +62,7 @@ impl Engine {
             };
             let input = match result {
                 Ok(()) => Input::ProfileSaved("picture"),
-                Err(error) => Input::Error(format!("Picture not changed: {error}")),
+                Err(error) => Input::Error(format!("Couldn't change the picture: {error}")),
             };
             let _ = inputs.send(input);
         });
@@ -103,7 +103,7 @@ impl Engine {
         let inputs = self.inputs.clone();
         tokio::spawn(async move {
             if let Err(error) = client.set_privacy_setting(category, value).await {
-                let _ = inputs.send(Input::Error(format!("Privacy not changed: {error}")));
+                let _ = inputs.send(Input::Error(format!("Couldn't change the privacy setting: {error}")));
             }
             // What WhatsApp holds now, whichever way it went.
             if let Ok(response) = client.fetch_privacy_settings().await {
@@ -293,7 +293,7 @@ impl Engine {
             }) {
             Ok(paths) => paths,
             Err(error) => {
-                self.error(&format!("Could not clear media cache: {error}"));
+                self.error(&format!("Couldn't delete the downloaded media: {error}"));
                 return;
             }
         };
@@ -320,7 +320,7 @@ impl Engine {
     pub(super) fn vacuum_database(&mut self) {
         let before = db_files_size(&self.dir);
         if let Err(error) = self.store.vacuum() {
-            self.error(&format!("Could not compact database: {error}"));
+            self.error(&format!("Couldn't compact the message archive: {error}"));
             return;
         }
         let after = db_files_size(&self.dir);
@@ -331,7 +331,7 @@ impl Engine {
         let snapshot = self
             .store
             .export_snapshot()
-            .map_err(|e| format!("Could not export archive snapshot: {e}"));
+            .map_err(|e| format!("Couldn't copy the message archive: {e}"));
         let (mut plain, messages, chats) = match snapshot {
             Ok(data) => data,
             Err(error) => {
@@ -356,14 +356,14 @@ impl Engine {
                     && !parent.as_os_str().is_empty()
                 {
                     std::fs::create_dir_all(parent)
-                        .map_err(|e| format!("Could not create backup folder: {e}"))?;
+                        .map_err(|e| format!("Couldn't create the backup folder: {e}"))?;
                 }
                 let partial = dest.with_extension("wzbak.new");
                 std::fs::write(&partial, &sealed)
-                    .map_err(|e| format!("Could not write backup file: {e}"))?;
+                    .map_err(|e| format!("Couldn't write the backup file: {e}"))?;
                 if let Err(err) = std::fs::rename(&partial, dest) {
                     let _ = std::fs::remove_file(&partial);
-                    return Err(format!("Could not save backup file: {err}"));
+                    return Err(format!("Couldn't save the backup file: {err}"));
                 }
                 Ok((messages, chats))
             })();
@@ -395,7 +395,7 @@ impl Engine {
         tokio::task::spawn_blocking(move || {
             let outcome = (|| -> Result<Vec<u8>, String> {
                 let blob =
-                    std::fs::read(&path).map_err(|e| format!("Could not read backup file: {e}"))?;
+                    std::fs::read(&path).map_err(|e| format!("Couldn't read the backup file: {e}"))?;
                 crate::backup::open(&blob, &password)
             })();
             let _ = inputs.send(Input::BackupOpened(outcome));
@@ -409,7 +409,7 @@ impl Engine {
             let result = self
                 .store
                 .import_snapshot(&plain, &|path| lies_in(std::path::Path::new(path), &roots))
-                .map_err(|e| format!("Could not restore archive backup: {e}"));
+                .map_err(|e| format!("Couldn't restore the backup: {e}"));
             crate::backup::zeroize_vec(&mut plain);
             result
         });

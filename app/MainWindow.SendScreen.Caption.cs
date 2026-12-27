@@ -138,7 +138,7 @@ public sealed partial class MainWindow
         private void SyncCaption(MediaDraft item)
         {
             bool words = item.Kind != "audio";
-            _caption.PlaceholderText = !words ? Strings.T("Sound is sent without a caption")
+            _caption.PlaceholderText = !words ? Strings.T("Audio is sent without a caption")
                 : !Many ? Strings.T("Add a caption")
                 : item.Kind switch
                 {

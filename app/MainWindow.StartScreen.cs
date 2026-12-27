@@ -15,11 +15,11 @@ public sealed partial class MainWindow
 
     private void BuildStartSide()
     {
-        _waiting = new WaitCard(Strings.T("Left unfinished"));
+        _waiting = new WaitCard(Strings.T("Unfinished"));
         _startSide = new StartSide(_waiting.View,
             new InfoTile(FluentIcons.ChatAdd, Strings.T("New chat"), () => ShowNewChat(NewChatButton)),
             new InfoTile(FluentIcons.PeopleAdd, Strings.T("New group"), () => _ = NewGroupAsync()),
-            new InfoTile(FluentIcons.Number, Strings.T("To a number"), () => _ = MessageNumberAsync()),
+            new InfoTile(FluentIcons.Number, Strings.T("Text a number"), () => _ = MessageNumberAsync()),
             new InfoTile(FluentIcons.FileUp, Strings.T("Send a file"), () => _ = SendFileAsync()));
         ChatColumn.Children.Add(_startSide.View);
         // Shown with the empty text, in its place (the Communities section
@@ -40,7 +40,7 @@ public sealed partial class MainWindow
             .Where(message => !HiddenChat(message.ChatId))
             .OrderBy(message => message.SendAtUnix)
             .Select(message => WaitingChat("scheduled " + message.Id, message.ChatId, message.ChatName,
-                Strings.F($"To be sent {WhenNext(message.SendAtUnix)}: {Format.OneLine(message.Text)}")))
+                Strings.F($"Will be sent {WhenNext(message.SendAtUnix)}: {Format.OneLine(message.Text)}")))
             .ToList();
         List<ListRow> calls = UnreturnedCalls().Select(theirs => MissedWaits(theirs, () =>
         {
@@ -95,7 +95,7 @@ public sealed partial class MainWindow
     /// <summary>Which chat, then which file: it goes there.</summary>
     private async Task SendFileAsync()
     {
-        PersonRow? chat = await PickChatAsync(Strings.T("Send a file"), Strings.T("Click who it goes to, then pick the file"));
+        PersonRow? chat = await PickChatAsync(Strings.T("Send a file"), Strings.T("Click who to send it to, then choose the file"));
         if (chat is null)
         {
             return;

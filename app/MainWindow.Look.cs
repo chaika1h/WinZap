@@ -30,9 +30,9 @@ public sealed partial class MainWindow
         TextBlock said = SettingsPage.Foot("");
         page.Follow(() => said.Text = _settings.AppColour switch
         {
-            AppColourAccent => Strings.T("Changes with the color you choose in Windows."),
+            AppColourAccent => Strings.T("Follows the color you choose in Windows."),
             AppColourChat => Strings.T("Follows the color of your bubble."),
-            _ => Strings.T("Buttons, switches and selections have it. A chat with a theme of its own keeps its own color."),
+            _ => Strings.T("Used for buttons, switches and selections. A chat with its own theme keeps its own color."),
         });
         StackPanel colours = ColourPalette(page,
             new NamedColour[]
@@ -88,7 +88,7 @@ public sealed partial class MainWindow
     private Grid WindowThemes(SettingsPage page)
     {
         var row = new Grid { ColumnSpacing = 10, Margin = new Thickness(16, 4, 16, 8) };
-        foreach ((string key, string name) in new[] { ("system", Strings.T("As Windows")), ("light", Strings.T("Light")), ("dark", Strings.T("Dark")) })
+        foreach ((string key, string name) in new[] { ("system", Strings.T("System")), ("light", Strings.T("Light")), ("dark", Strings.T("Dark")) })
         {
             FrameworkElement picture;
             if (key == "system")
@@ -355,7 +355,7 @@ public sealed partial class MainWindow
         page.Follow(() => small.Background = GetCachedWallpaper(now().Picture) is BitmapImage picture
             ? new ImageBrush { ImageSource = picture, Stretch = Stretch.UniformToFill } : null);
         var slider = new Slider { Minimum = 0, Maximum = 70, StepFrequency = 5, Width = 130, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, -6, 0, -6), IsThumbToolTipEnabled = false };
-        AutomationProperties.SetName(slider, Strings.T("Darker"));
+        AutomationProperties.SetName(slider, Strings.T("Dimming"));
         TextBlock value = InfoPieces.Words("", 13);
         value.Width = 40;
         value.TextAlignment = TextAlignment.Right;
@@ -379,7 +379,7 @@ public sealed partial class MainWindow
             page.Changed();
         }, width: 32, height: 32, size: 17);
         FrameworkElement picture = page.Only("paper", () => now().HasPicture,
-            new SettingRow(Strings.T("Darker"), "", SettingsPage.Side(8, slider, value, away), small).View);
+            new SettingRow(Strings.T("Dimming"), "", SettingsPage.Side(8, slider, value, away), small).View);
         return new StackPanel { Children = { picture, palette } };
     }
 
@@ -459,8 +459,8 @@ public sealed partial class MainWindow
             page.Switch("doodles", () => Own()?.Doodles ?? _settings.Doodles, on => Change(own => own.Doodles = on)));
 
         TextBlock said = SettingsPage.Foot("");
-        page.Follow(() => said.Text = Own() is null ? Strings.T("This chat looks as all of them do.") : Strings.T("This chat has a theme of its own."));
-        Button reset = SettingsPage.Word(Strings.T("Back to the theme of all chats"), () =>
+        page.Follow(() => said.Text = Own() is null ? Strings.T("This chat looks like all the others.") : Strings.T("This chat has a theme of its own."));
+        Button reset = SettingsPage.Word(Strings.T("Use the theme of all chats"), () =>
         {
             if (Own() is { } own)
             {

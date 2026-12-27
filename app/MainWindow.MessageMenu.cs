@@ -893,7 +893,7 @@ public sealed partial class MainWindow
                     _pinnedId = item.Id;
                     string who = item.FromMe ? Strings.T("You") : item.SenderName;
                     _pinnedText.Text = item.Kind == "missing"
-                        ? Strings.T("Click to go to it")
+                        ? Strings.T("Click to go to the message")
                         : (_open.IsGroup && who.Length > 0 ? who + ": " : "") + item.Summary;
                     _pinnedBar.Visibility = Visibility.Visible;
                 }

@@ -438,7 +438,7 @@ impl Engine {
             };
             let input = match result {
                 Ok(()) => Input::Archived { chat, archived },
-                Err(error) => Input::Error(format!("Could not change the archive: {error}")),
+                Err(error) => Input::Error(format!("Couldn't archive or unarchive the chat: {error}")),
             };
             let _ = inputs.send(input);
         });
@@ -492,7 +492,7 @@ impl Engine {
         tokio::spawn(async move {
             let input = match client.send_spam_report(request).await {
                 Ok(_) => Input::Notice("Reported to WhatsApp".to_owned()),
-                Err(error) => Input::Error(format!("Report not sent: {error}")),
+                Err(error) => Input::Error(format!("Couldn't send the report: {error}")),
             };
             let _ = inputs.send(input);
         });
@@ -512,7 +512,7 @@ impl Engine {
             };
             let input = match result {
                 Ok(()) => Input::Locked { chat, locked },
-                Err(error) => Input::Error(format!("Could not change the lock: {error}")),
+                Err(error) => Input::Error(format!("Couldn't lock or unlock the chat: {error}")),
             };
             let _ = inputs.send(input);
         });
@@ -543,7 +543,7 @@ impl Engine {
                     chat,
                     until: if muted { -1 } else { 0 },
                 },
-                Err(error) => Input::Error(format!("Could not change the mute: {error}")),
+                Err(error) => Input::Error(format!("Couldn't mute or unmute the chat: {error}")),
             };
             let _ = inputs.send(input);
         });
@@ -840,7 +840,7 @@ impl Engine {
             return self.error("Not connected to WhatsApp");
         };
         let Ok(to) = request.chat.parse::<Jid>() else {
-            return self.error("This chat has no usable WhatsApp id");
+            return self.error("This chat has no usable WhatsApp ID");
         };
         let mentions: Vec<String> = request
             .mentions
@@ -911,9 +911,9 @@ impl Engine {
                 Err(error) if optimistic => Input::SendFailed {
                     chat,
                     id: pending_id,
-                    error: format!("Not sent: {error}"),
+                    error: format!("Couldn't send it: {error}"),
                 },
-                Err(error) => Input::Error(format!("Not sent: {error}")),
+                Err(error) => Input::Error(format!("Couldn't send it: {error}")),
             };
             let _ = inputs.send(input);
         });
@@ -935,7 +935,7 @@ impl Engine {
             };
             let input = match result {
                 Ok(()) => Input::Pinned { chat, pinned },
-                Err(error) => Input::Error(format!("Could not change the pin: {error}")),
+                Err(error) => Input::Error(format!("Couldn't pin or unpin the chat: {error}")),
             };
             let _ = inputs.send(input);
         });
@@ -985,7 +985,7 @@ impl Engine {
                 .await;
             let input = match result {
                 Ok(()) => Input::ListCreated(label),
-                Err(error) => Input::Error(format!("Could not make the list: {error}")),
+                Err(error) => Input::Error(format!("Couldn't create the list: {error}")),
             };
             let _ = inputs.send(input);
         });
@@ -1017,7 +1017,7 @@ impl Engine {
             };
             let input = match renamed.await {
                 Ok(_) => Input::ListRenamed { list, name },
-                Err(error) => Input::Error(format!("Could not rename the list: {error}")),
+                Err(error) => Input::Error(format!("Couldn't rename the list: {error}")),
             };
             let _ = inputs.send(input);
         });
@@ -1031,7 +1031,7 @@ impl Engine {
         tokio::spawn(async move {
             let input = match client.labels().delete_label(&list).await {
                 Ok(()) => Input::ListDeleted { list },
-                Err(error) => Input::Error(format!("Could not delete the list: {error}")),
+                Err(error) => Input::Error(format!("Couldn't delete the list: {error}")),
             };
             let _ = inputs.send(input);
         });
@@ -1051,7 +1051,7 @@ impl Engine {
             };
             let input = match result {
                 Ok(()) => Input::ListChat { list, chat, on },
-                Err(error) => Input::Error(format!("Could not change the list: {error}")),
+                Err(error) => Input::Error(format!("Couldn't change the list: {error}")),
             };
             let _ = inputs.send(input);
         });
@@ -1344,7 +1344,7 @@ impl Engine {
             };
             let input = match result {
                 Ok(id) => Input::Disappearing { chat, seconds, id },
-                Err(error) => Input::Error(format!("Disappearing messages not changed: {error}")),
+                Err(error) => Input::Error(format!("Couldn't change disappearing messages: {error}")),
             };
             let _ = inputs.send(input);
         });

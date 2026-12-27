@@ -117,7 +117,7 @@ fn seal_with_rounds(plaintext: &[u8], password: &str, rounds: u32) -> Result<Vec
 /// Verifies HMAC and decrypts a v1 or v2 `.wzbak` blob back into plaintext SQLite bytes.
 pub fn open(blob: &[u8], password: &str) -> Result<Vec<u8>, String> {
     if password.is_empty() {
-        return Err("Backup password cannot be empty.".to_owned());
+        return Err("The backup password can't be empty.".to_owned());
     }
     if blob.len() < HEADER_LEN + SQLITE_MAGIC.len() + TAG_LEN {
         return Err("This file is not a valid WinZap backup.".to_owned());

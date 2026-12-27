@@ -629,7 +629,7 @@ public sealed partial class MainWindow
             {
                 magnifier,
                 Line(InfoPieces.Words(Strings.F($"“{query}” wasn't found"), 14.5, strong: true)),
-                Line(InfoPieces.Words(Strings.T("Not in a name or a message here. Older messages may be on your phone."), 13, second: true)),
+                Line(InfoPieces.Words(Strings.T("Not found in any name or message here. Older messages may be on your phone."), 13, second: true)),
             },
         };
     }

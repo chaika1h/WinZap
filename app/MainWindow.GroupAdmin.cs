@@ -448,9 +448,9 @@ public sealed partial class MainWindow
             members.Children.Add(Toggle("", Strings.T("Edit group settings"),
                 Strings.T("The group's name, picture and description, the disappearing messages timer, and keeping or unkeeping messages."),
                 !locked, on => Engine.SetGroupSetting(group, "locked", !on)));
-            members.Children.Add(Toggle("", Strings.T("Send new messages"), Strings.T("Turned off, only admins can send messages."),
+            members.Children.Add(Toggle("", Strings.T("Send new messages"), Strings.T("When off, only admins can send messages."),
                 !announce, on => Engine.SetGroupSetting(group, "announce", !on)));
-            members.Children.Add(Toggle("", Strings.T("Add other members"), Strings.T("Turned off, only admins can add people to the group."),
+            members.Children.Add(Toggle("", Strings.T("Add other members"), Strings.T("When off, only admins can add people to the group."),
                 !adminAdd, on => Engine.SetGroupSetting(group, "admin_add", !on)));
             members.Children.Add(Toggle("\uE7BA", Strings.T("Report messages to admins"),
                 Strings.T("Let members flag messages in this group for admins to review."),
@@ -459,7 +459,7 @@ public sealed partial class MainWindow
             body.Children.Add(PageHeading(Strings.T("Admins can:")));
             var admins = Card();
             admins.Children.Add(Toggle("", Strings.T("Approve new members"),
-                Strings.T("Turned on, admins must approve anyone who wants to join the group."),
+                Strings.T("When on, admins must approve anyone who wants to join the group."),
                 approval, on => Engine.SetGroupSetting(group, "approval", on)));
             body.Children.Add(Wrap(admins));
         });

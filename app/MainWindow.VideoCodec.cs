@@ -46,10 +46,10 @@ public sealed partial class MainWindow
         switch (now)
         {
             case "getting":
-                window.Notice(Strings.T("Downloading what video calls need. The picture starts by itself in a moment."), lasting: false);
+                window.Notice(Strings.T("Downloading what video calls need. The video starts by itself in a moment."), lasting: false);
                 break;
             case "failed":
-                window.Notice(Strings.T("What video calls need couldn't be downloaded from Cisco. You can go on talking; it will be tried again."));
+                window.Notice(Strings.T("Couldn't download what video calls need from Cisco. You can keep talking; WinZap will try again."));
                 break;
             case "ready" when failed:
                 window.Notice("");
@@ -81,7 +81,7 @@ public sealed partial class MainWindow
             Title = Strings.T("Turn on video calls?"),
             Content = new TextBlock
             {
-                Text = Strings.T("The picture of video calls needs OpenH264, which is turned off in Settings › Video and audio. WinZap downloads it from Cisco (about 450 KB)."),
+                Text = Strings.T("Video in calls needs OpenH264, which is turned off in Settings › Video and audio. WinZap downloads it from Cisco (about 450 KB)."),
                 TextWrapping = TextWrapping.Wrap,
             },
             PrimaryButtonText = Strings.T("Turn on"),
@@ -114,7 +114,7 @@ public sealed partial class MainWindow
             {
                 "getting" => Strings.T("Downloading…"),
                 "ready" => Strings.T("Downloaded") + ".",
-                "failed" => Strings.T("Couldn't be downloaded. It will be tried again."),
+                "failed" => Strings.T("Couldn't download it. WinZap will try again."),
                 _ => "",
             };
             return $"{SettingsIndex.Of("codec").Under} {state}".Trim();

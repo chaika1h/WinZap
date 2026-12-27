@@ -43,11 +43,11 @@ public sealed partial class MainWindow
         page.Card("language",
             page.Pick("language",
                 () => Strings.Languages.Select(choice => (choice.Code, choice.Code.Length == 0
-                    ? Strings.F($"As Windows ({Strings.Name(Strings.SystemLanguage)})")
+                    ? Strings.F($"Same as Windows ({Strings.Name(Strings.SystemLanguage)})")
                     : choice.Name)).ToList(),
                 () => _settings.Language,
                 code => _settings.Language = code,
-                under: () => _settings.Language == _languageAtStart ? "" : Strings.T("Changes when WinZap is opened again.")),
+                under: () => _settings.Language == _languageAtStart ? "" : Strings.T("Changes the next time WinZap starts.")),
             SizeRow(page));
         page.Card("windows",
             page.Switch("sendto", () => _settings.SendToExplorer, ShowInSendTo),
@@ -71,7 +71,7 @@ public sealed partial class MainWindow
                 }
                 else
                 {
-                    Toast(Strings.T("Could not update Explorer's Send to menu."), ToastKind.Error);
+                    Toast(Strings.T("Couldn't update File Explorer's Send to menu."), ToastKind.Error);
                 }
             });
         });
@@ -264,7 +264,7 @@ public sealed partial class MainWindow
             page.Go("source", () => Site("https://github.com/chaika1h/WinZap"), outside: true),
             page.Go("licenses", () => _ = OpenLicensesAsync(), outside: true),
             page.Go("terms", () => Site("https://www.whatsapp.com/legal/"), outside: true));
-        page.End(Strings.T("WinZap isn't made by WhatsApp, nor connected with it."));
+        page.End(Strings.T("WinZap isn't made by or affiliated with WhatsApp."));
     }
 
     /// <summary>Which WinZap this is, whether there is a newer one, and the

@@ -45,7 +45,7 @@ impl Engine {
                 actions.unstar_message(&target).await
             };
             if let Err(error) = result {
-                let _ = inputs.send(Input::Error(format!("Star not saved: {error}")));
+                let _ = inputs.send(Input::Error(format!("Couldn't star or unstar the message: {error}")));
             }
         });
     }
@@ -71,7 +71,7 @@ impl Engine {
                 return;
             };
             if let Err(error) = client.keep_message(&target, kept).await {
-                let _ = inputs.send(Input::Error(format!("Keep not sent: {error}")));
+                let _ = inputs.send(Input::Error(format!("Couldn't keep or unkeep the message: {error}")));
             }
         });
     }
@@ -189,7 +189,7 @@ impl Engine {
                 None => client.unpin_message(&target).await,
             };
             if let Err(error) = result {
-                let _ = inputs.send(Input::Error(format!("Pin not sent: {error}")));
+                let _ = inputs.send(Input::Error(format!("Couldn't pin or unpin the message: {error}")));
             }
         });
     }
@@ -320,7 +320,7 @@ impl Engine {
             return self.error("Not connected to WhatsApp");
         };
         let Ok(to) = chat.parse::<Jid>() else {
-            return self.error("This chat has no usable WhatsApp id");
+            return self.error("This chat has no usable WhatsApp ID");
         };
         let Ok(Some(original)) = self.store.original(&chat, &id) else {
             return;
@@ -348,7 +348,7 @@ impl Engine {
                     message: Box::new(content),
                     edit: sent.message_id.to_string(),
                 },
-                Err(error) => Input::Error(format!("Message not edited: {error}")),
+                Err(error) => Input::Error(format!("Couldn't edit the message: {error}")),
             };
             let _ = inputs.send(input);
         });
@@ -426,7 +426,7 @@ impl Engine {
                     .map(|e| e.to_string())
             };
             if let Some(error) = error {
-                let _ = inputs.send(Input::Error(format!("Delete not sent: {error}")));
+                let _ = inputs.send(Input::Error(format!("Couldn't delete the message: {error}")));
             }
         });
     }

@@ -37,7 +37,7 @@ impl Engine {
                     let _ = inputs.send(Input::DetailsRefresh(chat));
                 }
                 Err(error) => {
-                    let _ = inputs.send(Input::Error(format!("Members not added: {error}")));
+                    let _ = inputs.send(Input::Error(format!("Couldn't add the members: {error}")));
                 }
             }
         });
@@ -80,7 +80,7 @@ impl Engine {
                 .await
             {
                 let _ = inputs.send(Input::Error(format!(
-                    "Chat not cleared on the phone: {error}"
+                    "Couldn't clear the chat on your phone: {error}"
                 )));
             }
         });
@@ -103,7 +103,7 @@ impl Engine {
                     chat,
                     until: until.unwrap_or(-1),
                 },
-                Err(error) => Input::Error(format!("Could not change the mute: {error}")),
+                Err(error) => Input::Error(format!("Couldn't mute or unmute the chat: {error}")),
             };
             let _ = inputs.send(input);
         });
@@ -130,7 +130,7 @@ impl Engine {
                 .mark_chat_as_read(&jid, false, Some(range))
                 .await
             {
-                let _ = inputs.send(Input::Error(format!("Not marked on the phone: {error}")));
+                let _ = inputs.send(Input::Error(format!("Couldn't mark the chat on your phone: {error}")));
             }
         });
     }
@@ -197,7 +197,7 @@ impl Engine {
                 .await
             {
                 let _ = inputs.send(Input::Error(format!(
-                    "Chat not deleted on the phone: {error}"
+                    "Couldn't delete the chat on your phone: {error}"
                 )));
             }
         });

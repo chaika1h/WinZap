@@ -597,7 +597,7 @@ public sealed partial class MainWindow
         {
             return;
         }
-        rows.Add(FoundHeading("Favourites"));
+        rows.Add(FoundHeading("Favorites"));
         rows.Add(new ListRow("favourites", string.Join('\n', favourites.Select(chat => chat.Id + chat.Name)), () =>
         {
             var faces = new Grid { Padding = new Thickness(6, 0, 6, 4) };

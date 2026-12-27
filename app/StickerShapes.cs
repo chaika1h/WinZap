@@ -79,7 +79,7 @@ internal sealed class StickerShapes
             row.Children.Add(view);
             _choices.Add(new Choice(shape, view, icon, words, ground, line));
         }
-        Add(StickerShape.Whole, Strings.T("All of it"), 14, 2);
+        Add(StickerShape.Whole, Strings.T("Full"), 14, 2);
         Add(StickerShape.Square, Strings.T("Square"), 14, 1);
         Add(StickerShape.Soft, Strings.T("Soft"), 14, 4.5);
         Add(StickerShape.Round, Strings.T("Round"), 15, 7.5);

@@ -236,7 +236,7 @@ internal sealed class PeopleTray
             button.Resources[state] = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
         }
         Cursors.Hand(button);
-        string tip = Strings.F($"Take {person.Name} out");
+        string tip = Strings.F($"Deselect {person.Name}");
         ToolTipService.SetToolTip(button, tip);
         AutomationProperties.SetName(button, tip);
         button.PointerEntered += (_, _) => mark.Opacity = 1;

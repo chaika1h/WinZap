@@ -387,7 +387,7 @@ public sealed partial class MainWindow
                 await ShowRemindersDialogAsync();
                 page.Ask();
             }, value: () => _settings.Reminders.Count > 0 ? _settings.Reminders.Count.ToString() : ""));
-        page.End(Strings.T("Windows' Do not disturb and the chats you muted count here too."));
+        page.End(Strings.T("Windows' Do not disturb and your muted chats apply here too."));
     }
 
     /// <summary>A notification as the settings under it make them.</summary>
@@ -637,7 +637,7 @@ public sealed partial class MainWindow
         }
         catch (Exception error)
         {
-            Toast(Strings.F($"Could not load sound file: {error.Message}"), ToastKind.Error);
+            Toast(Strings.F($"Couldn't load the sound file: {error.Message}"), ToastKind.Error);
             return null;
         }
     }

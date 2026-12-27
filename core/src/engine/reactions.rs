@@ -87,12 +87,12 @@ impl Engine {
             ) {
                 Ok(target) => target,
                 Err(error) => {
-                    let _ = inputs.send(Input::Error(format!("Reaction not sent: {error}")));
+                    let _ = inputs.send(Input::Error(format!("Couldn't send the reaction: {error}")));
                     return;
                 }
             };
             if let Err(error) = client.send_reaction(&target, &emoji).await {
-                let _ = inputs.send(Input::Error(format!("Reaction not sent: {error}")));
+                let _ = inputs.send(Input::Error(format!("Couldn't send the reaction: {error}")));
             }
         });
     }

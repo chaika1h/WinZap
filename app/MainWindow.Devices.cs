@@ -122,7 +122,7 @@ public sealed partial class MainWindow
             under: () => _settings.TranscribeIn.Length > 0 && !VoiceTranscriber.IsReady
                 ? Strings.T("It needs one of the languages below.")
                 : SettingsIndex.Of("autotext").Under));
-        languages.Add(SettingsPage.Foot(Strings.T("Done on this computer, the sound is sent nowhere. Where many voice messages come, it can keep the processor busy.")));
+        languages.Add(SettingsPage.Foot(Strings.T("Done on this computer; the audio isn't sent anywhere. Many voice messages at once can keep the processor busy.")));
         page.Card("transcribe", languages.ToArray());
     }
 
@@ -130,7 +130,7 @@ public sealed partial class MainWindow
     /// plugged in and out while the page is open.</summary>
     private ValuePick DevicePick(SettingsPage page, string id, DeviceClass kind, Func<string> now, Action<string> choose)
     {
-        IReadOnlyList<(string Key, string Name)> there = new[] { ("", Strings.T("Windows' choice")) };
+        IReadOnlyList<(string Key, string Name)> there = new[] { ("", Strings.T("Windows' default")) };
         ValuePick pick = page.Chooser(SettingsIndex.Of(id).Name, () => there,
             // One that was unplugged: Windows' choice does.
             () => there.Any(device => device.Key == now()) ? now() : "", choose);
@@ -170,7 +170,7 @@ public sealed partial class MainWindow
             try
             {
                 DeviceInformationCollection devices = await DeviceInformation.FindAllAsync(kind);
-                there = devices.Where(device => device.IsEnabled).Select(device => (device.Id, device.Name)).Prepend(("", Strings.T("Windows' choice"))).ToList();
+                there = devices.Where(device => device.IsEnabled).Select(device => (device.Id, device.Name)).Prepend(("", Strings.T("Windows' default"))).ToList();
                 pick.Show();
             }
             catch (Exception)
@@ -210,7 +210,7 @@ public sealed partial class MainWindow
         {
             ring.IsActive = opening;
             sign.Visibility = opening || seen is not null ? Visibility.Collapsed : Visibility.Visible;
-            see.Content = opening || seen is not null ? Strings.T("Close") : Strings.T("See myself");
+            see.Content = opening || seen is not null ? Strings.T("Close") : Strings.T("Show my camera");
         }
         async void Open()
         {
@@ -240,7 +240,7 @@ public sealed partial class MainWindow
                 }
             }
         }
-        see = SettingsPage.Word(Strings.T("See myself"), () =>
+        see = SettingsPage.Word(Strings.T("Show my camera"), () =>
         {
             if (seen is not null || ring.IsActive)
             {

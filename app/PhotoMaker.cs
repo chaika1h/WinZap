@@ -37,7 +37,7 @@ internal sealed class PhotoMaker
     private readonly Chip _later;
     private readonly ValuePick _camera;
     private readonly DispatcherTimer _ticks = new() { Interval = TimeSpan.FromSeconds(1) };
-    private IReadOnlyList<(string Key, string Name)> _cameras = new[] { ("", Strings.T("Windows' choice")) };
+    private IReadOnlyList<(string Key, string Name)> _cameras = new[] { ("", Strings.T("Windows' default")) };
     private CameraView? _view;
     /// <summary>Which opening of the camera it is: one that is over is let go of.</summary>
     private int _turn;
@@ -135,7 +135,7 @@ internal sealed class PhotoMaker
         _later.View.HorizontalAlignment = HorizontalAlignment.Right;
         _shootBar = Bar(_camera.View, _shutter, _later.View);
 
-        Button back = InfoPieces.Tool(FluentIcons.Again, Strings.T("Take again"), Strings.T("Take again"), Again);
+        Button back = InfoPieces.Tool(FluentIcons.Again, Strings.T("Retake"), Strings.T("Retake"), Again);
         back.HorizontalAlignment = HorizontalAlignment.Left;
         _go = new Button
         {
@@ -203,7 +203,7 @@ internal sealed class PhotoMaker
         try
         {
             DeviceInformationCollection found = await DeviceInformation.FindAllAsync(DeviceClass.VideoCapture);
-            _cameras = found.Where(camera => camera.IsEnabled).Select(camera => (camera.Id, camera.Name)).Prepend(("", Strings.T("Windows' choice"))).ToList();
+            _cameras = found.Where(camera => camera.IsEnabled).Select(camera => (camera.Id, camera.Name)).Prepend(("", Strings.T("Windows' default"))).ToList();
             _camera.Show();
             _camera.View.Visibility = _cameras.Count > 2 ? Visibility.Visible : Visibility.Collapsed;
         }

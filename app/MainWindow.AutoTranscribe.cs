@@ -80,7 +80,7 @@ public sealed partial class MainWindow
         {
             return;
         }
-        Toast(Strings.F($"Voice messages from {name} will be transcribed as they come."), ToastKind.Success);
+        Toast(Strings.F($"Voice messages from {name} will be transcribed as they arrive."), ToastKind.Success);
         TranscribeShown();
     }
 

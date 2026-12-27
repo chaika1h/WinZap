@@ -205,7 +205,7 @@ public sealed partial class MainWindow
         catch (Exception error)
         {
             CrashLog.Write("taking a pasted or dropped file", error);
-            ShowError(Strings.F($"That could not be sent: {error.Message}"));
+            ShowError(Strings.F($"Couldn't send it: {error.Message}"));
         }
     }
 
@@ -532,7 +532,7 @@ public sealed partial class MainWindow
             PreparedPhoto? prepared = await PreparePhotoAsync(stream, _settings.HdPhotos);
             if (prepared is null)
             {
-                ShowError(Strings.F($"{file.Name} is not a picture WinZap can read."));
+                ShowError(Strings.F($"{file.Name} isn't a picture WinZap can read."));
                 return null;
             }
             return PhotoDraft(prepared, file, ownsSourceFile: false, file.Name);

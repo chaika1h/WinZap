@@ -60,8 +60,8 @@ internal sealed partial class CallWindow
             return button;
         }
         Answer(Strings.T("With my camera"), Strings.T("Switch to video with your camera on"), accept: true, camera: true).Style = Style("AccentButtonStyle");
-        Answer(Strings.T("Camera off"), Strings.T("See them, without being seen"), accept: true, camera: false);
-        Answer(Strings.T("Not now"), Strings.T("Go on with voice"), accept: false, camera: false);
+        Answer(Strings.T("Camera off"), Strings.T("See them without being seen"), accept: true, camera: false);
+        Answer(Strings.T("Not now"), Strings.T("Stay on voice"), accept: false, camera: false);
         var body = new StackPanel { Spacing = 12 };
         body.Children.Add(words);
         body.Children.Add(answers);

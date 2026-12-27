@@ -383,10 +383,10 @@ public sealed partial class MainWindow
             _group = null;
             var words = new StackPanel { Padding = new Thickness(Side, 14, Side, 18), Spacing = 2 };
             words.Children.Add(InfoPieces.Words(alone ? Strings.T("Nobody else is in this group")
-                : _message.Status >= 3 ? AllOf("read") : Strings.T("Everyone got it"), 14.5, strong: true));
+                : _message.Status >= 3 ? AllOf("read") : Strings.T("Delivered to everyone"), 14.5, strong: true));
             if (!alone)
             {
-                words.Children.Add(Note(Strings.T("Who got it wasn't recorded for this message: it arrived before WinZap kept that.")));
+                words.Children.Add(Note(Strings.T("There's no record of who got this message: it arrived before WinZap started keeping one.")));
             }
             Put(words);
         }
@@ -412,13 +412,13 @@ public sealed partial class MainWindow
         private string Furthest => _voice || _once ? "played" : "read";
 
         private string AllOf(string part) => part == "played"
-            ? Strings.T(_once ? "Everyone opened it" : "Everyone played it") : Strings.T("Everyone read it");
+            ? Strings.T(_once ? "Opened by everyone" : "Played by everyone") : Strings.T("Read by everyone");
 
         private string TabName(string part) => part switch
         {
-            "played" => Strings.T(_once ? "Opened it" : "Played it"),
-            "read" => Strings.T("Read it"),
-            "got" => Strings.T("Got it"),
+            "played" => Strings.T(_once ? "Opened by" : "Played by"),
+            "read" => Strings.T("Read by"),
+            "got" => Strings.T("Delivered to"),
             _ => Strings.T("Waiting"),
         };
 
@@ -537,8 +537,8 @@ public sealed partial class MainWindow
             int far = CountOf(Furthest), all = _people.Count;
             string told = far == all ? AllOf(Furthest)
                 : far == 0 ? Strings.T(Furthest == "read" ? "Nobody has read it yet" : _once ? "Nobody has opened it yet" : "Nobody has played it yet")
-                : Furthest == "read" ? Strings.F($"{far} / {all} read it")
-                : _once ? Strings.F($"{far} / {all} opened it") : Strings.F($"{far} / {all} played it");
+                : Furthest == "read" ? Strings.F($"Read by {far} of {all}")
+                : _once ? Strings.F($"Opened by {far} of {all}") : Strings.F($"Played by {far} of {all}");
             long last = _people.Where(person => person.Part == Furthest).Select(person => person.At).DefaultIfEmpty(0).Max();
             _last.Text = last > 0 ? Strings.F($"Last: {When(last)}") : "";
             if (_sum.Text == told)
@@ -780,7 +780,7 @@ public sealed partial class MainWindow
             }
             // Done, but who knows when.
             bool unknown = now.Exists(step => step.Done && step.At == 0);
-            _note!.Text = unknown ? Strings.T("WinZap got this message's ticks but not their times: they came with the chat history from your phone, or before WinZap kept times.") : "";
+            _note!.Text = unknown ? Strings.T("WinZap has this message's ticks but not their times: they came with the chat history from your phone, or before WinZap started keeping them.") : "";
             _note.Visibility = unknown ? Visibility.Visible : Visibility.Collapsed;
         }
 

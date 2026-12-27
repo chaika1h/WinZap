@@ -58,7 +58,7 @@ impl Engine {
             true
         });
         if let Err(error) = result {
-            return self.error(&format!("Media not loaded: {error}"));
+            return self.error(&format!("Couldn't load the media: {error}"));
         }
         self.emit.emit(&Event::AllMedia {
             tab,

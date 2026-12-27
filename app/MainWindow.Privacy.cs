@@ -106,7 +106,7 @@ public sealed partial class MainWindow
             _settings.SecurityNotifications = on;
             Engine.SetSecurityNotices(on);
         })).ToArray());
-        page.End(Strings.T("Messages and calls are end-to-end encrypted. Your IP address is not seen in calls."));
+        page.End(Strings.T("Messages and calls are end-to-end encrypted. Your IP address isn't visible in calls."));
     }
 
     private string StatusAudienceLabel()
@@ -115,7 +115,7 @@ public sealed partial class MainWindow
         return Privacy("statusaudience") switch
         {
             "contacts" => Strings.T("My contacts"),
-            "except" => many > 0 ? Strings.F($"{many} people left out") : Strings.T("My contacts except…"),
+            "except" => many > 0 ? Strings.F($"{many} people excluded") : Strings.T("My contacts except…"),
             "only" => many > 0 ? Strings.F($"{many} people") : Strings.T("Only some"),
             _ => "",
         };
@@ -135,7 +135,7 @@ public sealed partial class MainWindow
         {
             _blockedWhole = true;
             page.Ask();
-        }), SettingsPage.Word(Strings.T("Block somebody…"), () => _ = AddBlockedAsync()));
+        }), SettingsPage.Word(Strings.T("Block someone…"), () => _ = AddBlockedAsync()));
         buttons.Margin = new Thickness(16, 6, 16, 12);
         page.Follow(() =>
         {
@@ -187,7 +187,7 @@ public sealed partial class MainWindow
 
     private async Task AddBlockedAsync()
     {
-        PersonRow? chat = await PickChatAsync(Strings.T("Block somebody"), Strings.T("Click whom to block"), peopleOnly: true);
+        PersonRow? chat = await PickChatAsync(Strings.T("Block someone"), Strings.T("Click who to block"), peopleOnly: true);
         if (chat is null)
         {
             return;
@@ -243,14 +243,14 @@ public sealed partial class MainWindow
             }
             if (before.Count > 0)
             {
-                before.Insert(0, Heading(Strings.T("Left out")));
+                before.Insert(0, Heading(Strings.T("Excluded")));
             }
             return before.Concat(ByLetter(others)).ToList();
         }
         PeopleAnswer? answer = await AskPeopleAsync(new PeopleAsk
         {
             Title = title,
-            Told = count => count == 0 ? Strings.T("Nobody is left out") : Strings.F($"{count} people are left out"),
+            Told = count => count == 0 ? Strings.T("No one is excluded") : Strings.F($"{count} people are excluded"),
             Hint = Strings.T("Search name or number"),
             Rows = Rows,
             Act = _ => Strings.T("Done"),

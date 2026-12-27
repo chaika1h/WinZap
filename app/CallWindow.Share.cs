@@ -172,7 +172,7 @@ internal sealed partial class CallWindow
             {
                 if (turn == _cameraTurn)
                 {
-                    ShareFailed(closed ? Strings.T("What you were sharing was closed.") : Strings.T("Sharing your screen stopped."));
+                    ShareFailed(closed ? Strings.T("What you were sharing was closed.") : Strings.T("Screen sharing stopped."));
                 }
             })));
         }

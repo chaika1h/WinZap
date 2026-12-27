@@ -1645,7 +1645,7 @@ public sealed partial class MainWindow
         _stickerStrip = new PanelStrip(StripHeight, 0, new[]
         {
             On(Strings.T("Recent"), Shelf.Recent),
-            On(Strings.T("Favourites"), Shelf.Favourites),
+            On(Strings.T("Favorites"), Shelf.Favourites),
             On(Strings.T("Received"), Shelf.Received),
         }, create);
         _stickerStrip.Mark(0);
@@ -1748,7 +1748,7 @@ public sealed partial class MainWindow
             rows.Children.Add(row);
         }
         Add(PanelIcons.Photo, Strings.T("From a photo"), Strings.T("Crop it, or fit all of it in"), () => _ = OpenStickerMakerAsync(StickerPickerKind.Photo));
-        Add(PanelIcons.Video, Strings.T("From a video or GIF"), Strings.T("Moving, with its sound if you like"), () => _ = OpenStickerMakerAsync(StickerPickerKind.Animated));
+        Add(PanelIcons.Video, Strings.T("From a video or GIF"), Strings.T("Animated, with sound if you like"), () => _ = OpenStickerMakerAsync(StickerPickerKind.Animated));
         Add(PanelIcons.Clipboard, Strings.T("From clipboard"), Strings.T("The picture you copied"), () => _ = OpenStickerMakerFromClipboardAsync());
         flyout.Opened += (_, _) => ThemeFlyoutSurface(rows);
         flyout.ShowAt(anchor);
@@ -1945,7 +1945,7 @@ public sealed partial class MainWindow
             : !_stickersLoaded ? Strings.T("Loading your stickers…")
             : _shelf switch
             {
-                Shelf.Favourites => Strings.T("Right-click any sticker to add it to your favourites. They stay in sync with your phone."),
+                Shelf.Favourites => Strings.T("Right-click any sticker to add it to your favorites. They stay in sync with your phone."),
                 Shelf.Received => Strings.T("Stickers people send you appear here."),
                 _ => Strings.T("Stickers you send appear here."),
             };
@@ -2086,7 +2086,7 @@ public sealed partial class MainWindow
         Brush ink = favourite ? new SolidColorBrush(ChatAccent.Palette.Fill(ElementTheme.Dark)) : StarOutline;
         tile.StarLine.Stroke = ink;
         tile.StarLine.Fill = favourite ? ink : null;
-        string what = favourite ? Strings.T("Remove from favourites") : Strings.T("Add to favourites");
+        string what = favourite ? Strings.T("Remove from favorites") : Strings.T("Add to favorites");
         ToolTipService.SetToolTip(tile.Star, what);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(tile.Star, what);
     }
@@ -2301,7 +2301,7 @@ public sealed partial class MainWindow
             args.Handled = true;
             var menu = OverPopup(WindowMenu());
             bool favourite = IsFavourite(sticker);
-            menu.Items.Add(MenuItem(favourite ? Strings.T("Remove from favourites") : Strings.T("Add to favourites"), favourite ? "\uE8D9" : "\uE734", () => ToggleStickerFavorite(sticker)));
+            menu.Items.Add(MenuItem(favourite ? Strings.T("Remove from favorites") : Strings.T("Add to favorites"), favourite ? "\uE8D9" : "\uE734", () => ToggleStickerFavorite(sticker)));
             menu.ShowAt(root);
         };
         return tile;

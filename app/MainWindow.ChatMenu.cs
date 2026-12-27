@@ -170,7 +170,7 @@ public sealed partial class MainWindow
             XamlRoot = Content.XamlRoot,
             RequestedTheme = Theme.Current,
             Title = Strings.F($"Block {chat.Name}?"),
-            Content = Strings.T("Blocked contacts can't call you or send you messages. They aren't told."),
+            Content = Strings.T("Blocked contacts can't call you or send you messages. They won't be notified."),
             PrimaryButtonText = Strings.T("Block"),
             CloseButtonText = Strings.T("Cancel"),
             DefaultButton = ContentDialogButton.Close,

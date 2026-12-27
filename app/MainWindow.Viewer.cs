@@ -1300,7 +1300,7 @@ public sealed partial class MainWindow
         }
         catch (Exception)
         {
-            Toast(Strings.T("Could not read text from image"), ToastKind.Error);
+            Toast(Strings.T("Couldn't read text from image"), ToastKind.Error);
         }
         finally
         {

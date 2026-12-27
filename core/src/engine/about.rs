@@ -360,7 +360,7 @@ impl Engine {
             };
             let input = match result {
                 Ok(()) => Input::ProfileSaved("about"),
-                Err(error) => Input::Error(format!("About not changed: {error}")),
+                Err(error) => Input::Error(format!("Couldn't change your About: {error}")),
             };
             let _ = inputs.send(input);
         });

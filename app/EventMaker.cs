@@ -144,7 +144,7 @@ internal sealed class EventMaker
             Says = day => (day - _start.Date).Days switch
             {
                 0 => Strings.T("Same day"),
-                1 => Strings.T("Day after"),
+                1 => Strings.T("Next day"),
                 _ => day.ToString("d MMM ddd"),
             },
             Picked = day => Until(day + (_end ?? _start).TimeOfDay),
@@ -184,7 +184,7 @@ internal sealed class EventMaker
         lines.Margin = new Thickness(10, 9, 10, 0);
 
         _guests = new ToggleSwitch { OnContent = "", OffContent = "", MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
-        TextBlock bring = InfoPieces.Words(Strings.T("Those who come can bring somebody"), 14);
+        TextBlock bring = InfoPieces.Words(Strings.T("Guests can bring someone"), 14);
         AutomationProperties.SetName(_guests, bring.Text);
         Grid guests = InfoPieces.TwoEnds(16, bring, _guests);
         guests.MinHeight = 40;
@@ -209,7 +209,7 @@ internal sealed class EventMaker
     /// <summary>What is missing before it can be sent, in a few words.</summary>
     public string Lacks() =>
         Name.Length == 0 ? Strings.T("Give the event a name")
-        : _start <= DateTime.Now ? Strings.T("The start has passed")
+        : _start <= DateTime.Now ? Strings.T("The start time has passed")
         : _end <= _start ? Strings.T("It ends before it starts")
         : "";
 
@@ -246,7 +246,7 @@ internal sealed class EventMaker
         return times.Select(minutes =>
         {
             string lasts = Length(TimeSpan.FromMinutes(minutes - begins));
-            return (minutes, days <= 1 && minutes >= Day ? $"{lasts}, {Strings.T("Day after").ToLower(CultureInfo.CurrentCulture)}" : lasts);
+            return (minutes, days <= 1 && minutes >= Day ? $"{lasts}, {Strings.T("Next day").ToLower(CultureInfo.CurrentCulture)}" : lasts);
         }).ToList();
     }
 
