@@ -291,9 +291,9 @@ internal sealed class LinkCard
         _asking = false;
         Say(FluentIcons.Info, why switch
         {
-            "expired" => Strings.T("That code has run out. Get a new one."),
+            "expired" => Strings.T("That code has expired. Get a new one."),
             "number" => Strings.T("That isn't a phone number"),
-            "refused" => Strings.T("WhatsApp gave no code. Check the number, or wait a few minutes."),
+            "refused" => Strings.T("WhatsApp didn't give a code. Check the number, or wait a little."),
             _ => Strings.T("There is no connection. Try again in a moment."),
         }, trouble: true);
     }
@@ -438,7 +438,7 @@ internal sealed class LinkCard
             string title = _step switch
             {
                 Step.Linked => Strings.T("Almost there"),
-                Step.Chats => Strings.T("Your chats are coming"),
+                Step.Chats => Strings.T("Your chats are on their way"),
                 _ => Strings.T("Link your WhatsApp"),
             };
             if (title != _title.Text)
@@ -447,22 +447,22 @@ internal sealed class LinkCard
                 Motion.TakePlace(_title);
             }
             _lead.Text = _step == Step.Chats
-                ? Strings.T("Keep your phone on and online. If you close WinZap meanwhile, it goes on from where it was.") : "";
+                ? Strings.T("Keep your phone on and online. If you close WinZap in the meantime, it picks up where it left off.") : "";
             _lead.Visibility = _lead.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             _body.Child = _step == Step.Chats ? Stages() : _byNumber
                 ? Steps(_step == Step.Linked,
                     (Strings.T("Type your number and press *Get a code*"), null),
                     (Strings.T("In WhatsApp on your phone, go to *Linked devices*"), Where()),
                     (Strings.T("Tap *Link a device*, then *Link with phone number instead*"),
-                        Under(Strings.T("Should WhatsApp send a notification, a tap on it takes you there"))),
+                        Under(Strings.T("If WhatsApp sends a notification, just tap it"))),
                     (Strings.T("Type the *code* you see here into your phone"), null))
                 : Steps(_step == Step.Linked,
                     (Strings.T("Open *WhatsApp* on your phone"), null),
                     (Strings.T("Go to *Linked devices*"), Where()),
-                    (Strings.T("Tap *Link a device* and point the phone at the code"), null));
+                    (Strings.T("Tap *Link a device* and point your phone at the code"), null));
             _foot.Child = _step switch
             {
-                Step.Number or Step.Typed => Other(FluentIcons.Qr, Strings.T("Link with a code to scan"), BackToScan),
+                Step.Number or Step.Typed => Other(FluentIcons.Qr, Strings.T("Link with a QR code"), BackToScan),
                 Step.Linked => null,
                 Step.Chats => Other(null, Strings.T("Log out"), () => LogOutWanted?.Invoke()),
                 _ => Other(FluentIcons.Phone, Strings.T("Link with your phone number"), () =>
@@ -605,8 +605,8 @@ internal sealed class LinkCard
             Margin = new Thickness(0, 6, 0, 0),
             Children =
             {
-                On(Strings.T("On Android *Menu*"), FluentIcons.Small.MoreVertical),
-                On(Strings.T("On an iPhone *Settings*"), FluentIcons.Small.Settings),
+                On(Strings.T("On Android, *Menu*"), FluentIcons.Small.MoreVertical),
+                On(Strings.T("On iPhone, *Settings*"), FluentIcons.Small.Settings),
             },
         };
 
@@ -672,7 +672,7 @@ internal sealed class LinkCard
                 far,
                 Stage(Tick(24), Strings.T("Your phone is linked"), "", out _),
                 Stage(turns, Strings.T("Recent chats"), "", out _recentMark),
-                Stage(later, Strings.T("Older messages"), Strings.T("They come in the background, once your chats show"), out _),
+                Stage(later, Strings.T("Older messages"), Strings.T("These arrive in the background, once your chats are open"), out _),
             },
         };
         return stages;
@@ -900,9 +900,9 @@ internal sealed class LinkCard
             Wait();
             RetryWanted?.Invoke();
         };
-        TextBlock title = InfoPieces.Words(Strings.T("No code came"), 16, strong: true);
+        TextBlock title = InfoPieces.Words(Strings.T("Couldn't get a code"), 16, strong: true);
         title.HorizontalAlignment = HorizontalAlignment.Center;
-        TextBlock words = InfoPieces.Words(Strings.T("Check your internet connection. It is tried again by itself once you are back."), 13.5, second: true);
+        TextBlock words = InfoPieces.Words(Strings.T("Check your internet connection. WinZap tries again by itself once you're back online."), 13.5, second: true);
         words.TextWrapping = TextWrapping.Wrap;
         words.HorizontalTextAlignment = TextAlignment.Center;
         AutomationProperties.SetLiveSetting(title, AutomationLiveSetting.Assertive);
@@ -973,7 +973,7 @@ internal sealed class LinkCard
         });
     }
 
-    private void SayUsual() => Say(FluentIcons.Number, Strings.T("You get a code to type on your phone"), trouble: false);
+    private void SayUsual() => Say(FluentIcons.Number, Strings.T("You'll get a code to type on your phone"), trouble: false);
 
     /// <summary>Under the number, and with it what can be done now.</summary>
     private void Say(string icon, string words, bool trouble)
@@ -1018,7 +1018,7 @@ internal sealed class LinkCard
         if (_number.Number is not { Length: > 0 } number)
         {
             // WhatsApp gives a code for any digits there are.
-            Say(FluentIcons.Info, Strings.T("There seems to be no such number in this country. Check it."), trouble: true);
+            Say(FluentIcons.Info, Strings.T("That number doesn't look right for this country. Check it."), trouble: true);
             return;
         }
         _digits = number;
@@ -1068,7 +1068,7 @@ internal sealed class LinkCard
             word.Text = Strings.T("Copied");
             Ui.Later(1500, () => word.Text = Strings.T("Copy"));
         };
-        string back = Strings.T("Change the number");
+        string back = Strings.T("Change number");
         Button change = InfoPieces.Quiet(new StackPanel
         {
             Orientation = Orientation.Horizontal,
