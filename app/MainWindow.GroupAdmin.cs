@@ -271,7 +271,7 @@ public sealed partial class MainWindow
         });
         content.Children.Add(new TextBlock
         {
-            Text = Strings.T("Share more about yourself or your role with this group. All group members and anyone who joins can see your tag."),
+            Text = Strings.T("Everyone in the group can see it."),
             TextWrapping = TextWrapping.Wrap,
         });
         content.Children.Add(box);
@@ -433,10 +433,13 @@ public sealed partial class MainWindow
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                row.Children.Add(new FontIcon { Glyph = glyph, FontSize = 16, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 2, 0, 0) });
-                var text = new StackPanel();
-                text.Children.Add(new TextBlock { Text = title });
-                text.Children.Add(Hint(about));
+                row.Children.Add(new FontIcon { Glyph = glyph, FontSize = 16, VerticalAlignment = VerticalAlignment.Center });
+                var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+                text.Children.Add(new TextBlock { Text = title, TextWrapping = TextWrapping.Wrap });
+                if (about.Length > 0)
+                {
+                    text.Children.Add(Hint(about));
+                }
                 Grid.SetColumn(text, 1);
                 row.Children.Add(text);
                 Grid.SetColumn(toggle, 2);
@@ -446,20 +449,20 @@ public sealed partial class MainWindow
             body.Children.Add(PageHeading(Strings.T("Members can:")));
             var members = Card();
             members.Children.Add(Toggle("", Strings.T("Edit group settings"),
-                Strings.T("The group's name, picture and description, the disappearing messages timer, and keeping or unkeeping messages."),
+                Strings.T("Name, picture, description and message timer."),
                 !locked, on => Engine.SetGroupSetting(group, "locked", !on)));
-            members.Children.Add(Toggle("", Strings.T("Send new messages"), Strings.T("When off, only admins can send messages."),
+            members.Children.Add(Toggle("", Strings.T("Send new messages"), "",
                 !announce, on => Engine.SetGroupSetting(group, "announce", !on)));
-            members.Children.Add(Toggle("", Strings.T("Add other members"), Strings.T("When off, only admins can add people to the group."),
+            members.Children.Add(Toggle("", Strings.T("Add other members"), "",
                 !adminAdd, on => Engine.SetGroupSetting(group, "admin_add", !on)));
             members.Children.Add(Toggle("\uE7BA", Strings.T("Report messages to admins"),
-                Strings.T("Let members flag messages in this group for admins to review."),
+                "",
                 allowAdminReports, on => Engine.SetGroupSetting(group, "allow_admin_reports", on)));
             body.Children.Add(Wrap(members));
             body.Children.Add(PageHeading(Strings.T("Admins can:")));
             var admins = Card();
             admins.Children.Add(Toggle("", Strings.T("Approve new members"),
-                Strings.T("When on, admins must approve anyone who wants to join the group."),
+                "",
                 approval, on => Engine.SetGroupSetting(group, "approval", on)));
             body.Children.Add(Wrap(admins));
         });
@@ -633,9 +636,7 @@ public sealed partial class MainWindow
         };
         top.Children.Add(_inviteLink);
         body.Children.Add(top);
-        body.Children.Add(Hint(Strings.T(community
-            ? "Anyone with WhatsApp can follow this link to join this community. Only share it with people you trust."
-            : "Anyone with WhatsApp can follow this link to join this group. Only share it with people you trust.")));
+        body.Children.Add(Hint(Strings.T("Anyone with this link can join.")));
         var card = Card();
         card.Children.Add(ClickableRow(CardRow("", Strings.T("Copy link"), null), () =>
         {

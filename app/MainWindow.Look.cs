@@ -27,13 +27,6 @@ public sealed partial class MainWindow
         // Its card is called what its one setting is.
         page.Place("theme", page.Card("theme", WindowThemes(page)));
 
-        TextBlock said = SettingsPage.Foot("");
-        page.Follow(() => said.Text = _settings.AppColour switch
-        {
-            AppColourAccent => Strings.T("Follows the color you choose in Windows."),
-            AppColourChat => Strings.T("Follows the color of your bubble."),
-            _ => Strings.T("Used for buttons, switches and selections. A chat with its own theme keeps its own color."),
-        });
         StackPanel colours = ColourPalette(page,
             new NamedColour[]
             {
@@ -47,7 +40,7 @@ public sealed partial class MainWindow
                 ApplyAppColour(animate: true);
             });
         colours.Margin = new Thickness(16, 4, 16, 6);
-        page.Place("colour", page.Card("colour", colours, said));
+        page.Place("colour", page.Card("colour", colours));
 
         FrameworkElement themes = ChatThemeTiles(page, across: 4, first: 8, IsChosen, SetChatTheme);
         page.Card("chattheme",
@@ -458,8 +451,6 @@ public sealed partial class MainWindow
                 }, chat), mark: NowDot(page, () => EffectiveThemeFor(chat).Paper is Color light ? Paper(light) : null, round: false)),
             page.Switch("doodles", () => Own()?.Doodles ?? _settings.Doodles, on => Change(own => own.Doodles = on)));
 
-        TextBlock said = SettingsPage.Foot("");
-        page.Follow(() => said.Text = Own() is null ? Strings.T("This chat looks like all the others.") : Strings.T("This chat has a theme of its own."));
         Button reset = SettingsPage.Word(Strings.T("Use the theme of all chats"), () =>
         {
             if (Own() is { } own)
@@ -472,7 +463,7 @@ public sealed partial class MainWindow
             page.Changed();
         });
         reset.Margin = new Thickness(16, 2, 16, 4);
-        page.Body.Children.Add(new StackPanel { Children = { said, page.Only("chattheme", () => Own() is not null, reset) } });
+        page.Body.Children.Add(page.Only("chattheme", () => Own() is not null, reset));
         body.Children.Add(page.Body);
     }
 

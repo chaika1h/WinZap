@@ -173,9 +173,8 @@ public sealed partial class MainWindow
         value.MaxWidth = 300;
         page.Follow(() => value.Text = _aboutText.Length == 0 && _aboutEmoji.Length == 0 ? Strings.T("None") : $"{_aboutEmoji} {_aboutText}".Trim());
         Button edit = InfoPieces.Tool(FluentIcons.Edit, Strings.T("Edit"), () => _ = EditAboutAsync(), width: 32, height: 32, size: 17);
-        return page.Row("about", SettingsPage.Side(8, value, edit), under: () => _aboutText.Length == 0 && _aboutEmoji.Length == 0 ? ""
-            : _aboutUntil > 0 ? $"{Strings.T("Ends")}: {EndsText(DateTimeOffset.FromUnixTimeSeconds(_aboutUntil).LocalDateTime)}"
-            : SettingsIndex.Of("about").Under).View;
+        return page.Row("about", SettingsPage.Side(8, value, edit), under: () => _aboutUntil > 0 && (_aboutText.Length > 0 || _aboutEmoji.Length > 0)
+            ? $"{Strings.T("Ends")}: {EndsText(DateTimeOffset.FromUnixTimeSeconds(_aboutUntil).LocalDateTime)}" : "").View;
     }
 
     /// <summary>WhatsApp has it now.</summary>

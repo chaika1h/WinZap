@@ -468,9 +468,6 @@ public sealed partial class MainWindow
     /// <summary>A community just made: the ways to put groups in it.</summary>
     private Border NoGroupsYet(string community, bool admin)
     {
-        TextBlock words = InfoPieces.Words(Strings.T("The community is ready. It only has its announcements so far: add your first group."), 13.5, second: true);
-        words.TextWrapping = TextWrapping.Wrap;
-        words.LineHeight = 20;
         var fresh = new Button { Content = Strings.T("Create new group"), Style = Res<Style>("AccentButtonStyle") };
         fresh.Click += (_, _) => _ = CreateCommunityGroupAsync(community);
         var ways = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
@@ -482,7 +479,7 @@ public sealed partial class MainWindow
         }
         ways.Children.Add(fresh);
         Border card = InfoPieces.Card(new Thickness(4, 2, 4, 5), InfoPieces.Head(Strings.T("Groups")),
-            new StackPanel { Spacing = 12, Margin = new Thickness(14, 2, 14, 11), Children = { words, ways } });
+            new StackPanel { Margin = new Thickness(14, 2, 14, 11), Children = { ways } });
         card.Margin = new Thickness(0, 14, 0, 0);
         return card;
     }

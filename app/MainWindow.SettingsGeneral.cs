@@ -230,7 +230,9 @@ public sealed partial class MainWindow
             page.Shortcut("k-next", "Ctrl", "Tab"),
             page.Shortcut("k-before", "Ctrl", "Shift", "Tab"),
             page.Shortcut("k-close", "Esc"),
-            page.Shortcut("k-lock", "Ctrl", "Alt", "L"));
+            page.Shortcut("k-lock", "Ctrl", "Alt", "L"),
+            page.Shortcut("k-larger", "Ctrl", "+"),
+            page.Shortcut("k-smaller", "Ctrl", "−"));
         page.Card("inchat",
             page.Shortcut("k-find", "Ctrl", "F"),
             page.Shortcut("k-unread", "Ctrl", "Shift", "U"),
@@ -286,7 +288,7 @@ public sealed partial class MainWindow
             look.Visibility = ready || !Updater.Enabled ? Visibility.Collapsed : Visibility.Visible;
             look.IsEnabled = !_updateChecking;
             state.Text = !Updater.Enabled ? Strings.T("This copy of WinZap was built without updates.")
-                : _updateReady is { } next ? Strings.F($"{next.Version.ToString(3)} is ready. WinZap closes for a moment and opens again by itself.")
+                : _updateReady is { } next ? Strings.F($"{next.Version.ToString(3)} is ready.")
                 : _updateDownloading is { } coming ? Strings.F($"Downloading {coming.Version.ToString(3)}…")
                 : _updateChecking ? Strings.T("Checking for updates…")
                 : _updateLookedAt is { } when ? Strings.F($"Up to date, checked at {when:t}.")

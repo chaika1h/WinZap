@@ -333,7 +333,7 @@ public sealed partial class MainWindow
                 : password.Length > 128 ? Strings.T("Use at most 128 characters.")
                 : second.Password.Length > 0 && second.Password != password ? Strings.T("The passwords don't match.")
                 : null;
-            problem.Text = password.Length == 0 ? Strings.T("You'll need it to unlock WinZap. If you forget it, you'll have to log out.") : why ?? "";
+            problem.Text = password.Length == 0 ? Strings.T("If you forget it, you'll have to log out.") : why ?? "";
             dialog.IsPrimaryButtonEnabled = why is null && second.Password == password;
         }
         first.PasswordChanged += (_, _) => Check();

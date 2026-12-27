@@ -106,7 +106,6 @@ public sealed partial class MainWindow
             _settings.SecurityNotifications = on;
             Engine.SetSecurityNotices(on);
         })).ToArray());
-        page.End(Strings.T("Messages and calls are end-to-end encrypted. Your IP address isn't visible in calls."));
     }
 
     private string StatusAudienceLabel()

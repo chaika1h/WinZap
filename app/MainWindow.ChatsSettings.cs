@@ -169,8 +169,7 @@ public sealed partial class MainWindow
             SpellLanguagesRow(page),
             page.Opens("quick", QuickRepliesList(page), value: () => _settings.QuickReplies.Count > 0 ? _settings.QuickReplies.Count.ToString() : ""));
         page.Card("files",
-            page.Segments("quality", new[] { Strings.T("Standard"), "HD" }, () => _settings.HdPhotos ? 1 : 0, which => _settings.HdPhotos = which == 1,
-                under: () => _settings.HdPhotos ? Strings.T("Sharper, up to 6 times as large.") : Strings.T("Sends fast and takes up little space.")),
+            page.Segments("quality", new[] { Strings.T("Standard"), "HD" }, () => _settings.HdPhotos ? 1 : 0, which => _settings.HdPhotos = which == 1),
             page.Chips("download",
                 (Strings.T("Photos"), () => _settings.AutoDownloadPhotos, on => _settings.AutoDownloadPhotos = on),
                 (Strings.T("Audio"), () => _settings.AutoDownloadAudio, on => _settings.AutoDownloadAudio = on),

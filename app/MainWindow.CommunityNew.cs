@@ -45,10 +45,11 @@ public sealed partial class MainWindow
         about.VerticalAlignment = VerticalAlignment.Top;
         about.VerticalContentAlignment = VerticalAlignment.Top;
 
-        TextBlock words = InfoPieces.Words("", 12.5, second: true);
+        TextBlock words = InfoPieces.Words("", 12.5);
+        words.Foreground = InfoPieces.Danger;
         words.TextWrapping = TextWrapping.Wrap;
         words.LineHeight = 18;
-        FrameworkElement sign = FluentIcons.Make(FluentIcons.Megaphone, 18, Res<Brush>("AccentTextFillColorPrimaryBrush"));
+        FrameworkElement sign = FluentIcons.Make(FluentIcons.Info, 18, InfoPieces.Danger);
         sign.VerticalAlignment = VerticalAlignment.Top;
         Grid.SetColumn(words, 1);
         var note = new Grid
@@ -74,9 +75,8 @@ public sealed partial class MainWindow
         void Ready(string why)
         {
             bool making = maker.Asked is not null;
-            words.Text = why.Length > 0 ? why
-                : Strings.T("It starts with announcements, which only admins can write in. You add groups in the next step.");
-            words.Foreground = why.Length > 0 ? InfoPieces.Danger : Res<Brush>("TextFillColorSecondaryBrush");
+            words.Text = why;
+            note.Visibility = why.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             dialog.PrimaryButtonText = making ? Strings.T("Creating…") : Strings.T("Create");
             dialog.IsPrimaryButtonEnabled = !making && name.Text.Trim().Length > 0;
             name.IsEnabled = about.IsEnabled = !making;
@@ -169,7 +169,7 @@ public sealed partial class MainWindow
     {
         TextBlock title = InfoPieces.Words(Strings.T("Bring your groups together"), 22, strong: true);
         TextBlock line = InfoPieces.Words(
-            Strings.T("A neighborhood, a school or a club: the groups that belong together are in one community, and an announcement reaches all of them at once."), 14, second: true);
+            Strings.T("An announcement reaches all of them at once."), 14, second: true);
         line.LineHeight = 21;
         foreach (TextBlock text in new[] { title, line })
         {
@@ -195,27 +195,6 @@ public sealed partial class MainWindow
             VerticalAlignment = VerticalAlignment.Center,
             Children = { CommunityArt(96, 64), title, line, fresh },
         };
-        var foot = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 6,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            Margin = new Thickness(16, 8, 16, 18),
-            Children =
-            {
-                FluentIcons.MakeSmall(FluentIcons.Small.Lock, 14, Res<Brush>("TextFillColorSecondaryBrush")),
-                InfoPieces.Words(Strings.T("Messages are end-to-end encrypted"), 12.5, second: true),
-            },
-        };
-        Grid.SetRow(foot, 1);
-        return new Grid
-        {
-            RowDefinitions =
-            {
-                new RowDefinition { Height = new GridLength(1, GridUnitType.Star) },
-                new RowDefinition { Height = GridLength.Auto },
-            },
-            Children = { parts, foot },
-        };
+        return new Grid { Children = { parts } };
     }
 }

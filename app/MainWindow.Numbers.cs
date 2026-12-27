@@ -82,7 +82,7 @@ public sealed partial class MainWindow
         NumberIs.Asked => Strings.T("Checking WhatsApp…"),
         NumberIs.Nobody => Strings.F($"{Phone.Format("+" + number.Digits)} isn't on WhatsApp."),
         NumberIs.Offline => Strings.T("Not connected. Try again once WinZap is online."),
-        _ when Phone.OwnCode is { Length: > 0 } code => Strings.F($"Type the full number. Without a country code, {code} is added to it."),
+        _ when Phone.OwnCode is { Length: > 0 } code => Strings.F($"{code} is added if there's no country code."),
         _ => Strings.T("Type the full number, with its country code."),
     };
 

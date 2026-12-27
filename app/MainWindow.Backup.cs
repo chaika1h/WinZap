@@ -97,8 +97,8 @@ public sealed partial class MainWindow
         body.Children.Add(new TextBlock
         {
             Text = confirm
-                ? Strings.T("Choose a password to encrypt this backup. You will need it to restore your messages on another PC or after reinstalling Windows.")
-                : Strings.T("Enter the password used when this backup was created. Restored messages will be merged with your existing chats."),
+                ? Strings.T("You'll need this password to restore the backup.")
+                : Strings.T("The messages in it are added to the chats you have."),
             TextWrapping = TextWrapping.Wrap,
             Foreground = Res<Brush>("TextFillColorSecondaryBrush"),
         });

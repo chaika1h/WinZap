@@ -170,7 +170,7 @@ public sealed partial class MainWindow
             XamlRoot = Content.XamlRoot,
             RequestedTheme = Theme.Current,
             Title = Strings.F($"Block {chat.Name}?"),
-            Content = Strings.T("Blocked contacts can't call you or send you messages. They won't be notified."),
+            Content = Strings.T("They won't be notified."),
             PrimaryButtonText = Strings.T("Block"),
             CloseButtonText = Strings.T("Cancel"),
             DefaultButton = ContentDialogButton.Close,
@@ -288,7 +288,7 @@ public sealed partial class MainWindow
                 Spacing = 12,
                 Children =
                 {
-                    new TextBlock { Text = Strings.T("Its messages will be removed here and on your phone. The chat stays in the list."), TextWrapping = TextWrapping.Wrap },
+                    new TextBlock { Text = Strings.T("Its messages will be deleted here and on your phone."), TextWrapping = TextWrapping.Wrap },
                     keep,
                 },
             },

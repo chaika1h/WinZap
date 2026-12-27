@@ -81,7 +81,6 @@ public sealed partial class MainWindow
         body.Children.Add(PageHeading(Strings.T("Messages")));
         // Mute: turned on, WhatsApp's dialog asks for how long.
         body.Children.Add(CardRow("", Strings.T("Mute notifications"), null, MuteSwitch(chat, muted)));
-        body.Children.Add(Hint(Strings.T("Muted chats don't notify you. Turn this off to hear from them again.")));
 
         body.Children.Add(PageHeading(Strings.T("Notification sound")));
         string[] sounds = [Strings.T("Default"), Strings.T("None")];
@@ -101,7 +100,6 @@ public sealed partial class MainWindow
             _settings.Save();
         };
         body.Children.Add(sound);
-        body.Children.Add(Hint(Strings.T("Windows' own notification sound plays unless this is None, or sounds are off in Settings > Notifications.")));
     });
 
     private TextBlock PageHeading(string text) => new()
@@ -136,7 +134,7 @@ public sealed partial class MainWindow
         });
         body.Children.Add(new TextBlock
         {
-            Text = Strings.T("For more privacy and storage, all new messages will disappear from this chat for everyone after the selected duration, except when kept. Anyone in the chat can change this setting."),
+            Text = Strings.T("New messages disappear for everyone in the chat after this long, except when kept."),
             TextWrapping = TextWrapping.Wrap,
             Foreground = Res<Brush>("TextFillColorSecondaryBrush"),
         });

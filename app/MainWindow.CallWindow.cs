@@ -179,9 +179,7 @@ public sealed partial class MainWindow
                 XamlRoot = Content.XamlRoot,
                 RequestedTheme = Theme.Current,
                 Title = Strings.F($"Call {name}?"),
-                Content = members.Count == 1
-                    ? Strings.F($"{members[0].Name} will be called.")
-                    : Strings.F($"{members.Count} people in the group will be called."),
+                Content = members.Count == 1 ? null : Strings.F($"{members.Count} people in the group will be called."),
                 PrimaryButtonText = video ? Strings.T("Video call") : Strings.T("Voice call"),
                 CloseButtonText = Strings.T("Cancel"),
                 DefaultButton = ContentDialogButton.Primary,

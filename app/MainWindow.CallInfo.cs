@@ -48,30 +48,7 @@ public sealed partial class MainWindow
             new InfoTile(FluentIcons.CallAdd, Strings.T("New call"), ShowNewCall),
             new InfoTile(FluentIcons.Link, Strings.T("Call link"), ShowCallLinkDialog),
             schedule);
-        var foot = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 6,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            Margin = new Thickness(16, 8, 16, 18),
-            Children =
-            {
-                FluentIcons.MakeSmall(FluentIcons.Small.Lock, 14, Res<Brush>("TextFillColorSecondaryBrush")),
-                InfoPieces.Words(Strings.T("Calls are end-to-end encrypted"), 12.5, second: true),
-            },
-        };
-        // Under what scrolls, not over it.
-        Grid.SetRow(foot, 1);
-        foot.SizeChanged += (_, args) => _callsSide.Over(args.NewSize.Height + foot.Margin.Top + foot.Margin.Bottom);
-        return new Grid
-        {
-            RowDefinitions =
-            {
-                new RowDefinition { Height = new GridLength(1, GridUnitType.Star) },
-                new RowDefinition { Height = GridLength.Auto },
-            },
-            Children = { _callsSide.View, foot },
-        };
+        return new Grid { Children = { _callsSide.View } };
     }
 
     /// <summary>What the empty side shows, in its middle: our emblem, what
@@ -100,17 +77,8 @@ public sealed partial class MainWindow
                 VerticalAlignment = VerticalAlignment.Center,
                 Children = { emblem, InfoPieces.Tiles(buttons), under },
             };
-            Over(0);
+            _column.Margin = new Thickness(24, 24, 24, 40);
             View = MiddleColumn(_column, StartWidth);
-        }
-
-        /// <summary>A line of this height is under the side: what it shows
-        /// stays as high as on a side without one, so that the emblem doesn't
-        /// jump from one section to another.</summary>
-        public void Over(double line)
-        {
-            const double top = 24, bottom = 40;
-            _column.Margin = new Thickness(24, top + Math.Max(0, line - bottom), 24, Math.Max(0, bottom - line));
         }
 
         /// <summary>The side is empty again: they come one after another.</summary>

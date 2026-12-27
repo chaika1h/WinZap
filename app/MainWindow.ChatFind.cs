@@ -272,17 +272,13 @@ public sealed partial class MainWindow
         _findNoneWords.TextWrapping = TextWrapping.Wrap;
         _findNoneWords.TextAlignment = TextAlignment.Center;
         _findNoneWords.HorizontalAlignment = HorizontalAlignment.Center;
-        TextBlock hint = InfoPieces.Words(Strings.T("It may be there without the filters."), 13, second: true);
-        hint.TextWrapping = TextWrapping.Wrap;
-        hint.TextAlignment = TextAlignment.Center;
-        hint.HorizontalAlignment = HorizontalAlignment.Center;
         var clear = new Button { Content = Strings.T("Clear filters"), HorizontalAlignment = HorizontalAlignment.Center };
         clear.Click += (_, _) => FilterFind(() =>
         {
             _findSender = _findSenderName = "";
             _findDays = 0;
         });
-        _findNoneFilters = new StackPanel { Spacing = 14, Children = { hint, clear } };
+        _findNoneFilters = new StackPanel { Margin = new Thickness(0, 8, 0, 0), Children = { clear } };
         FrameworkElement magnifier = FluentIcons.Make(FluentIcons.Search, 28, Theme.Brush("TextFillColorSecondaryBrush"));
         magnifier.Margin = new Thickness(0, 0, 0, 6);
         magnifier.HorizontalAlignment = HorizontalAlignment.Center;

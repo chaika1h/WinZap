@@ -301,13 +301,6 @@ public sealed partial class MainWindow
                 Content = NotesText(update.Notes),
             });
         }
-        panel.Children.Add(new TextBlock
-        {
-            Text = Strings.T("WinZap closes for a moment and opens again by itself."),
-            Style = Res<Style>("CaptionTextBlockStyle"),
-            Foreground = Res<Brush>("TextFillColorSecondaryBrush"),
-            TextWrapping = TextWrapping.Wrap,
-        });
         var install = new Button
         {
             Content = Strings.T("Restart and update"),

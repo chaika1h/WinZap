@@ -1163,7 +1163,7 @@ public sealed partial class MainWindow
     {
         _gifKeyWhy.Text = rejected
             ? Strings.T("This GIPHY API key was rejected. Create a free key at developers.giphy.com and paste it here.")
-            : Strings.T("GIF search needs a GIPHY API key. Create a free key at developers.giphy.com and paste it here. It is saved in your settings.");
+            : Strings.T("GIF search needs a GIPHY API key. Create a free key at developers.giphy.com and paste it here.");
         _gifKeyAsk.Visibility = ask ? Visibility.Visible : Visibility.Collapsed;
         _gifScroll.Visibility = ask ? Visibility.Collapsed : Visibility.Visible;
     }
@@ -1383,7 +1383,7 @@ public sealed partial class MainWindow
             }
             if (_gifOffset == 0)
             {
-                GifHint(_gifQuery.Length > 0 ? Strings.T("No GIFs found.") : Strings.T("Search for a GIF or browse trending results."));
+                GifHint(Strings.T("No GIFs found."));
             }
         }
         catch (Exception error)
@@ -1716,17 +1716,9 @@ public sealed partial class MainWindow
             Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedRight,
             FlyoutPresenterStyle = PanelSurface(10, 4),
         };
-        void Add(string icon, string title, string what, Action make)
+        void Add(string icon, string title, Action make)
         {
-            var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            words.Children.Add(new TextBlock { Text = title, FontSize = 14 });
-            words.Children.Add(new TextBlock
-            {
-                Text = what,
-                FontSize = 12,
-                Foreground = Res<Brush>("TextFillColorSecondaryBrush"),
-                TextTrimming = TextTrimming.CharacterEllipsis,
-            });
+            var words = new TextBlock { Text = title, FontSize = 14, VerticalAlignment = VerticalAlignment.Center };
             var face = new Grid { ColumnSpacing = 12 };
             face.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             face.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -1734,7 +1726,7 @@ public sealed partial class MainWindow
             line.Stroke = Res<Brush>("TextFillColorPrimaryBrush");
             Grid.SetColumn(words, 1);
             face.Children.Add(words);
-            Button row = PanelTab.Quiet(face, 52, 6);
+            Button row = PanelTab.Quiet(face, 40, 6);
             row.Padding = new Thickness(10, 0, 10, 0);
             row.HorizontalAlignment = HorizontalAlignment.Stretch;
             row.HorizontalContentAlignment = HorizontalAlignment.Stretch;
@@ -1747,9 +1739,9 @@ public sealed partial class MainWindow
             };
             rows.Children.Add(row);
         }
-        Add(PanelIcons.Photo, Strings.T("From a photo"), Strings.T("Crop it, or fit all of it in"), () => _ = OpenStickerMakerAsync(StickerPickerKind.Photo));
-        Add(PanelIcons.Video, Strings.T("From a video or GIF"), Strings.T("Animated, with sound if you like"), () => _ = OpenStickerMakerAsync(StickerPickerKind.Animated));
-        Add(PanelIcons.Clipboard, Strings.T("From clipboard"), Strings.T("The picture you copied"), () => _ = OpenStickerMakerFromClipboardAsync());
+        Add(PanelIcons.Photo, Strings.T("From a photo"), () => _ = OpenStickerMakerAsync(StickerPickerKind.Photo));
+        Add(PanelIcons.Video, Strings.T("From a video or GIF"), () => _ = OpenStickerMakerAsync(StickerPickerKind.Animated));
+        Add(PanelIcons.Clipboard, Strings.T("From clipboard"), () => _ = OpenStickerMakerFromClipboardAsync());
         flyout.Opened += (_, _) => ThemeFlyoutSurface(rows);
         flyout.ShowAt(anchor);
     }
@@ -1945,7 +1937,7 @@ public sealed partial class MainWindow
             : !_stickersLoaded ? Strings.T("Loading your stickers…")
             : _shelf switch
             {
-                Shelf.Favourites => Strings.T("Right-click any sticker to add it to your favorites. They stay in sync with your phone."),
+                Shelf.Favourites => Strings.T("Right-click any sticker to add it to your favorites."),
                 Shelf.Received => Strings.T("Stickers people send you appear here."),
                 _ => Strings.T("Stickers you send appear here."),
             };

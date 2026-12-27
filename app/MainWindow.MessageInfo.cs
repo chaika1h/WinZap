@@ -780,7 +780,7 @@ public sealed partial class MainWindow
             }
             // Done, but who knows when.
             bool unknown = now.Exists(step => step.Done && step.At == 0);
-            _note!.Text = unknown ? Strings.T("WinZap has this message's ticks but not their times: they came with the chat history from your phone, or before WinZap started keeping them.") : "";
+            _note!.Text = unknown ? Strings.T("The times aren't known: they came before WinZap started keeping them.") : "";
             _note.Visibility = unknown ? Visibility.Visible : Visibility.Collapsed;
         }
 

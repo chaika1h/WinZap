@@ -387,7 +387,6 @@ public sealed partial class MainWindow
                 await ShowRemindersDialogAsync();
                 page.Ask();
             }, value: () => _settings.Reminders.Count > 0 ? _settings.Reminders.Count.ToString() : ""));
-        page.End(Strings.T("Windows' Do not disturb and your muted chats apply here too."));
     }
 
     /// <summary>A notification as the settings under it make them.</summary>

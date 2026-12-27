@@ -34,7 +34,7 @@ internal sealed class SecurityCodeWindow
         _name = name;
 
         TextBlock what = InfoPieces.Words(
-            Strings.F($"{name} finds the same numbers on their phone, in your chat's info under Encryption. Compare them side by side, or read them out in a call: if they are the same, only the two of you can read your messages and hear your calls."),
+            Strings.F($"{name} sees the same numbers in your chat's info, under Encryption. If they match, only the two of you can read your messages and hear your calls."),
             13.5, second: true);
         what.TextWrapping = TextWrapping.Wrap;
         what.TextTrimming = TextTrimming.None;

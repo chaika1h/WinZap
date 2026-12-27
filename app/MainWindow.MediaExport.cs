@@ -85,12 +85,6 @@ public sealed partial class MainWindow
             Width = 380,
             Children =
             {
-                new TextBlock
-                {
-                    Text = Strings.F($"Choose what to export from {chatName}:"),
-                    TextWrapping = TextWrapping.Wrap,
-                    Margin = new Thickness(0, 0, 0, 4),
-                },
                 photosCheck,
                 videosCheck,
                 docsCheck,

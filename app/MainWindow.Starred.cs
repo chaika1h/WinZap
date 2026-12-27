@@ -532,11 +532,6 @@ public sealed partial class MainWindow
             XamlRoot = xamlRoot,
             RequestedTheme = Theme.Current,
             Title = view.Chat.Length == 0 ? Strings.T("Unstar all messages?") : Strings.T("Unstar all messages in this chat?"),
-            Content = new TextBlock
-            {
-                Text = Strings.T("The messages stay in their chats; only their stars are removed."),
-                TextWrapping = TextWrapping.Wrap,
-            },
             PrimaryButtonText = Strings.T("Unstar all"),
             CloseButtonText = Strings.T("Cancel"),
             DefaultButton = ContentDialogButton.Close,

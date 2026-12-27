@@ -313,7 +313,7 @@ public sealed partial class MainWindow
         body.Children.Add(custom.When);
         body.Children.Add(new TextBlock
         {
-            Text = Strings.T("Sends automatically at the chosen time while WinZap is open and connected."),
+            Text = Strings.T("WinZap has to be open and connected then."),
             Style = Res<Style>("CaptionTextBlockStyle"),
             Foreground = Res<Brush>("TextFillColorSecondaryBrush"),
             TextWrapping = TextWrapping.Wrap,

@@ -107,7 +107,7 @@ public sealed partial class MainWindow
         var play = new SoundPlay(this, page, () => "default", (key, ended) => PlayNotificationSound(key, group: false, preview: true, ended));
         page.Card("sound",
             page.Row("microphone", SettingsPage.Side(14, meter.View, microphone.View),
-                under: () => heard ? SettingsIndex.Of("microphone").Under : Strings.T("It couldn't be used. In Windows' settings, Privacy & security > Microphone, allow desktop apps to use it.")).View,
+                under: () => heard ? "" : Strings.T("It couldn't be used. In Windows' settings, Privacy & security > Microphone, allow desktop apps to use it.")).View,
             page.Row("speaker", SettingsPage.Side(4, speaker.View, play.View)).View);
 
         page.Card("videocalls", VideoCodecRows(page));
@@ -121,8 +121,8 @@ public sealed partial class MainWindow
         languages.Insert(0, page.Pick("autotext", () => where, () => _settings.TranscribeIn, TranscribeIn,
             under: () => _settings.TranscribeIn.Length > 0 && !VoiceTranscriber.IsReady
                 ? Strings.T("It needs one of the languages below.")
-                : SettingsIndex.Of("autotext").Under));
-        languages.Add(SettingsPage.Foot(Strings.T("Done on this computer; the audio isn't sent anywhere. Many voice messages at once can keep the processor busy.")));
+                : ""));
+        languages.Add(SettingsPage.Foot(Strings.T("Done on this computer.")));
         page.Card("transcribe", languages.ToArray());
     }
 

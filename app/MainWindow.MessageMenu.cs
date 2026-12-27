@@ -594,7 +594,6 @@ public sealed partial class MainWindow
             SelectedIndex = 1,
         };
         var content = new StackPanel { Spacing = 12 };
-        content.Children.Add(new TextBlock { Text = Strings.T("You can unpin at any time."), TextWrapping = TextWrapping.Wrap });
         content.Children.Add(choices);
         var dialog = new ContentDialog
         {
@@ -633,9 +632,7 @@ public sealed partial class MainWindow
             XamlRoot = Content.XamlRoot,
             RequestedTheme = Theme.Current,
             Title = messages.Count == 1 ? Strings.T("Delete message?") : Strings.F($"Delete {messages.Count} messages?"),
-            Content = everyone
-                ? Strings.T("Deleting for everyone removes it from the chat for everyone in it.")
-                : Strings.T("It will be deleted here and on your other devices."),
+            Content = everyone ? null : Strings.T("It will be deleted here and on your other devices."),
             PrimaryButtonText = everyone ? Strings.T("Delete for everyone") : Strings.T("Delete for me"),
             SecondaryButtonText = everyone ? Strings.T("Delete for me") : "",
             CloseButtonText = Strings.T("Cancel"),

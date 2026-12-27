@@ -215,7 +215,7 @@ public sealed partial class MainWindow
     {
         var body = new TextBlock
         {
-            Text = Strings.T("Keep WhatsApp open on your phone while older messages sync. Check your phone to see your full chat history."),
+            Text = Strings.T("Keep WhatsApp open on your phone while older messages sync."),
             TextWrapping = TextWrapping.Wrap,
         };
         await HeadedDialog.AskAsync(HeadedDialog.Make(Content.XamlRoot, Strings.T("Syncing older messages"), body));

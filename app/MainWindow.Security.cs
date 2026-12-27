@@ -21,7 +21,7 @@ public sealed partial class MainWindow
         var text = new TextBlock { TextWrapping = TextWrapping.Wrap };
         text.Inlines.Add(new Run
         {
-            Text = Strings.T("End-to-end encryption keeps your personal messages and calls between you and the people you choose. No one outside of the chat, not even WhatsApp, can read, listen to, or share them. This includes your text and voice messages, audio and video calls, photos, videos and documents, location sharing and status updates. "),
+            Text = Strings.T("No one outside this chat, not even WhatsApp, can read, listen to or share what is sent in it. "),
         });
         var link = new Hyperlink { NavigateUri = new Uri("https://www.whatsapp.com/security"), UnderlineStyle = UnderlineStyle.None };
         link.Inlines.Add(new Run { Text = Strings.T("Learn more"), FontWeight = FontWeights.SemiBold });

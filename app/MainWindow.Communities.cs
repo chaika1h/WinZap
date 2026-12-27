@@ -521,7 +521,7 @@ public sealed partial class MainWindow
         if (rows.Count == 0 && _communitiesKnown)
         {
             rows.Add(all.Count == 0
-                ? NothingThere("none", Strings.T("You have no communities yet"), Strings.T("A community also shows up here once you join one of its groups."))
+                ? NothingThere("none", Strings.T("You have no communities yet"), "")
                 : NothingThere("not found", "", Strings.T("No community or group by that name")));
         }
         _communityListRows.Show(rows);
@@ -1112,7 +1112,7 @@ public sealed partial class MainWindow
         var body = new StackPanel { Spacing = 16, MaxWidth = 460 };
         body.Children.Add(new TextBlock
         {
-            Text = Strings.T("No one in this chat will see that you muted it. You'll still be notified if you're mentioned."),
+            Text = Strings.T("You'll still be notified if you're mentioned."),
             TextWrapping = TextWrapping.Wrap,
             Foreground = Res<Brush>("TextFillColorSecondaryBrush"),
         });
