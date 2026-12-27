@@ -168,7 +168,7 @@ cargo test --locked --manifest-path core/Cargo.toml
 The installers in the releases are built by [GitHub Actions](.github/workflows/build.yml), and GitHub vouches for the commit each was built from. With [its CLI](https://cli.github.com):
 
 ```powershell
-gh attestation verify WinZap-Setup-0.16.1.exe --repo chaika1h/WinZap
+gh attestation verify WinZap-Setup-0.16.2.exe --repo chaika1h/WinZap
 ```
 
 ### Where things are
