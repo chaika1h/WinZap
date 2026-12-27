@@ -1936,7 +1936,7 @@ enum Input {
         path: String,
         wav: String,
     },
-    /// Fires after bulk history queues stay idle to rebuild FTS5 and finalize progress.
+    /// Fires after bulk history queues stay idle to finalize progress.
     HistoryIdleCheck(u64),
 }
 
@@ -2222,6 +2222,9 @@ struct Engine {
     history_saw_full_100: bool,
     /// Monotonic token invalidating stale `HistoryIdleCheck` timers whenever new history arrives.
     history_idle_gen: u64,
+    /// Putting messages in the search index failed (a full disk): not tried
+    /// again until more history comes, or the next start.
+    index_failed: bool,
     history_decoded_tx: mpsc::UnboundedSender<DecodedHistory>,
     history_decoded_rx: Option<mpsc::UnboundedReceiver<DecodedHistory>>,
 }
@@ -2264,9 +2267,12 @@ struct HistorySliceItem {
 const AROUND_BEFORE: u32 = 60;
 const AROUND_AFTER: u32 = 60;
 const HISTORY_SLICE: usize = 1000;
-/// Quiet wait after local history queues drain before leaving bulk FTS mode
-/// and finalizing a RECENT-only sync.
+/// Quiet wait after local history queues drain before finalizing a
+/// RECENT-only sync.
 const HISTORY_IDLE_SECS: u64 = 8;
+/// Messages put in the search index in one turn of the loop, once a history
+/// is stored: what is asked for meanwhile waits for no more than these.
+const INDEX_ROWS: u32 = 1000;
 /// Media downloads at once: wide enough that an album and surrounding photos
 /// finish together without stalling on slow peers.
 const MEDIA_DOWNLOADS: usize = 8;
@@ -2466,6 +2472,7 @@ impl Engine {
             history_saw_recent_100: false,
             history_saw_full_100: false,
             history_idle_gen: 0,
+            index_failed: false,
             history_decoded_tx,
             history_decoded_rx: Some(history_decoded_rx),
         }
@@ -2487,7 +2494,9 @@ impl Engine {
             // 3. Interactive task completions (media, avatars, details, calls)
             // 4. Newly decoded history chunk ready for slicing
             // 5. One slice of bulk history import (never starves media/UI)
+            // 6. Some of its messages into the search index
             let has_history_slice = !self.history_slices.is_empty();
+            let index_waits = self.store.index_behind() && !self.index_failed;
             let input = tokio::select! {
                 biased;
                 command = commands.recv() => match command {
@@ -2503,6 +2512,10 @@ impl Engine {
                 }
                 _ = std::future::ready(()), if has_history_slice => {
                     self.process_next_history_slice();
+                    continue;
+                }
+                _ = std::future::ready(()), if index_waits => {
+                    self.index_history();
                     continue;
                 }
             };
@@ -2979,7 +2992,7 @@ impl Engine {
                 Input::HistoryIdleCheck(idle_gen) => self.on_history_idle_check(idle_gen),
             }
         }
-        self.finish_history_bulk_mode();
+        self.history_settled();
         self.stop_bot().await;
     }
 
@@ -4838,10 +4851,12 @@ impl Engine {
         use wa::history_sync::HistorySyncType as Sync;
         self.history_idle_gen = self.history_idle_gen.wrapping_add(1);
         if matches!(decoded.sync_type, Some(Sync::RECENT | Sync::FULL))
-            && let Err(error) = self.store.set_bulk_import(true)
+            && let Err(error) = self.store.let_index_wait()
         {
-            log::warn!("could not enter bulk history import mode: {error}");
+            // Then each message is put in the search index as it is stored.
+            log::warn!("the search index doesn't wait for the history: {error}");
         }
+        self.index_failed = false;
         self.history_chunk_started = Some(Instant::now());
         self.history_chunk_msgs = decoded.msg_count;
         self.history_chunk_start_percent = self.history_last_percent;
@@ -4940,9 +4955,11 @@ impl Engine {
                 started.elapsed().as_millis()
             );
         }
-        // Defer false-creation cleanup to bulk mode exit so we scan once at
-        // the end of bulk sync instead of after every chunk.
-        if self.history_saw_group_create && !self.store.is_bulk_import() {
+        // Defer false-creation cleanup to the end of the bulk sync so we scan
+        // once instead of after every chunk.
+        if self.history_saw_group_create
+            && !matches!(item.sync_type, Some(Sync::RECENT | Sync::FULL))
+        {
             self.history_saw_group_create = false;
             // A group's creation that wasn't ours, in groups we joined.
             let _ = self.store.drop_false_creations();
@@ -5018,21 +5035,27 @@ impl Engine {
             || self.history_next_decoded.is_some()
     }
 
-    fn finish_history_bulk_mode(&mut self) {
-        if self.history_saw_group_create {
-            self.history_saw_group_create = false;
-            let _ = self.store.drop_false_creations();
-        }
-        if self.store.is_bulk_import() {
-            let started = Instant::now();
-            match self.store.set_bulk_import(false) {
-                Ok(()) => log::info!(
-                    "history bulk import finished; FTS5 rebuilt in {}ms",
-                    started.elapsed().as_millis()
-                ),
-                Err(error) => log::warn!("history FTS5 rebuild failed: {error}"),
+    /// Some more of a stored history into the search index.
+    fn index_history(&mut self) {
+        match self.store.index_more(INDEX_ROWS) {
+            Ok(true) => {}
+            Ok(false) => log::info!("the search index has the whole history"),
+            Err(error) => {
+                self.index_failed = true;
+                log::warn!("the history isn't all in the search index: {error}");
             }
         }
+    }
+
+    /// The history has stopped coming: what is looked at once, after it all.
+    /// Returns whether chats may have changed by it.
+    fn history_settled(&mut self) -> bool {
+        let saw = std::mem::take(&mut self.history_saw_group_create);
+        if saw {
+            // A group's creation that wasn't ours, in groups we joined.
+            let _ = self.store.drop_false_creations();
+        }
+        saw
     }
 
     fn maybe_finish_history(&mut self) {
@@ -5040,7 +5063,7 @@ impl Engine {
             return;
         }
         if self.history_saw_full_100 {
-            self.finish_history_bulk_mode();
+            self.history_settled();
             self.history_saw_recent = false;
             self.history_saw_recent_100 = false;
             self.history_saw_full_100 = false;
@@ -5053,7 +5076,7 @@ impl Engine {
             });
             return;
         }
-        if self.store.is_bulk_import() || self.history_saw_recent_100 {
+        if self.history_saw_group_create || self.history_saw_recent_100 {
             self.history_idle_gen = self.history_idle_gen.wrapping_add(1);
             let idle_gen = self.history_idle_gen;
             let inputs = self.inputs.clone();
@@ -5070,9 +5093,7 @@ impl Engine {
         if idle_gen != self.history_idle_gen || self.history_busy() {
             return;
         }
-        let was_bulk = self.store.is_bulk_import();
-        self.finish_history_bulk_mode();
-        if was_bulk {
+        if self.history_settled() {
             self.emit_chats();
         }
         if self.history_saw_recent_100 {
@@ -5813,6 +5834,7 @@ impl Engine {
         self.history_saw_recent_100 = false;
         self.history_saw_full_100 = false;
         self.history_idle_gen = self.history_idle_gen.wrapping_add(1);
+        self.index_failed = false;
         self.common_waiting.clear();
         self.read_elsewhere = ReadElsewhere::default();
         self.played_here.clear();
@@ -7332,11 +7354,11 @@ mod tests {
             progress: Some(99),
             generation: engine.history_gen,
         });
-        assert!(!engine.store.is_bulk_import());
+        assert!(!engine.store.index_behind());
         engine.process_next_history_slice();
         assert_eq!(sync_events(), vec![(100, "bootstrap".to_owned())]);
 
-        // 2. Multi-slice RECENT chunk enables bulk import and interpolates smoothly up to 35%.
+        // 2. Multi-slice RECENT chunk leaves the search index for later and interpolates smoothly up to 35%.
         engine.load_decoded_history(DecodedHistory {
             slices: vec![wa::HistorySync::default(), wa::HistorySync::default()],
             msg_count: 2,
@@ -7345,7 +7367,7 @@ mod tests {
             progress: Some(100),
             generation: engine.history_gen,
         });
-        assert!(engine.store.is_bulk_import());
+        assert!(engine.store.index_behind());
         engine.process_next_history_slice();
         engine.process_next_history_slice();
         assert_eq!(
@@ -7390,7 +7412,8 @@ mod tests {
         );
         assert!(engine.history_saw_full_100);
 
-        // 4. When the trailing decode finishes empty and queue goes idle, bulk mode ends and 100% emits.
+        // 4. When the trailing decode finishes empty and queue goes idle, 100% emits: the
+        // search index doesn't hold it up, and has the history once its turn comes.
         engine.on_history_decoded(DecodedHistory {
             slices: Vec::new(),
             msg_count: 0,
@@ -7410,8 +7433,10 @@ mod tests {
                 (100, "full".to_owned()),
             ]
         );
-        assert!(!engine.store.is_bulk_import());
         assert!(!engine.history_saw_full_100);
+        assert!(engine.store.index_behind());
+        engine.index_history();
+        assert!(!engine.store.index_behind());
 
         // 5. A RECENT-only sync finishes cleanly once the idle timer fires.
         engine.load_decoded_history(DecodedHistory {
@@ -7423,10 +7448,8 @@ mod tests {
             generation: engine.history_gen,
         });
         engine.process_next_history_slice();
-        assert!(engine.store.is_bulk_import());
         let idle_gen = engine.history_idle_gen;
         engine.on_history_idle_check(idle_gen);
-        assert!(!engine.store.is_bulk_import());
         assert_eq!(sync_events().last(), Some(&(100, "recent".to_owned())));
     }
 

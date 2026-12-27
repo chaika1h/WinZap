@@ -580,7 +580,46 @@ pub struct AddMessageHints {
 
 pub struct Store {
     db: Connection,
-    bulk_import: std::cell::Cell<bool>,
+    /// The last row the search index has, while it is behind (see
+    /// [`Store::let_index_wait`]); none when it has them all.
+    index_upto: std::cell::Cell<Option<i64>>,
+}
+
+/// Where [`Store::index_upto`] is kept, for the next start.
+const INDEX_UPTO: &str = "fts_upto";
+
+/// What keeps the search index as the messages are: all of them, or only
+/// those up to a row. The ones after it aren't in the index, and taking out
+/// what isn't in it is an error that undoes the whole change.
+fn index_triggers(upto: Option<i64>) -> String {
+    let only = |row: &str| match upto {
+        Some(upto) => format!("WHEN {row}.rowid <= {upto} "),
+        None => String::new(),
+    };
+    let (new, old) = (only("new"), only("old"));
+    let put = "INSERT INTO messages_fts(rowid, text, caption, file_name)
+               VALUES (new.rowid, new.text, new.caption, new.file_name);";
+    let take = "INSERT INTO messages_fts(messages_fts, rowid, text, caption, file_name)
+                VALUES ('delete', old.rowid, old.text, old.caption, old.file_name);";
+    format!(
+        "DROP TRIGGER IF EXISTS messages_fts_ai;
+         DROP TRIGGER IF EXISTS messages_fts_ad;
+         DROP TRIGGER IF EXISTS messages_fts_au;
+         CREATE TRIGGER messages_fts_ai AFTER INSERT ON messages {new}BEGIN {put} END;
+         CREATE TRIGGER messages_fts_ad AFTER DELETE ON messages {old}BEGIN {take} END;
+         CREATE TRIGGER messages_fts_au AFTER UPDATE OF text, caption, file_name ON messages {old}
+         BEGIN {take} {put} END;"
+    )
+}
+
+/// The index made anew of the messages there are, and following them all.
+fn index_anew() -> String {
+    format!(
+        "INSERT INTO messages_fts(messages_fts) VALUES('rebuild');
+         DELETE FROM meta WHERE key IN ('{INDEX_UPTO}', 'fts_dirty');
+         {}",
+        index_triggers(None)
+    )
 }
 
 /// A message as a chat shows it, read by `shown_message`: the columns of
@@ -1055,6 +1094,7 @@ impl Store {
                 row.get(0)
             })
             .optional()?;
+        // Left by a build that made the whole index anew after a history.
         let fts_dirty: Option<String> = db
             .query_row(
                 "SELECT value FROM meta WHERE key = 'fts_dirty'",
@@ -1063,72 +1103,126 @@ impl Store {
             )
             .optional()?;
         if fts_ready.as_deref() != Some("1") || fts_dirty.as_deref() == Some("1") {
-            db.execute_batch(
+            db.execute_batch(&format!(
                 "BEGIN IMMEDIATE;
-                 INSERT INTO messages_fts(messages_fts) VALUES('rebuild');
+                 {}
                  INSERT OR REPLACE INTO meta (key, value) VALUES ('fts5_v1', '1');
-                 DELETE FROM meta WHERE key = 'fts_dirty';
                  COMMIT;",
-            )?;
+                index_anew()
+            ))?;
         }
-        Ok(Self {
+        let store = Self {
             db,
-            bulk_import: std::cell::Cell::new(false),
-        })
+            index_upto: std::cell::Cell::new(None),
+        };
+        if let Some(upto) = store.meta(INDEX_UPTO).and_then(|row| row.parse().ok()) {
+            // WinZap was closed while a history came in: on from there.
+            store.index_upto.set(Some(upto));
+            store.pace_for_history(true);
+        }
+        Ok(store)
     }
 
-    /// Whether bulk history import mode is currently active (FTS5 triggers
-    /// paused for a single deferred rebuild).
-    pub fn is_bulk_import(&self) -> bool {
-        self.bulk_import.get()
+    // --- the search index, behind while a history comes in ------------------
+    //
+    // Putting each message of a long history in the index as it comes takes
+    // most of the time it takes to store it. So the index waits: it follows
+    // the messages it has (their edits and deletions too), and the new ones,
+    // which all come after them, are put in a few at a time when there is
+    // nothing else to do. It is right at any moment, whatever stops it.
+
+    /// Some messages aren't in the search index yet.
+    pub fn index_behind(&self) -> bool {
+        self.index_upto.get().is_some()
     }
 
-    /// Toggles bulk history import mode. While active, the `messages_fts`
-    /// trigram triggers are disabled, a persistent `fts_dirty` marker is set
-    /// so any crash rebuilds the index on next startup, and the SQLite page
-    /// cache and WAL autocheckpoint thresholds are raised. Leaving bulk mode
-    /// re-enables triggers, rebuilds `messages_fts` in a single sequential
-    /// pass, clears `fts_dirty`, and restores normal memory/WAL settings.
-    pub fn set_bulk_import(&self, active: bool) -> Result<()> {
-        if active == self.bulk_import.get() {
+    /// From here on new messages are left out of the index, until
+    /// [`Store::index_more`] has put them all in.
+    pub fn let_index_wait(&self) -> Result<()> {
+        if self.index_behind() {
             return Ok(());
         }
-        use rusqlite::config::DbConfig;
-        if active {
-            self.db.execute(
-                "INSERT OR REPLACE INTO meta (key, value) VALUES ('fts_dirty', '1')",
-                [],
-            )?;
+        let upto: i64 =
             self.db
-                .set_db_config(DbConfig::SQLITE_DBCONFIG_ENABLE_TRIGGER, false)?;
-            let _ = self
-                .db
-                .execute_batch("PRAGMA cache_size = -64000; PRAGMA wal_autocheckpoint = 10000;");
-            self.bulk_import.set(true);
-            return Ok(());
-        }
-        self.db
-            .set_db_config(DbConfig::SQLITE_DBCONFIG_ENABLE_TRIGGER, true)?;
-        let rebuilt = (|| -> Result<()> {
-            self.db.execute_batch(
-                "BEGIN IMMEDIATE;
-                 INSERT INTO messages_fts(messages_fts) VALUES('rebuild');
-                 DELETE FROM meta WHERE key = 'fts_dirty';
-                 COMMIT;",
+                .query_row("SELECT COALESCE(MAX(rowid), 0) FROM messages", [], |row| {
+                    row.get(0)
+                })?;
+        self.all_or_nothing(|| {
+            self.db.execute_batch(&index_triggers(Some(upto)))?;
+            self.set_meta(INDEX_UPTO, &upto.to_string())
+        })?;
+        self.index_upto.set(Some(upto));
+        self.pace_for_history(true);
+        Ok(())
+    }
+
+    /// Puts the next `rows` messages in the index. Returns whether there are
+    /// more; when not, the index follows every message again.
+    pub fn index_more(&self, rows: u32) -> Result<bool> {
+        let Some(upto) = self.index_upto.get() else {
+            return Ok(false);
+        };
+        let reached = self.all_or_nothing(|| {
+            let next: Option<i64> = self.db.query_row(
+                "SELECT MAX(rowid) FROM
+                     (SELECT rowid FROM messages WHERE rowid > ?1 ORDER BY rowid LIMIT ?2)",
+                params![upto, rows],
+                |row| row.get(0),
             )?;
-            Ok(())
-        })();
-        if rebuilt.is_err() {
-            let _ = self.db.execute_batch("ROLLBACK;");
+            if let Some(next) = next {
+                self.db.execute(
+                    "INSERT INTO messages_fts(rowid, text, caption, file_name)
+                     SELECT rowid, text, caption, file_name FROM messages
+                     WHERE rowid > ?1 AND rowid <= ?2",
+                    params![upto, next],
+                )?;
+                let more: bool = self.db.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM messages WHERE rowid > ?1)",
+                    [next],
+                    |row| row.get(0),
+                )?;
+                if more {
+                    self.db.execute_batch(&index_triggers(Some(next)))?;
+                    self.set_meta(INDEX_UPTO, &next.to_string())?;
+                    return Ok(Some(next));
+                }
+            }
+            self.db.execute_batch(&index_triggers(None))?;
+            self.db
+                .execute("DELETE FROM meta WHERE key = ?1", [INDEX_UPTO])?;
+            Ok(None)
+        })?;
+        self.index_upto.set(reached);
+        if reached.is_none() {
+            self.pace_for_history(false);
         }
-        let _ = self.db.execute_batch(
+        Ok(reached.is_some())
+    }
+
+    /// More memory and fewer checkpoints while a history is stored; given
+    /// back after it.
+    fn pace_for_history(&self, on: bool) {
+        let _ = self.db.execute_batch(if on {
+            "PRAGMA cache_size = -64000; PRAGMA wal_autocheckpoint = 10000;"
+        } else {
             "PRAGMA wal_autocheckpoint = 1000;
              PRAGMA cache_size = -16000;
              PRAGMA wal_checkpoint(PASSIVE);
-             PRAGMA shrink_memory;",
-        );
-        self.bulk_import.set(false);
-        rebuilt
+             PRAGMA shrink_memory;"
+        });
+    }
+
+    /// Several changes as one: all of them made, or, on an error, none.
+    fn all_or_nothing<T>(&self, change: impl FnOnce() -> Result<T>) -> Result<T> {
+        self.db.execute_batch("BEGIN IMMEDIATE")?;
+        let made = change().and_then(|made| {
+            self.db.execute_batch("COMMIT")?;
+            Ok(made)
+        });
+        if made.is_err() {
+            let _ = self.db.execute_batch("ROLLBACK");
+        }
+        made
     }
 
     /// "You created group" in a group we joined later: the phone's history
@@ -1152,28 +1246,28 @@ impl Store {
         let _ = self.db.execute_batch("PRAGMA shrink_memory;");
     }
 
+    /// Everything goes, or, on an error, nothing: half of an account's
+    /// messages must not be left for the next one linked here.
     pub fn clear(&self) -> Result<()> {
-        if self.bulk_import.get() {
-            use rusqlite::config::DbConfig;
-            let _ = self
-                .db
-                .set_db_config(DbConfig::SQLITE_DBCONFIG_ENABLE_TRIGGER, true);
-            let _ = self
-                .db
-                .execute_batch("PRAGMA wal_autocheckpoint = 1000; PRAGMA cache_size = -16000;");
-            self.bulk_import.set(false);
+        self.all_or_nothing(|| {
+            // The index follows none of it: it is made anew after.
+            self.db.execute_batch(&index_triggers(Some(-1)))?;
+            self.db.execute_batch(
+                "DELETE FROM chats; DELETE FROM messages; DELETE FROM names; DELETE FROM aliases;
+                 DELETE FROM contacts; DELETE FROM meta WHERE key NOT IN ('history_days', 'fts5_v1'); DELETE FROM group_receipts;
+                 DELETE FROM avatars; DELETE FROM calls; DELETE FROM groups;
+                 DELETE FROM labels; DELETE FROM label_chats; DELETE FROM reactions;
+                 DELETE FROM member_labels; DELETE FROM chat_details;
+                 DELETE FROM favorite_stickers; DELETE FROM sticker_files; DELETE FROM dead_stickers; DELETE FROM abouts;
+                 DELETE FROM chat_parents; DELETE FROM poll_votes; DELETE FROM edit_ids;
+                 DELETE FROM pending_read_receipts; DELETE FROM star_marks; DELETE FROM gone_messages;",
+            )?;
+            self.db.execute_batch(&index_anew())?;
+            Ok(())
+        })?;
+        if self.index_upto.replace(None).is_some() {
+            self.pace_for_history(false);
         }
-        self.db.execute_batch(
-            "DELETE FROM chats; DELETE FROM messages; DELETE FROM names; DELETE FROM aliases;
-             DELETE FROM contacts; DELETE FROM meta WHERE key NOT IN ('history_days', 'fts5_v1'); DELETE FROM group_receipts;
-             DELETE FROM avatars; DELETE FROM calls; DELETE FROM groups;
-             DELETE FROM labels; DELETE FROM label_chats; DELETE FROM reactions;
-             DELETE FROM member_labels; DELETE FROM chat_details;
-             DELETE FROM favorite_stickers; DELETE FROM sticker_files; DELETE FROM dead_stickers; DELETE FROM abouts;
-             DELETE FROM chat_parents; DELETE FROM poll_votes; DELETE FROM edit_ids;
-             DELETE FROM pending_read_receipts; DELETE FROM star_marks; DELETE FROM gone_messages;
-             INSERT INTO messages_fts(messages_fts) VALUES('rebuild');",
-        )?;
         Ok(())
     }
 
@@ -4584,9 +4678,8 @@ impl Store {
         let short = needle.chars().count() < 3;
         // A query with a combining dot of its own is looked for in each
         // message too: the index has it as a letter, `needle` doesn't.
-        // While bulk history sync defers FTS5 trigram indexing, fall back to
-        // direct scanning so search stays accurate without forcing a rebuild.
-        let use_fts = !self.bulk_import.get() && !short && !query.contains('\u{0307}');
+        // So it is while the index is behind.
+        let use_fts = !self.index_behind() && !short && !query.contains('\u{0307}');
         let mut asked = String::new();
         let mut mentioning = "[]".to_owned();
         let found_by_words = if use_fts {
@@ -5146,9 +5239,11 @@ impl Store {
                 [],
             );
             // Rebuild FTS5 index so all restored messages are immediately searchable.
-            self.db
-                .execute_batch("INSERT INTO messages_fts(messages_fts) VALUES('rebuild');")?;
+            self.db.execute_batch(&index_anew())?;
             self.db.execute_batch("COMMIT;")?;
+            if self.index_upto.replace(None).is_some() {
+                self.pace_for_history(false);
+            }
             Ok((added_messages, added_chats))
         })();
 
@@ -8504,101 +8599,206 @@ mod tests {
         assert_eq!(calls[0].peer, pn);
     }
 
-    #[test]
-    fn bulk_import_defers_fts_and_recovers_on_reopen() {
-        let dir = std::env::temp_dir().join(format!(
-            "winzap-bulk-fts-test-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
-        let db_path = dir.join("archive.db");
-        let chat = "905551112233@s.whatsapp.net";
-
-        // 1. Insert during bulk mode; search still works via direct fallback; simulate crash before exit.
-        {
-            let store = Store::open(&db_path).unwrap();
-            store.touch_chat(chat, Some("Alice"), 100, 0).unwrap();
-            store.set_bulk_import(true).unwrap();
-            assert!(store.is_bulk_import());
-            let hints = store.add_message_hints();
-            assert!(!hints.has_gone && !hints.has_waiting && !hints.has_stars);
-            store.begin().unwrap();
-            store
-                .add_message_with_hints(
-                    &Message {
-                        id: "m1".to_owned(),
-                        chat: chat.to_owned(),
-                        ts: 100,
-                        kind: "text".to_owned(),
-                        text: "quarterly budget report".to_owned(),
-                        ..Message::default()
-                    },
-                    hints,
-                )
-                .unwrap();
-            store.commit().unwrap();
-            // Even while FTS5 triggers are paused, search falls back cleanly.
-            let found = store
-                .search("budget", Some(chat), 10, |t, _| t.to_owned())
-                .unwrap();
-            assert_eq!(found.len(), 1);
-            assert_eq!(found[0].1, "m1");
-            // Drop without leaving bulk mode to simulate a hard crash mid-sync.
-        }
-
-        // 2. Reopening sees `fts_dirty = '1'` and rebuilds FTS5 automatically.
-        {
-            let store = Store::open(&db_path).unwrap();
-            assert!(!store.is_bulk_import());
-            assert_eq!(store.meta("fts_dirty"), None);
-            let found = store
-                .search("budget", Some(chat), 10, |t, _| t.to_owned())
-                .unwrap();
-            assert_eq!(found.len(), 1);
-            assert_eq!(found[0].1, "m1");
-
-            // 3. Normal bulk exit rebuilds FTS5 and re-enables triggers for subsequent live writes.
-            store.set_bulk_import(true).unwrap();
-            let hints = store.add_message_hints();
-            store
-                .add_message_with_hints(
-                    &Message {
-                        id: "m2".to_owned(),
-                        chat: chat.to_owned(),
-                        ts: 200,
-                        kind: "text".to_owned(),
-                        text: "shipping confirmation".to_owned(),
-                        ..Message::default()
-                    },
-                    hints,
-                )
-                .unwrap();
-            store.set_bulk_import(false).unwrap();
-            assert!(!store.is_bulk_import());
-            assert_eq!(store.meta("fts_dirty"), None);
-            store
-                .add_message(&Message {
-                    id: "m3".to_owned(),
-                    chat: chat.to_owned(),
-                    ts: 300,
-                    kind: "text".to_owned(),
-                    text: "live delivery update".to_owned(),
-                    ..Message::default()
-                })
-                .unwrap();
-            for (needle, expected) in [("shipping", "m2"), ("delivery", "m3")] {
-                let hits = store
-                    .search(needle, Some(chat), 10, |t, _| t.to_owned())
-                    .unwrap();
-                assert_eq!(hits.len(), 1);
-                assert_eq!(hits[0].1, expected);
-            }
-        }
+    /// A place for an archive of a test's own, on disk.
+    fn archive_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("winzap-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn written(id: &str, text: &str) -> Message {
+        Message {
+            id: id.to_owned(),
+            chat: "905551112233@s.whatsapp.net".to_owned(),
+            ts: 100,
+            kind: "text".to_owned(),
+            text: text.to_owned(),
+            ..Message::default()
+        }
+    }
+
+    /// Which messages a search for some words finds.
+    fn found(store: &Store, words: &str) -> Vec<String> {
+        let mut ids: Vec<String> = store
+            .search(words, None, 100, |text, _| text.to_owned())
+            .unwrap()
+            .into_iter()
+            .map(|found| found.1)
+            .collect();
+        ids.sort();
+        ids
+    }
+
+    /// The index holds the messages up to where it says it does, word for
+    /// word, and nothing else.
+    fn assert_index_right(store: &Store) {
+        let upto = store.index_upto.get().unwrap_or(i64::MAX);
+        let count =
+            |sql: &str| -> i64 { store.db.query_row(sql, [upto], |row| row.get(0)).unwrap() };
+        assert_eq!(
+            count("SELECT COUNT(*) FROM messages_fts_docsize WHERE id <= ?1"),
+            count("SELECT COUNT(*) FROM messages WHERE rowid <= ?1"),
+        );
+        assert_eq!(
+            count("SELECT COUNT(*) FROM messages_fts_docsize WHERE id > ?1"),
+            0
+        );
+        if store.index_upto.get().is_none() {
+            store
+                .db
+                .execute_batch(
+                    "INSERT INTO messages_fts(messages_fts, rank) VALUES('integrity-check', 1);",
+                )
+                .unwrap();
+        }
+    }
+
+    #[test]
+    fn the_index_catches_up_after_a_history() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        store.add_message(&written("old", "budget of May")).unwrap();
+        store
+            .add_message(&written("gone", "budget of June"))
+            .unwrap();
+        store.let_index_wait().unwrap();
+        for n in 0..5 {
+            store
+                .add_message(&written(&format!("new{n}"), "budget from the phone"))
+                .unwrap();
+        }
+        // All are found while it is behind, and it follows what it has.
+        assert_eq!(found(&store, "budget").len(), 7);
+        assert_index_right(&store);
+        for (id, text) in [("old", "budget of July"), ("new3", "nothing at all")] {
+            store
+                .db
+                .execute("UPDATE messages SET text = ?2 WHERE id = ?1", [id, text])
+                .unwrap();
+        }
+        store
+            .db
+            .execute("DELETE FROM messages WHERE id IN ('gone', 'new1')", [])
+            .unwrap();
+        assert_index_right(&store);
+
+        // A turn that fails changes nothing: messages can still go and change.
+        store.db.execute_batch("PRAGMA query_only = 1").unwrap();
+        assert!(store.index_more(2).is_err());
+        store.db.execute_batch("PRAGMA query_only = 0").unwrap();
+        assert!(store.index_behind());
+        store
+            .add_message(&written("short", "not for long"))
+            .unwrap();
+        store
+            .db
+            .execute("DELETE FROM messages WHERE id = 'short'", [])
+            .unwrap();
+        assert_index_right(&store);
+
+        // A few at a time, with messages coming in between.
+        assert!(store.index_more(2).unwrap());
+        assert_index_right(&store);
+        store.add_message(&written("live", "budget, live")).unwrap();
+        assert_eq!(
+            found(&store, "budget"),
+            ["live", "new0", "new2", "new4", "old"]
+        );
+        while store.index_more(2).unwrap() {
+            assert_index_right(&store);
+        }
+        assert!(!store.index_behind());
+        assert_eq!(store.meta(INDEX_UPTO), None);
+        assert_index_right(&store);
+        assert_eq!(
+            found(&store, "budget"),
+            ["live", "new0", "new2", "new4", "old"]
+        );
+
+        // And from then on every message, as before.
+        store
+            .add_message(&written("after", "budget after"))
+            .unwrap();
+        assert!(found(&store, "budget after") == ["after"]);
+        assert_index_right(&store);
+    }
+
+    #[test]
+    fn the_index_goes_on_after_a_crash() {
+        let dir = archive_dir("index-crash-test");
+        let path = dir.join("archive.db");
+        {
+            let store = Store::open(&path).unwrap();
+            store.add_message(&written("old", "budget of May")).unwrap();
+            store.let_index_wait().unwrap();
+            for n in 0..6 {
+                store
+                    .add_message(&written(&format!("new{n}"), "budget from the phone"))
+                    .unwrap();
+            }
+            assert!(store.index_more(2).unwrap());
+            // Closed here without a word.
+        }
+        let store = Store::open(&path).unwrap();
+        assert!(store.index_behind());
+        assert_index_right(&store);
+        assert_eq!(found(&store, "budget").len(), 7);
+        while store.index_more(2).unwrap() {}
+        assert_index_right(&store);
+        assert_eq!(found(&store, "budget").len(), 7);
+        drop(store);
+
+        // An archive a build left with the whole index to be made anew.
+        {
+            let store = Store::open(&path).unwrap();
+            store
+                .db
+                .set_db_config(
+                    rusqlite::config::DbConfig::SQLITE_DBCONFIG_ENABLE_TRIGGER,
+                    false,
+                )
+                .unwrap();
+            store
+                .add_message(&written("unseen", "budget unseen"))
+                .unwrap();
+            store.set_meta("fts_dirty", "1").unwrap();
+        }
+        let store = Store::open(&path).unwrap();
+        assert_eq!(store.meta("fts_dirty"), None);
+        assert_index_right(&store);
+        assert!(found(&store, "unseen") == ["unseen"]);
+        drop(store);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn logging_out_during_a_history_leaves_nothing() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        store.add_message(&written("old", "budget of May")).unwrap();
+        store.let_index_wait().unwrap();
+        for n in 0..300 {
+            store
+                .add_message(&written(
+                    &format!("new{n}"),
+                    "a longer message of the phone's",
+                ))
+                .unwrap();
+        }
+        store.index_more(100).unwrap();
+        store.clear().unwrap();
+        assert!(store.is_empty());
+        let left: i64 = store
+            .db
+            .query_row("SELECT COUNT(*) FROM messages", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(left, 0);
+        assert!(!store.index_behind());
+        // The next account's are found.
+        store
+            .add_message(&written("next", "budget of another"))
+            .unwrap();
+        assert!(found(&store, "budget") == ["next"]);
+        assert_index_right(&store);
     }
 }
 
@@ -8674,12 +8874,12 @@ mod timing {
         }
         let base_elapsed = base_start.elapsed();
 
-        // Optimized: 1000-row slices with bulk FTS mode + hints + single rebuild.
+        // Optimized: 1000-row slices with hints, and the search index after them.
         let opt_path = dir.join("optimized.db");
         let opt_start = std::time::Instant::now();
         {
             let store = Store::open_encrypted(&opt_path, &key).unwrap();
-            store.set_bulk_import(true).unwrap();
+            store.let_index_wait().unwrap();
             let hints = store.add_message_hints();
             for chunk in (0..total).step_by(1000) {
                 store.begin().unwrap();
@@ -8690,16 +8890,24 @@ mod timing {
                 }
                 store.commit().unwrap();
             }
-            let rebuild_start = std::time::Instant::now();
-            store.set_bulk_import(false).unwrap();
+            let index_start = std::time::Instant::now();
+            let mut longest = std::time::Duration::ZERO;
+            loop {
+                let turn = std::time::Instant::now();
+                let more = store.index_more(1000).unwrap();
+                longest = longest.max(turn.elapsed());
+                if !more {
+                    break;
+                }
+            }
             println!(
-                "FTS5 rebuild for {total} msgs: {:?}",
-                rebuild_start.elapsed()
+                "search index for {total} msgs: {:?}, the longest turn {longest:?}",
+                index_start.elapsed()
             );
         }
         let opt_elapsed = opt_start.elapsed();
         println!(
-            "{total} encrypted msgs: baseline={base_elapsed:?}, bulk+rebuild={opt_elapsed:?} ({:.2}x faster)",
+            "{total} encrypted msgs: baseline={base_elapsed:?}, stored+indexed={opt_elapsed:?} ({:.2}x faster)",
             base_elapsed.as_secs_f64() / opt_elapsed.as_secs_f64()
         );
         let _ = std::fs::remove_dir_all(&dir);
