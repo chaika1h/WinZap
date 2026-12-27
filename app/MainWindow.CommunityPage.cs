@@ -545,7 +545,7 @@ public sealed partial class MainWindow
         private List<FrameworkElement> Fill()
         {
             string wanted = _search.Text.Trim();
-            List<JsonElement> fit = _groups.Where(group => Text(group, "name").Contains(wanted, StringComparison.CurrentCultureIgnoreCase)).ToList();
+            List<JsonElement> fit = _groups.Where(group => NameHas(Text(group, "name"), wanted)).ToList();
             bool whole = _whole || wanted.Length > 0 || fit.Count <= First + 1;
             List<ListRow> rows = fit.Take(whole ? int.MaxValue : First).Select(Row).ToList();
             if (!whole)

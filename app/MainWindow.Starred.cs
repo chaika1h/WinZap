@@ -438,7 +438,7 @@ public sealed partial class MainWindow
             Where = where,
             IsGroup = isGroup,
             Ts = message.GetProperty("ts").GetInt64(),
-            Words = $"{text} {caption} {file} {who} {chatName}".ToLowerInvariant(),
+            Words = Fold($"{text} {caption} {file} {who} {chatName}"),
         };
     }
 
@@ -446,7 +446,7 @@ public sealed partial class MainWindow
     /// while Locked chats is shut), or why there are none.</summary>
     private void ShowStarredEntries(StarredView view)
     {
-        string[] words = view.Search.Text.Trim().ToLowerInvariant()
+        string[] words = Fold(view.Search.Text)
             .Split(' ', StringSplitOptions.RemoveEmptyEntries);
         List<StarredEntry> visible = view.All.Where(entry => !HiddenChat(entry.Chat)).ToList();
         view.Shown = new ObservableCollection<StarredEntry>(

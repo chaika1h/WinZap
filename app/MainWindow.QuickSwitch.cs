@@ -66,15 +66,16 @@ public sealed partial class MainWindow
 
     private static int QuickMatchScore(ChatItem chat, string query)
     {
-        if (chat.Name.Equals(query, StringComparison.OrdinalIgnoreCase))
+        string name = FoldName(chat.Name), wanted = Fold(query);
+        if (name == wanted)
         {
             return 100;
         }
-        if (chat.Name.StartsWith(query, StringComparison.OrdinalIgnoreCase))
+        if (name.StartsWith(wanted, StringComparison.Ordinal))
         {
             return 80;
         }
-        int idx = chat.Name.IndexOf(query, StringComparison.OrdinalIgnoreCase);
+        int idx = name.IndexOf(wanted, StringComparison.Ordinal);
         if (idx > 0)
         {
             // Word-boundary match ranks above mid-word match.

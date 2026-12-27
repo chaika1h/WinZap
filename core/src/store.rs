@@ -218,15 +218,124 @@ fn has_url(text: &str) -> bool {
     lower.contains("http://") || lower.contains("https://") || lower.contains("www.")
 }
 
-/// A text as searches compare it: in lower case, with the Turkish dotless
-/// and dotted i as one, so that "istanbul" finds "İstanbul" and "ısı" "Isı".
+/// What a search is for. A letter asked for without an accent is found with
+/// any, so that "gorusuruz" finds "Görüşürüz"; one asked for with its accent
+/// is only that one: "öldü" doesn't find every "oldu". The app picks out what
+/// was found in the same way (`TextMatches` in MainWindow.Search.cs).
+pub struct Wanted {
+    /// As [`searchable`] makes it.
+    plain: String,
+    letters: Vec<(char, char)>,
+}
+
+impl Wanted {
+    pub fn new(query: &str) -> Self {
+        let letters = letters_of(query);
+        Self {
+            plain: letters.iter().map(|letter| letter.0).collect(),
+            letters,
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.plain.is_empty()
+    }
+
+    pub fn is_in(&self, text: &str) -> bool {
+        let accented = |letter: &(char, char)| letter.0 != letter.1;
+        searchable(text).contains(&self.plain)
+            && (!self.letters.iter().any(accented)
+                || letters_of(text).windows(self.letters.len()).any(|part| {
+                    part.iter().zip(&self.letters).all(|(there, asked)| {
+                        there.0 == asked.0
+                            && (!accented(asked)
+                                || there.1 == asked.1
+                                || accented(there) && (there.1 == APART || asked.1 == APART))
+                    })
+                }))
+    }
+}
+
+/// In place of a letter whose accent is written after it, as names of files
+/// from a Mac have it: which accent isn't looked at.
+const APART: char = '\u{0301}';
+
+/// A text's letters in lower case, each without its accent and with it. The
+/// Turkish dotless and dotted i are one.
+fn letters_of(text: &str) -> Vec<(char, char)> {
+    let mut letters: Vec<(char, char)> = Vec::with_capacity(text.len());
+    for letter in text.to_lowercase().chars() {
+        if ('\u{0300}'..='\u{036F}').contains(&letter) {
+            // "İ" in lower case is an i and a dot of its own.
+            if let Some(last) = letters.last_mut()
+                && (last.0, letter) != ('i', '\u{0307}')
+            {
+                last.1 = APART;
+            }
+            continue;
+        }
+        letters.push((
+            without_accent(letter),
+            if letter == 'ı' { 'i' } else { letter },
+        ));
+    }
+    letters
+}
+
+/// A text in lower case and without accents, the Turkish dotless i as the
+/// dotted one.
 pub fn searchable(text: &str) -> String {
     text.to_lowercase()
         .chars()
-        // "İ" in lower case is an i and a dot of its own.
-        .filter(|letter| *letter != '\u{0307}')
-        .map(|letter| if letter == 'ı' { 'i' } else { letter })
+        .filter(|letter| !('\u{0300}'..='\u{036F}').contains(letter))
+        .map(without_accent)
         .collect()
+}
+
+/// A letter in lower case as the letter of a to z it is without its accent;
+/// any other as it is. Those the search index has without it too, but for the
+/// "ı" ([`fts_query`]).
+fn without_accent(letter: char) -> char {
+    if letter < '\u{00E0}' {
+        return letter;
+    }
+    match letter {
+        'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ă' | 'ą' | 'ǎ' | 'ǟ' | 'ǻ' | 'ȁ' | 'ȃ' | 'ȧ'
+        | 'ḁ' | 'ạ' | 'ả' | 'ấ' | 'ầ' | 'ẩ' | 'ẫ' | 'ậ' | 'ắ' | 'ằ' | 'ẳ' | 'ẵ' | 'ặ' => {
+            'a'
+        }
+        'ḃ' | 'ḅ' | 'ḇ' => 'b',
+        'ç' | 'ć' | 'ĉ' | 'ċ' | 'č' | 'ḉ' => 'c',
+        'ď' | 'ḋ' | 'ḍ' | 'ḏ' | 'ḑ' | 'ḓ' => 'd',
+        'è' | 'é' | 'ê' | 'ë' | 'ē' | 'ĕ' | 'ė' | 'ę' | 'ě' | 'ȅ' | 'ȇ' | 'ȩ' | 'ḕ' | 'ḗ' | 'ḙ'
+        | 'ḛ' | 'ḝ' | 'ẹ' | 'ẻ' | 'ẽ' | 'ế' | 'ề' | 'ể' | 'ễ' | 'ệ' => 'e',
+        'ḟ' => 'f',
+        'ĝ' | 'ğ' | 'ġ' | 'ģ' | 'ǧ' | 'ǵ' | 'ḡ' => 'g',
+        'ĥ' | 'ȟ' | 'ḣ' | 'ḥ' | 'ḧ' | 'ḩ' | 'ḫ' | 'ẖ' => 'h',
+        'ì' | 'í' | 'î' | 'ï' | 'ĩ' | 'ī' | 'ĭ' | 'į' | 'ǐ' | 'ȉ' | 'ȋ' | 'ḭ' | 'ḯ' | 'ỉ' | 'ị'
+        | 'ı' => 'i',
+        'ĵ' | 'ǰ' => 'j',
+        'ķ' | 'ǩ' | 'ḱ' | 'ḳ' | 'ḵ' => 'k',
+        'ĺ' | 'ļ' | 'ľ' | 'ḷ' | 'ḹ' | 'ḻ' | 'ḽ' => 'l',
+        'ḿ' | 'ṁ' | 'ṃ' => 'm',
+        'ñ' | 'ń' | 'ņ' | 'ň' | 'ǹ' | 'ṅ' | 'ṇ' | 'ṉ' | 'ṋ' => 'n',
+        'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ō' | 'ŏ' | 'ő' | 'ơ' | 'ǒ' | 'ǫ' | 'ǭ' | 'ȍ' | 'ȏ' | 'ȫ'
+        | 'ȭ' | 'ȯ' | 'ȱ' | 'ṍ' | 'ṏ' | 'ṑ' | 'ṓ' | 'ọ' | 'ỏ' | 'ố' | 'ồ' | 'ổ' | 'ỗ' | 'ộ'
+        | 'ớ' | 'ờ' | 'ở' | 'ỡ' | 'ợ' => 'o',
+        'ṕ' | 'ṗ' => 'p',
+        'ŕ' | 'ŗ' | 'ř' | 'ȑ' | 'ȓ' | 'ṙ' | 'ṛ' | 'ṝ' | 'ṟ' => 'r',
+        'ś' | 'ŝ' | 'ş' | 'š' | 'ș' | 'ṡ' | 'ṣ' | 'ṥ' | 'ṧ' | 'ṩ' => 's',
+        'ţ' | 'ť' | 'ț' | 'ṫ' | 'ṭ' | 'ṯ' | 'ṱ' | 'ẗ' => 't',
+        'ù' | 'ú' | 'û' | 'ü' | 'ũ' | 'ū' | 'ŭ' | 'ů' | 'ű' | 'ų' | 'ư' | 'ǔ' | 'ǖ' | 'ǘ' | 'ǚ'
+        | 'ǜ' | 'ȕ' | 'ȗ' | 'ṳ' | 'ṵ' | 'ṷ' | 'ṹ' | 'ṻ' | 'ụ' | 'ủ' | 'ứ' | 'ừ' | 'ử' | 'ữ'
+        | 'ự' => 'u',
+        'ṽ' | 'ṿ' => 'v',
+        'ŵ' | 'ẁ' | 'ẃ' | 'ẅ' | 'ẇ' | 'ẉ' | 'ẘ' => 'w',
+        'ẋ' | 'ẍ' => 'x',
+        'ý' | 'ÿ' | 'ŷ' | 'ȳ' | 'ẏ' | 'ẙ' | 'ỳ' | 'ỵ' | 'ỷ' | 'ỹ' => 'y',
+        'ź' | 'ż' | 'ž' | 'ẑ' | 'ẓ' | 'ẕ' => 'z',
+        other => other,
+    }
 }
 
 /// How many messages a search for one or two letters in all chats looks at,
@@ -261,9 +370,9 @@ fn may_run_into(shown: &str, needle: &str) -> bool {
 }
 
 /// The full-text query for the messages that may have `needle` (made
-/// [`searchable`], 3+ letters) in them. The index keeps the i's apart, so
-/// each three letters are asked for with every i they may be written with;
-/// whoever asks still checks the texts found.
+/// [`searchable`], 3+ letters) in them. The index is without accents, but has
+/// the dotless "ı" as a letter of its own, so each three letters are asked for
+/// with both i's; whoever asks still checks the texts found.
 fn fts_query(needle: &str) -> String {
     // Enough to leave few messages to check, however long the needle.
     const MOST: usize = 32;
@@ -274,7 +383,7 @@ fn fts_query(needle: &str) -> String {
         let mut written = vec![String::new()];
         for letter in three {
             let ways: &[&str] = match letter {
-                'i' => &["i", "ı", "İ"],
+                'i' => &["i", "ı"],
                 '"' => &["\"\""],
                 other => &[&other.to_string()],
             };
@@ -619,6 +728,15 @@ pub fn no_room(error: &anyhow::Error) -> bool {
     )
 }
 
+/// The search index: every three letters of what the messages say, in lower
+/// case and without accents (see [`searchable`]).
+const MAKE_INDEX: &str = "CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
+                              text, caption, file_name,
+                              content='messages',
+                              content_rowid='rowid',
+                              tokenize='trigram remove_diacritics 1'
+                          );";
+
 /// Where [`Store::index_upto`] is kept, for the next start.
 const INDEX_UPTO: &str = "fts_upto";
 
@@ -644,6 +762,34 @@ fn index_triggers(upto: Option<i64>) -> String {
          CREATE TRIGGER messages_fts_au AFTER UPDATE OF text, caption, file_name ON messages {old}
          BEGIN {take} {put} END;"
     )
+}
+
+/// An index with the accents in it, as they were kept until 0.16, is made
+/// anew without them: from the first message, a few at a time, as after a
+/// history. Without room for that the old one stays, for the next start.
+fn leave_accents_behind(db: &Connection) {
+    let kept: rusqlite::Result<bool> = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master
+                       WHERE name = 'messages_fts' AND sql NOT LIKE '%remove_diacritics%')",
+        [],
+        |row| row.get(0),
+    );
+    if !matches!(kept, Ok(true)) {
+        return;
+    }
+    if let Err(error) = db.execute_batch(&format!(
+        "BEGIN IMMEDIATE;
+         DROP TABLE messages_fts;
+         {MAKE_INDEX}
+         {}
+         DELETE FROM meta WHERE key = 'fts_dirty';
+         INSERT OR REPLACE INTO meta (key, value) VALUES ('{INDEX_UPTO}', '0'), ('fts5_v1', '1');
+         COMMIT;",
+        index_triggers(Some(0))
+    )) {
+        let _ = db.execute_batch("ROLLBACK");
+        log::warn!("the search index keeps its accents for now: {error}");
+    }
 }
 
 /// The index made anew of the messages there are, and following them all.
@@ -1093,6 +1239,8 @@ impl Store {
         ));
         // Only the messages that carry a tag, by sender: a member's newest
         // tag is found at once instead of by reading the whole chat.
+        leave_accents_behind(&db);
+        db.execute_batch(MAKE_INDEX)?;
         db.execute_batch(
             "CREATE INDEX IF NOT EXISTS messages_tagged ON messages (chat, sender, ts)
              WHERE sender_label <> '';
@@ -1116,12 +1264,6 @@ impl Store {
              WHERE quote_album <> '';
              CREATE INDEX IF NOT EXISTS calls_by_peer ON calls (peer);
              CREATE INDEX IF NOT EXISTS group_receipts_by_participant ON group_receipts (participant);
-             CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
-                 text, caption, file_name,
-                 content='messages',
-                 content_rowid='rowid',
-                 tokenize='trigram'
-             );
              CREATE TRIGGER IF NOT EXISTS messages_fts_ai AFTER INSERT ON messages BEGIN
                  INSERT INTO messages_fts(rowid, text, caption, file_name)
                  VALUES (new.rowid, new.text, new.caption, new.file_name);
@@ -4847,20 +4989,19 @@ impl Store {
         limit: usize,
         named: impl Fn(&str, &[String]) -> String,
     ) -> Result<Vec<Found>> {
-        let needle = searchable(query.trim());
+        let wanted = Wanted::new(query.trim());
+        let needle = &wanted.plain;
         if needle.is_empty() && !filter.is_active() {
             return Ok(Vec::new());
         }
         let short = needle.chars().count() < 3;
-        // A query with a combining dot of its own is looked for in each
-        // message too: the index has it as a letter, `needle` doesn't.
-        // So it is while the index is behind.
-        let use_fts = !self.index_behind() && !short && !query.contains('\u{0307}');
+        // While the index is behind, each message is looked at.
+        let use_fts = !self.index_behind() && !short;
         let mut asked = String::new();
         let mut mentioning = "[]".to_owned();
         let found_by_words = if use_fts {
-            asked = fts_query(&needle);
-            mentioning = serde_json::to_string(&self.mentioning(&needle, &named)?)?;
+            asked = fts_query(needle);
+            mentioning = serde_json::to_string(&self.mentioning(needle, &named)?)?;
             "m.rowid IN (SELECT rowid FROM messages_fts WHERE messages_fts MATCH ?4
                          UNION ALL SELECT value FROM json_each(?5))"
         } else {
@@ -4940,7 +5081,7 @@ impl Store {
             } else {
                 let Some(matched) = [text, caption, file_name]
                     .into_iter()
-                    .find(|field| searchable(field).contains(&needle))
+                    .find(|field| wanted.is_in(field))
                 else {
                     return Ok(None);
                 };
@@ -6600,7 +6741,7 @@ mod tests {
             ("istanbul", &["b", "a"][..]),
             ("İSTANBUL'A", &["a"]),
             ("ıstanbul", &["b", "a"]),
-            ("ısı", &["c"]),
+            ("ısı", &["d", "c"]),
             ("ışık", &["d"]),
             ("ışık \"AÇ", &["d"]),
             ("iyi", &["e"]),
@@ -8828,6 +8969,116 @@ mod tests {
                 )
                 .unwrap();
         }
+    }
+
+    #[test]
+    fn a_search_finds_words_with_and_without_their_accents() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        for (id, text) in [
+            ("a", "Yarın GÖRÜŞÜRÜZ, iyi akşamlar"),
+            ("b", "yarin gorusuruz"),
+            ("c", "Isparta'da kar yağıyor"),
+            ("d", "À bientôt, garçon"),
+            // Each accent after its letter.
+            ("e", "go\u{0308}ru\u{0308}s\u{0327}u\u{0308}ru\u{0308}z"),
+            ("f", "ne oldu"),
+            ("g", "telefonum öldü"),
+        ] {
+            store.add_message(&written(id, text)).unwrap();
+        }
+        assert_eq!(found(&store, "gorusuruz"), ["a", "b", "e"]);
+        assert_eq!(found(&store, "GORUSURUZ"), ["a", "b", "e"]);
+        // An accent that is asked for has to be there.
+        for query in ["görüşürüz", "GORÜŞURUZ", "go\u{0308}rus"] {
+            assert_eq!(found(&store, query), ["a", "e"], "{query}");
+        }
+        assert_eq!(found(&store, "oldu"), ["f", "g"]);
+        assert_eq!(found(&store, "öldü"), ["g"]);
+        assert_eq!(found(&store, "ÖL"), ["g"]);
+        assert!(found(&store, "òldu").is_empty());
+        assert_eq!(found(&store, "YARIN"), ["a", "b"]);
+        assert_eq!(found(&store, "ısparta"), ["c"]);
+        assert_eq!(found(&store, "yagiyor"), ["c"]);
+        assert_eq!(found(&store, "bientot"), ["d"]);
+        assert_eq!(found(&store, "garcon"), ["d"]);
+        // Two letters, looked for in each message.
+        assert_eq!(found(&store, "ak"), ["a"]);
+        assert_eq!(found(&store, "ya"), ["a", "b", "c"]);
+        assert!(found(&store, "yâ").is_empty());
+        assert!(found(&store, "gorusmeyiz").is_empty());
+    }
+
+    /// The index lets go of the same accents as `searchable`: a letter it kept
+    /// would leave the messages that have it unfound.
+    #[test]
+    fn the_index_knows_every_accent_a_search_leaves_out() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let mut wanted = Vec::new();
+        for letter in ('\u{80}'..'\u{2000}').filter(|letter| letter.is_alphabetic()) {
+            let plain = searchable(&letter.to_string());
+            if plain.len() == 1 {
+                let id = format!("{:04X}", u32::from(letter));
+                store
+                    .add_message(&written(&id, &format!("q{letter}{letter}x")))
+                    .unwrap();
+                wanted.push((id, format!("q{plain}{plain}x")));
+            }
+        }
+        assert!(wanted.len() > 400, "{}", wanted.len());
+        let missed: Vec<_> = wanted
+            .iter()
+            .filter(|(id, query)| !found(&store, query).contains(id))
+            .collect();
+        assert!(missed.is_empty(), "{missed:?}");
+    }
+
+    #[test]
+    fn an_index_with_accents_is_made_anew_without_them() {
+        let dir = std::env::temp_dir().join(format!("winzap-accents-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("archive.db");
+        {
+            let store = Store::open(&path).unwrap();
+            store
+                .db
+                .execute_batch(
+                    "DROP TABLE messages_fts;
+                     CREATE VIRTUAL TABLE messages_fts USING fts5(
+                         text, caption, file_name,
+                         content='messages', content_rowid='rowid', tokenize='trigram'
+                     );",
+                )
+                .unwrap();
+            for n in 0..5 {
+                store
+                    .add_message(&written(&format!("old{n}"), "Görüşürüz"))
+                    .unwrap();
+            }
+            assert!(found(&store, "gorusuruz").is_empty());
+        }
+        {
+            // Found before the new index has them, and after a stop halfway.
+            let store = Store::open(&path).unwrap();
+            assert!(store.index_behind());
+            assert_eq!(found(&store, "gorusuruz").len(), 5);
+            assert!(store.index_more(2).unwrap());
+            store
+                .edit(&written("", "").chat, "old0", &written("", "Şeker"))
+                .unwrap();
+            assert_eq!(found(&store, "gorusuruz").len(), 4);
+        }
+        let store = Store::open(&path).unwrap();
+        assert!(store.index_behind());
+        store.add_message(&written("new", "gorüşuruz")).unwrap();
+        while store.index_more(2).unwrap() {}
+        assert_index_right(&store);
+        assert_eq!(found(&store, "gorusuruz").len(), 5);
+        assert_eq!(found(&store, "seker"), ["old0"]);
+        drop(store);
+        // It is done once.
+        assert!(!Store::open(&path).unwrap().index_behind());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -143,6 +143,10 @@ public sealed partial class MainWindow
         return folded;
     }
 
+    /// <summary>Whether a name has what is looked for anywhere in it, accents
+    /// and capitals aside. (On the window's thread only.)</summary>
+    internal static bool NameHas(string name, string wanted) => FoldName(name).Contains(Fold(wanted), StringComparison.Ordinal);
+
     /// <summary>Where each of the query's words starts a word of the name
     /// (start, length), as WhatsApp matches names; null when one doesn't.</summary>
     private static List<(int Start, int Length)>? NameMatch(string name, string query)
@@ -188,21 +192,70 @@ public sealed partial class MainWindow
         AddPickedOut(block, text, (NameMatch(text, query) ?? []).OrderBy(span => span.Start));
     }
 
-    /// <summary>A text as the engine's search compares it: in lower case, the
-    /// Turkish dotless and dotted i as one. One letter in, one out.</summary>
-    private static string Searchable(string text) => string.Create(text.Length, text, (span, source) =>
+    /// <summary>Everywhere the engine's search finds the query in a text
+    /// (start, length), compared as it does (`Wanted` in store.rs): a letter
+    /// asked for without an accent is found with any, one with its accent is
+    /// only that one ("öldü" isn't in "oldu").</summary>
+    private static List<(int Start, int Length)> TextMatches(string text, string query)
     {
-        for (int i = 0; i < source.Length; i++)
+        var spans = new List<(int, int)>();
+        (string wanted, List<char> asked, _) = Letters(query);
+        (string searched, List<char> there, List<int> places) = Letters(text);
+        places.Add(text.Length);
+        for (int at = 0; wanted.Length > 0 && (at = searched.IndexOf(wanted, at, StringComparison.Ordinal)) >= 0;)
         {
-            span[i] = source[i] is 'ı' or 'İ' or 'I' ? 'i' : char.ToLowerInvariant(source[i]);
+            bool all = true;
+            for (int i = 0; all && i < wanted.Length; i++)
+            {
+                all = asked[i] == wanted[i] || asked[i] == there[at + i]
+                    || (there[at + i] != searched[at + i] && (asked[i] == AccentApart || there[at + i] == AccentApart));
+            }
+            if (all)
+            {
+                spans.Add((places[at], places[at + wanted.Length] - places[at]));
+            }
+            at += all ? wanted.Length : 1;
         }
-    });
+        return spans;
+    }
+
+    /// <summary>In place of a letter whose accent is written after it: which
+    /// accent isn't looked at.</summary>
+    private const char AccentApart = '\u0301';
+
+    /// <summary>A text's letters in lower case, without their accents and with
+    /// them, and where in the text each is. The Turkish dotless and dotted i
+    /// are one.</summary>
+    private static (string Plain, List<char> Written, List<int> Places) Letters(string text)
+    {
+        var plain = new System.Text.StringBuilder(text.Length);
+        var written = new List<char>(text.Length);
+        var places = new List<int>(text.Length + 1);
+        for (int i = 0; i < text.Length; i++)
+        {
+            char letter = text[i];
+            if (letter is >= '\u0300' and <= '\u036F')
+            {
+                if (written.Count > 0)
+                {
+                    written[^1] = AccentApart;
+                }
+                continue;
+            }
+            char lower = letter is 'ı' or 'İ' or 'I' ? 'i' : char.ToLowerInvariant(letter), folded = Fold(letter);
+            // Another alphabet's letters keep their accents, as in the engine.
+            plain.Append(folded < 0x80 ? folded : lower);
+            written.Add(lower);
+            places.Add(i);
+        }
+        return (plain.ToString(), written, places);
+    }
 
     /// <summary>The words around a match, so it shows in one line.</summary>
     private static string Snippet(string text, string query)
     {
         text = text.ReplaceLineEndings(" ");
-        int start = SnippetStart(text, Searchable(text).IndexOf(Searchable(query), StringComparison.Ordinal));
+        int start = SnippetStart(text, TextMatches(text, query) is [var first, ..] ? first.Start : -1);
         return start == 0 ? text : "…" + text[start..];
     }
 
@@ -282,33 +335,6 @@ public sealed partial class MainWindow
     }
 
     /// <summary>The text, with every match in bold and the accent colour.</summary>
-    private static void AddHighlighted(TextBlock block, string text, string query)
-    {
-        string searched = Searchable(text);
-        string wanted = Searchable(query);
-        int at = 0;
-        while (query.Length > 0)
-        {
-            int found = searched.IndexOf(wanted, at, StringComparison.Ordinal);
-            if (found < 0)
-            {
-                break;
-            }
-            if (found > at)
-            {
-                block.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = text[at..found] });
-            }
-            block.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run
-            {
-                Text = text.Substring(found, query.Length),
-                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-                Foreground = Res<Brush>("AccentTextFillColorPrimaryBrush"),
-            });
-            at = found + query.Length;
-        }
-        if (at < text.Length)
-        {
-            block.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = text[at..] });
-        }
-    }
+    private static void AddHighlighted(TextBlock block, string text, string query) =>
+        AddPickedOut(block, text, TextMatches(text, query));
 }

@@ -149,7 +149,7 @@ public sealed partial class MainWindow
 
     /// <summary>What the search box finds: a part of a name, or of a number.</summary>
     private static bool Found(string query, string id, string name) => query.Length == 0
-        || name.Contains(query, StringComparison.CurrentCultureIgnoreCase)
+        || NameHas(name, query)
         || Phone.Holds(id, query);
 
     /// <summary>The address book by name, but for us and those in

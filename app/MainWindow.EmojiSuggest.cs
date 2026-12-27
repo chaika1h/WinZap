@@ -262,7 +262,7 @@ public sealed partial class MainWindow
 
         if (quickReply is (int slashAt, string slashQuery) && slashAt != _suggestDismissed)
         {
-            string q = slashQuery.ToLowerInvariant();
+            string q = Fold(slashQuery);
             List<(string Key, string Text)> replies = _settings.QuickReplies
                 .Select(pair => (Key: pair.Key, Text: pair.Value, Score: QuickReplyScore(pair.Key, pair.Value, q)))
                 .Where(item => item.Score is not null)
@@ -328,7 +328,7 @@ public sealed partial class MainWindow
         {
             return 0;
         }
-        string k = key.ToLowerInvariant();
+        string k = Fold(key);
         if (k == query)
         {
             return 0;
@@ -341,7 +341,7 @@ public sealed partial class MainWindow
         {
             return 2;
         }
-        return value.Contains(query, StringComparison.OrdinalIgnoreCase) ? 3 : null;
+        return Fold(value).Contains(query, StringComparison.Ordinal) ? 3 : null;
     }
 
     private void HideEmojiSuggestions()
@@ -374,7 +374,7 @@ public sealed partial class MainWindow
     /// <summary>A quick reply's row: its key, and the start of what it says.</summary>
     private static SuggestRow ReplyRow((string Key, string Text) reply, string query)
     {
-        int at = query.Length > 0 ? reply.Key.IndexOf(query, StringComparison.OrdinalIgnoreCase) : -1;
+        int at = query.Length > 0 ? Fold(reply.Key).IndexOf(Fold(query), StringComparison.Ordinal) : -1;
         return new SuggestRow(null, "/" + reply.Key, at < 0 ? null : new[] { (at + 1, query.Length) }, Format.OneLine(reply.Text), Follows: true);
     }
 

@@ -1303,7 +1303,7 @@ public sealed partial class MainWindow
     private static bool MemberMatches(JsonElement member, string wanted)
     {
         string name = member.TryGetProperty("name", out JsonElement named) ? Strings.Us(named.GetString() ?? "") : "";
-        if (name.Contains(wanted, StringComparison.CurrentCultureIgnoreCase))
+        if (NameHas(name, wanted))
         {
             return true;
         }

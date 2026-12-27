@@ -321,7 +321,7 @@ public sealed partial class MainWindow
 
     private static bool HasQuery(FindHit hit, string query) => hit.Match
         ? SpokenSearch.Has(hit.Spoken ?? "", query)
-        : Searchable(hit.Text).Contains(Searchable(query), StringComparison.Ordinal);
+        : TextMatches(hit.Text, query).Count > 0;
 
     /// <summary>These rows in the list, at its top for a new search; the
     /// messages that come after the names leave it where it is.</summary>

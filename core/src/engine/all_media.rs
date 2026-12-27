@@ -21,7 +21,7 @@ impl Engine {
         order: &str,
         query: &str,
     ) {
-        let needle = crate::store::searchable(query.trim());
+        let wanted = crate::store::Wanted::new(query.trim());
         // Names, each looked up once a page.
         let mut senders: HashMap<String, String> = HashMap::new();
         let mut chats: HashMap<String, String> = HashMap::new();
@@ -43,7 +43,7 @@ impl Engine {
                     .or_insert_with(|| self.name_of(&message.sender))
                     .clone()
             };
-            if !needle.is_empty() && !mentions_needle(&message, &chat_name, &needle) {
+            if !wanted.is_empty() && !mentions(&message, &chat_name, &wanted) {
                 return true;
             }
             matched += 1;
@@ -74,7 +74,7 @@ impl Engine {
 
 /// Whether the search's words are in who sent it, its chat, its caption,
 /// its text (a link's message) or its file's name (a link's title).
-fn mentions_needle(message: &Message, chat_name: &str, needle: &str) -> bool {
+fn mentions(message: &Message, chat_name: &str, wanted: &crate::store::Wanted) -> bool {
     [
         message.sender_name.as_str(),
         chat_name,
@@ -83,7 +83,7 @@ fn mentions_needle(message: &Message, chat_name: &str, needle: &str) -> bool {
         message.file_name.as_str(),
     ]
     .iter()
-    .any(|field| crate::store::searchable(field).contains(needle))
+    .any(|field| wanted.is_in(field))
 }
 
 #[cfg(test)]
@@ -99,11 +99,12 @@ mod tests {
             text: "https://example.com".into(),
             ..Message::default()
         };
-        for needle in ["defne", "gezi", "plan-9", "example", "günün"] {
-            assert!(mentions_needle(&message, "GÜNÜN SÖZÜ", needle), "{needle}");
+        let found =
+            |query: &str, chat: &str| mentions(&message, chat, &crate::store::Wanted::new(query));
+        for query in ["defne", "gezi", "plan-9", "example", "günün", "gunun"] {
+            assert!(found(query, "GÜNÜN SÖZÜ"), "{query}");
         }
-        assert!(!mentions_needle(&message, "GÜNÜN SÖZÜ", "ali"));
-        let needle = crate::store::searchable("istanbul");
-        assert!(mentions_needle(&message, "İSTANBUL GEZİSİ", &needle));
+        assert!(!found("ali", "GÜNÜN SÖZÜ"));
+        assert!(found("istanbul", "İSTANBUL GEZİSİ"));
     }
 }

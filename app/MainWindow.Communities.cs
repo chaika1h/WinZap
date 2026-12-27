@@ -498,7 +498,7 @@ public sealed partial class MainWindow
     private void RebuildCommunityList()
     {
         string wanted = _communitySearch.Text.Trim();
-        bool Fits(string name) => name.Contains(wanted, StringComparison.CurrentCultureIgnoreCase);
+        bool Fits(string name) => NameHas(name, wanted);
         List<(string Id, string Name)> all = Communities();
         var rows = new List<ListRow>();
         foreach ((string id, string name) in all)
@@ -622,12 +622,12 @@ public sealed partial class MainWindow
         string wanted = _communitySearch.Text.Trim();
         foreach ((string id, string name) in Communities())
         {
-            if (name.Contains(wanted, StringComparison.CurrentCultureIgnoreCase))
+            if (NameHas(name, wanted))
             {
                 OpenCommunityPage(id);
                 return;
             }
-            (string group, string called) = OurCommunityGroups(id).FirstOrDefault(one => one.Name.Contains(wanted, StringComparison.CurrentCultureIgnoreCase));
+            (string group, string called) = OurCommunityGroups(id).FirstOrDefault(one => NameHas(one.Name, wanted));
             if (group is not null)
             {
                 OpenCommunityChat(group, called);

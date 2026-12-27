@@ -53,7 +53,7 @@ WinZap links to your phone as WhatsApp Web does, and then works as a Windows app
 ### Chats
 - Your chats and history come from your phone; older messages are fetched from it as you scroll up.
 - Replies, edits, reactions, polls, events, contacts, locations, `@mentions`, formatting, link previews, disappearing messages and view once.
-- Search everything at once or a single chat, by day or by kind of media, and in what was said in voice messages too.
+- Search everything at once or a single chat, by day or by kind of media, and in what was said in voice messages too. Accents can be left out: `gorusuruz` finds `görüşürüz`.
 - Security codes, to compare with the other side that nobody sits between you.
 - Lists and filters, archived, muted and locked chats, an app lock, and more pinned chats than the phone allows.
 - Scheduled messages and reminders, drafts, a theme and a wallpaper for each chat.

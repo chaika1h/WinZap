@@ -1899,10 +1899,10 @@ public sealed partial class MainWindow
         IEnumerable<StickerItem> shown = _stickers.Where(sticker => !_deadStickers.Contains((sticker.Chat, sticker.Id)));
         if (query.Length > 0)
         {
-            shown = shown.Where(sticker => sticker.Label.Contains(query, StringComparison.CurrentCultureIgnoreCase)
+            shown = shown.Where(sticker => NameHas(sticker.Label, query)
                 || sticker.Emojis.Contains(query, StringComparison.Ordinal)
                 || (sticker.Emojis.Length > 0
-                    && sticker.Emojis.EnumerateRunes().Any(rune => (EmojiName(rune.ToString()) ?? "").Contains(query, StringComparison.OrdinalIgnoreCase))));
+                    && sticker.Emojis.EnumerateRunes().Any(rune => NameHas(EmojiName(rune.ToString()) ?? "", query))));
         }
         else
         {

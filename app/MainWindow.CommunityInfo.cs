@@ -248,7 +248,7 @@ public sealed partial class MainWindow
             foreach (JsonElement member in listed)
             {
                 string memberName = Flag(member, "me") ? Strings.T("You") : Text(member, "name");
-                if (wanted.Length == 0 || memberName.Contains(wanted, StringComparison.CurrentCultureIgnoreCase)
+                if (wanted.Length == 0 || NameHas(memberName, wanted)
                     || Text(member, "detail").Contains(wanted, StringComparison.Ordinal))
                 {
                     rows.Children.Add(CommunityMemberRow(member, memberName));
