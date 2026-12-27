@@ -1707,16 +1707,26 @@ impl Engine {
 
     // --- businesses & unresolved private ids -----------------------------
 
-    /// Once a session: reconciles any person chats still filed under a private
-    /// id (`@lid`) against the library's LID/PN cache and a live usync lookup,
-    /// moving them under their phone number once WhatsApp reveals it.
-    pub(super) fn reconcile_lid_chats(&mut self) {
-        if self.lids_reconciled || self.client.is_none() || self.store.is_empty() {
-            return;
+    /// What the chats don't say of themselves: every group's info, whose
+    /// number is behind a private id, and what businesses are called.
+    pub(super) fn ask_about_chats(&mut self) {
+        self.fetch_group_details();
+        self.reconcile_lid_chats();
+        self.name_businesses();
+    }
+
+    /// There was no answer about these: they are asked about another time.
+    pub(super) fn ask_again(&mut self, ids: &[String]) {
+        for id in ids {
+            self.lids_asked.remove(id);
+            self.businesses_asked.remove(id);
         }
-        self.lids_reconciled = true;
+    }
+
+    /// The person chats filed under a private id that weren't asked about
+    /// this session; they count as asked from here on.
+    pub(super) fn lids_to_ask(&mut self) -> Vec<Jid> {
         let mut lids = Vec::new();
-        let mut seen = std::collections::HashSet::new();
         for chat in self.store.chats().unwrap_or_default() {
             if chat.kind != "person" || self.is_me(&chat.id) {
                 continue;
@@ -1726,14 +1736,22 @@ impl Engine {
             }
             if let Ok(jid) = chat.id.parse::<Jid>() {
                 let user = jid.to_user_jid();
-                if user.is_lid() && seen.insert(user.to_non_ad_string()) {
+                if user.is_lid() && self.lids_asked.insert(user.to_non_ad_string()) {
                     lids.push(user);
                 }
             }
         }
+        lids
+    }
+
+    /// Reconciles the person chats still filed under a private id (`@lid`)
+    /// against the library's LID/PN cache and a live usync lookup, moving
+    /// them under their phone number once WhatsApp reveals it.
+    pub(super) fn reconcile_lid_chats(&mut self) {
         let Some(client) = self.client.clone() else {
             return;
         };
+        let lids = self.lids_to_ask();
         if lids.is_empty() {
             return;
         }
@@ -1751,19 +1769,21 @@ impl Engine {
                 }
             }
             for batch in unresolved.chunks(50) {
-                if let Ok(Ok(found)) = tokio::time::timeout(
+                let Ok(Ok(found)) = tokio::time::timeout(
                     std::time::Duration::from_secs(15),
                     client.contacts().get_user_info(batch),
                 )
                 .await
-                {
-                    for info in found.into_values() {
-                        if let Some(pn) = info.pn_jid {
-                            let lid = info.jid.to_user_jid();
-                            let pn = pn.to_user_jid();
-                            if lid.is_lid() && pn.is_pn() {
-                                resolved.push((lid, pn));
-                            }
+                else {
+                    let _ = inputs.send(Input::AskAgain(ids_of(batch)));
+                    continue;
+                };
+                for info in found.into_values() {
+                    if let Some(pn) = info.pn_jid {
+                        let lid = info.jid.to_user_jid();
+                        let pn = pn.to_user_jid();
+                        if lid.is_lid() && pn.is_pn() {
+                            resolved.push((lid, pn));
                         }
                     }
                 }
@@ -1804,16 +1824,11 @@ impl Engine {
         }
     }
 
-    /// Once a session: syncs business verified names and official verification
-    /// badges (`verified_level="high"`) for recent person chats plus any chats
-    /// still known only by their number.
-    pub(super) fn name_businesses(&mut self) {
-        if self.businesses_named || self.client.is_none() || self.store.is_empty() {
-            return;
-        }
-        self.businesses_named = true;
-        let mut to_sync = Vec::new();
-        let mut seen = std::collections::HashSet::new();
+    /// The recent person chats, and any still known only by their number,
+    /// that weren't asked about this session; they count as asked from here
+    /// on.
+    pub(super) fn businesses_to_ask(&mut self) -> Vec<Jid> {
+        let mut to_ask = Vec::new();
         let mut recent_count = 0usize;
         for chat in self.store.chats().unwrap_or_default() {
             if chat.kind != "person" || self.is_me(&chat.id) {
@@ -1825,35 +1840,47 @@ impl Engine {
                 continue;
             }
             recent_count += 1;
-            if seen.insert(chat.id.clone())
-                && let Ok(jid) = chat.id.parse::<Jid>()
-            {
-                to_sync.push(jid.to_user_jid());
+            if let Ok(jid) = chat.id.parse::<Jid>() {
+                let user = jid.to_user_jid();
+                if self.businesses_asked.insert(user.to_non_ad_string()) {
+                    to_ask.push(user);
+                }
             }
         }
+        to_ask
+    }
+
+    /// Asks for businesses' verified names and official verification badges
+    /// (`verified_level="high"`). The answers come fifty at a time, the
+    /// newest chats' first.
+    pub(super) fn name_businesses(&mut self) {
         let Some(client) = self.client.clone() else {
             return;
         };
-        if to_sync.is_empty() {
+        let to_ask = self.businesses_to_ask();
+        if to_ask.is_empty() {
             return;
         }
         let inputs = self.inputs.clone();
         tokio::spawn(async move {
-            let mut synced = Vec::new();
-            for batch in to_sync.chunks(50) {
+            for batch in to_ask.chunks(50) {
                 let Ok(found) = fetch_business_usync(&client, batch).await else {
+                    let _ = inputs.send(Input::AskAgain(ids_of(batch)));
                     continue;
                 };
-                for (jid, info) in found {
-                    synced.push((
-                        jid.to_user_jid().to_non_ad_string(),
-                        info.name,
-                        info.verified,
-                    ));
+                let synced: Vec<_> = found
+                    .into_iter()
+                    .map(|(jid, info)| {
+                        (
+                            jid.to_user_jid().to_non_ad_string(),
+                            info.name,
+                            info.verified,
+                        )
+                    })
+                    .collect();
+                if !synced.is_empty() {
+                    let _ = inputs.send(Input::BusinessSync(synced));
                 }
-            }
-            if !synced.is_empty() {
-                let _ = inputs.send(Input::BusinessSync(synced));
             }
         });
     }
@@ -2690,6 +2717,10 @@ async fn fetch_business_usync(
         .map_err(|_| "business usync timed out".to_owned())?
         .map_err(|error| error.to_string())?;
     Ok(business_usync_from_response(response))
+}
+
+fn ids_of(jids: &[Jid]) -> Vec<String> {
+    jids.iter().map(Jid::to_non_ad_string).collect()
 }
 
 fn business_usync_from_response(

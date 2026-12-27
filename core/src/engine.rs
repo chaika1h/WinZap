@@ -1711,6 +1711,8 @@ enum Input {
     BusinessSync(Vec<(String, Option<String>, bool)>),
     /// Private ids (`@lid`) whose phone numbers were resolved from session state or usync.
     AliasesResolved(Vec<(Jid, Jid)>),
+    /// Those of the two above there was no answer about: another time.
+    AskAgain(Vec<String>),
     /// A link's page read (none when it gave nothing): its preview and picture.
     LinkPreview {
         url: String,
@@ -2157,11 +2159,11 @@ struct Engine {
     /// Our about and username, as last fetched.
     own_about: about::About,
     own_username: String,
-    /// Unresolved `@lid` chats were reconciled against session state/usync this session.
-    lids_reconciled: bool,
-    /// Chats known only by number were asked about this session (a
-    /// business's verified name).
-    businesses_named: bool,
+    /// The chats asked about this session: those under a private id (`@lid`)
+    /// for their number, and people's for a business's name. Each once, and
+    /// not all at once: just linked, the calls come before the chats do.
+    lids_asked: HashSet<String>,
+    businesses_asked: HashSet<String>,
     /// Every group's info was fetched this session, all in one go.
     groups_fetched: bool,
     /// Group info batch IQ is currently in flight.
@@ -2478,8 +2480,8 @@ impl Engine {
             search_waiting: None,
             own_about: about::About::default(),
             own_username: String::new(),
-            lids_reconciled: false,
-            businesses_named: false,
+            lids_asked: HashSet::new(),
+            businesses_asked: HashSet::new(),
             groups_fetched: false,
             groups_fetching: false,
             group_members: HashMap::new(),
@@ -2595,6 +2597,7 @@ impl Engine {
                 Input::Call(input) => self.call_input(input),
                 Input::BusinessSync(synced) => self.businesses_synced(synced),
                 Input::AliasesResolved(pairs) => self.aliases_resolved(pairs),
+                Input::AskAgain(ids) => self.ask_again(&ids),
                 Input::LinkPreview { url, found } => self.link_previewed(&url, found),
                 Input::Sent(mut message) => {
                     let key = (message.chat.clone(), message.id.clone());
@@ -4172,9 +4175,7 @@ impl Engine {
                 self.replay_calls();
                 self.refresh_lists();
                 self.read_blocklist();
-                self.reconcile_lid_chats();
-                self.name_businesses();
-                self.fetch_group_details();
+                self.ask_about_chats();
                 self.get_privacy();
             }
             E::OfflineSyncPreview(preview) => {
@@ -5104,10 +5105,12 @@ impl Engine {
         if !caught.is_empty() {
             self.emit.emit(&Event::MissedArrived { chats: &caught });
         }
-        // On a fresh link, Connected ran before history populated chats.
-        self.fetch_group_details();
-        self.reconcile_lid_chats();
-        self.name_businesses();
+        // On a fresh link, Connected ran before history populated chats. The
+        // long history is in the same chats, but for a few: asked about once
+        // it is all here.
+        if !matches!(item.sync_type, Some(Sync::RECENT | Sync::FULL)) {
+            self.ask_about_chats();
+        }
 
         // Advance the prefetched chunk and start decoding the following one
         // before deciding whether local history queues are idle.
@@ -5177,6 +5180,7 @@ impl Engine {
         }
         if self.history_saw_full_100 {
             self.history_settled();
+            self.ask_about_chats();
             self.history_saw_recent_100 = false;
             self.history_saw_full_100 = false;
             self.history_last_percent = 0;
@@ -5208,6 +5212,7 @@ impl Engine {
         if self.history_settled() {
             self.emit_chats();
         }
+        self.ask_about_chats();
         if self.history_saw_recent_100 {
             self.history_saw_recent_100 = false;
             self.history_saw_full_100 = false;
@@ -5953,8 +5958,8 @@ impl Engine {
         self.search_waiting = None;
         self.own_about = about::About::default();
         self.own_username.clear();
-        self.lids_reconciled = false;
-        self.businesses_named = false;
+        self.lids_asked.clear();
+        self.businesses_asked.clear();
         self.groups_fetched = false;
         self.groups_fetching = false;
         self.deletions_replaying = false;
@@ -7578,10 +7583,58 @@ mod tests {
         let emit = Emitter::new(|_| {});
         let mut engine = Engine::new(std::env::temp_dir(), key, store, emit, inputs, urgent);
         assert!(engine.store.is_empty());
-        engine.reconcile_lid_chats();
-        engine.name_businesses();
-        assert!(!engine.lids_reconciled);
-        assert!(!engine.businesses_named);
+        engine.ask_about_chats();
+        assert!(engine.lids_asked.is_empty());
+        assert!(engine.businesses_asked.is_empty());
+    }
+
+    #[test]
+    fn chats_that_come_after_the_first_are_asked_about_too() {
+        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        let (inputs, _) = mpsc::unbounded_channel();
+        let (urgent, _) = mpsc::unbounded_channel();
+        let key = crate::vault::DbKey::for_tests(23);
+        let emit = Emitter::new(|_| {});
+        let mut engine = Engine::new(std::env::temp_dir(), key, store, emit, inputs, urgent);
+        let file = |engine: &Engine, chat: &str| {
+            let message = Message {
+                id: format!("ID{chat}"),
+                chat: chat.to_owned(),
+                ts: 100,
+                kind: "text".to_owned(),
+                text: "hello".to_owned(),
+                ..Message::default()
+            };
+            engine.store.add_message(&message).unwrap();
+            engine.store.touch_chat(chat, None, 100, 0).unwrap();
+        };
+        let ids = |jids: Vec<Jid>| -> Vec<String> {
+            let mut ids: Vec<String> = jids.iter().map(Jid::to_non_ad_string).collect();
+            ids.sort();
+            ids
+        };
+        // Just linked: the call history is here, and then the chats come.
+        file(&engine, "905551112233@s.whatsapp.net");
+        file(&engine, "100000000000001@lid");
+        assert_eq!(
+            ids(engine.businesses_to_ask()),
+            ["100000000000001@lid", "905551112233@s.whatsapp.net"]
+        );
+        assert_eq!(ids(engine.lids_to_ask()), ["100000000000001@lid"]);
+        file(&engine, "905551112244@s.whatsapp.net");
+        file(&engine, "120363000000000001@g.us");
+        assert_eq!(
+            ids(engine.businesses_to_ask()),
+            ["905551112244@s.whatsapp.net"]
+        );
+        // Each once, but for those there was no answer about.
+        assert!(engine.businesses_to_ask().is_empty());
+        assert!(engine.lids_to_ask().is_empty());
+        engine.ask_again(&["905551112233@s.whatsapp.net".to_owned()]);
+        assert_eq!(
+            ids(engine.businesses_to_ask()),
+            ["905551112233@s.whatsapp.net"]
+        );
     }
 }
 
