@@ -9,6 +9,7 @@ using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
+using Path = Microsoft.UI.Xaml.Shapes.Path;
 
 namespace WinZap;
 
@@ -32,13 +33,22 @@ internal sealed class LinkCard
         Chats,
     }
 
-    private const double Wide = 900, Narrow = 420, Side = 316, Quiet = 20;
+    private const double Wide = 900, Narrow = 420, Side = 316, Quiet = 20, PaperSide = Side - Quiet * 2;
     /// <summary>How long a code may take to come before we say it doesn't.</summary>
     private const int PatienceMs = 15_000;
     /// <summary>The code's ink: hardly more than black, or a camera in the
     /// dark wouldn't make it out.</summary>
     private static readonly Windows.UI.Color CodeInk = Windows.UI.Color.FromArgb(0xFF, 0x10, 0x23, 0x1D);
-    private static readonly Windows.UI.Color CodeGrey = Windows.UI.Color.FromArgb(0xFF, 0xC9, 0xD2, 0xCE);
+    /// <summary>One that is still to come: its eyes, the rest of it, and what
+    /// is said of it.</summary>
+    private static readonly Windows.UI.Color CodeGrey = Windows.UI.Color.FromArgb(0xFF, 0xC3, 0xCE, 0xC9);
+    private static readonly Windows.UI.Color CodePale = Windows.UI.Color.FromArgb(0xFF, 0xCF, 0xD9, 0xD5);
+    private static readonly Windows.UI.Color CodeWords = Windows.UI.Color.FromArgb(0xFF, 0x3F, 0x4B, 0x46);
+    /// <summary>How wide a code's eye is, in squares.</summary>
+    private const int Eye = 7;
+    /// <summary>The wave over a code to come: how many parts it goes over one
+    /// after another, and how long it takes.</summary>
+    private const int WaveBands = 12, WaveMs = 1800;
     private const int ShownChats = 5;
     private const double ChatHeight = 59;
     /// <summary>From one chat's coming to the next one's.</summary>
@@ -197,7 +207,16 @@ internal sealed class LinkCard
     {
         _modules = "";
         _good.Stop();
-        Go(Step.Waiting);
+        if (_step == Step.Scan && _paper is not null)
+        {
+            // The code there was is no good any more: it fades back.
+            _step = Step.Waiting;
+            Change(Coming(), Asking());
+        }
+        else if (_step != Step.Waiting || _paper is null)
+        {
+            Go(Step.Waiting);
+        }
         _patience.Stop();
         _patience.Start();
     }
@@ -206,23 +225,37 @@ internal sealed class LinkCard
     public void ShowCode(int size, string modules)
     {
         _patience.Stop();
-        bool first = _modules.Length == 0;
         (_size, _modules) = (size, modules);
         if (_step is Step.Number or Step.Typed)
         {
             return;
         }
-        if (_step != Step.Scan || first || _paper is null)
+        if (_step is Step.Scan or Step.Waiting && _paper is not null)
+        {
+            _step = Step.Scan;
+            Change(Code());
+        }
+        else
         {
             Go(Step.Scan);
-            return;
         }
-        // Over the one before, which goes from under it.
-        FrameworkElement before = (FrameworkElement)_paper.Children[^1];
-        FrameworkElement code = Code(size, modules);
-        _paper.Children.Add(code);
-        Motion.FadeIn(code);
-        Motion.Fade(before, 0, 200, Motion.EasyEase, () => _paper?.Children.Remove(before));
+    }
+
+    /// <summary>Something else on the paper: it fades in over what was there,
+    /// which fades out under it.</summary>
+    private void Change(params FrameworkElement[] to)
+    {
+        Grid paper = _paper!;
+        FrameworkElement[] before = paper.Children.Cast<FrameworkElement>().ToArray();
+        foreach (FrameworkElement what in to)
+        {
+            paper.Children.Add(what);
+            Motion.FadeIn(what);
+        }
+        foreach (FrameworkElement what in before)
+        {
+            Motion.Fade(what, 0, Motion.Slow, Motion.EasyEase, () => paper.Children.Remove(what));
+        }
     }
 
     /// <summary>The code to type on the phone came.</summary>
@@ -643,23 +676,15 @@ internal sealed class LinkCard
     /// <summary>White in either theme: a camera wants it so.</summary>
     private Border Paper(bool waiting)
     {
-        _paper = new Grid { Width = Side - Quiet * 2, Height = Side - Quiet * 2 };
+        _paper = new Grid { Width = PaperSide, Height = PaperSide };
         if (waiting)
         {
-            _paper.Children.Add(Code(0, ""));
-            TextBlock words = InfoPieces.Words(Strings.T("Getting a code…"), 13.5);
-            words.Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(0xFF, 0x55, 0x62, 0x5D));
-            _paper.Children.Add(new StackPanel
-            {
-                Spacing = 12,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-                Children = { new ProgressRing { Width = 28, Height = 28, IsActive = true }, words },
-            });
+            _paper.Children.Add(Coming());
+            _paper.Children.Add(Asking());
         }
         else
         {
-            _paper.Children.Add(Code(_size, _modules));
+            _paper.Children.Add(Code());
         }
         return new Border
         {
@@ -673,63 +698,123 @@ internal sealed class LinkCard
         };
     }
 
-    /// <summary>The code drawn with round ends: what is dark side by side is
-    /// one stroke, and its three eyes are rings. Without one, the eyes alone,
-    /// in grey.</summary>
-    /// <param name="size">How many squares a side.</param>
-    /// <param name="modules">Each of them, row by row: 1 is dark.</param>
-    private static FrameworkElement Code(int size, string modules)
+    /// <summary>That a code is being asked for, in the middle of the paper.</summary>
+    private static Border Asking()
     {
-        const int Eye = 7, Empty = 57;
-        bool none = size < Eye * 2 || modules.Length < size * size;
-        int side = none ? Empty : size;
-        var ink = new SolidColorBrush(none ? CodeGrey : CodeInk);
+        FrameworkElement logo = Logo.Make(34);
+        logo.HorizontalAlignment = HorizontalAlignment.Center;
+        TextBlock words = InfoPieces.Words(Strings.T("Getting a code…"), 13.5, strong: true);
+        words.Foreground = new SolidColorBrush(CodeWords);
+        AutomationProperties.SetLiveSetting(words, AutomationLiveSetting.Polite);
+        return new Border
+        {
+            Padding = new Thickness(22, 18, 22, 16),
+            CornerRadius = new CornerRadius(16),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Background = new SolidColorBrush(Microsoft.UI.Colors.White),
+            Child = new StackPanel
+            {
+                Spacing = 12,
+                Children =
+                {
+                    new Grid
+                    {
+                        Width = 64,
+                        Height = 64,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        Children = { new ProgressRing { Width = 64, Height = 64, IsActive = true }, logo },
+                    },
+                    words,
+                },
+            },
+        };
+    }
+
+    /// <summary>Whether a square is in one of a code's three eyes, or in the
+    /// white round it, <paramref name="round"/> squares wide.</summary>
+    private static bool InEye(int x, int y, int side, int round = 0)
+    {
+        int edge = Eye + round;
+        return (y < edge && (x < edge || x >= side - edge)) || (x < edge && y >= side - edge);
+    }
+
+    /// <summary>A code's three eyes, rings with a dot in each; the rest goes
+    /// on the same canvas, a square of it one wide.</summary>
+    private static Canvas Eyes(int side, Brush ink)
+    {
         var drawing = new Canvas { Width = side, Height = side };
         foreach ((int x, int y) in new[] { (0, 0), (side - Eye, 0), (0, side - Eye) })
         {
-            Square(x, y, 7, 2.4, null);
-            Square(x + 2, y + 2, 3, 0.95, ink);
+            Square(x, y, new Rectangle { Width = Eye, Height = Eye, RadiusX = 2.4, RadiusY = 2.4, Stroke = ink, StrokeThickness = 1 });
+            Square(x + 2, y + 2, new Rectangle { Width = 3, Height = 3, RadiusX = 0.95, RadiusY = 0.95, Fill = ink });
         }
-        if (!none)
-        {
-            drawing.Children.Add(new Microsoft.UI.Xaml.Shapes.Path
-            {
-                Data = Ui.ShapeOf(Strokes(size, modules)),
-                Stroke = ink,
-                StrokeThickness = 1,
-                StrokeStartLineCap = PenLineCap.Round,
-                StrokeEndLineCap = PenLineCap.Round,
-                StrokeLineJoin = PenLineJoin.Round,
-            });
-        }
-        var code = new Viewbox { Child = drawing };
-        AutomationProperties.SetName(code, Strings.T("Pairing code"));
-        return code;
+        return drawing;
 
-        void Square(double x, double y, double wide, double round, Brush? fill)
+        void Square(double x, double y, Rectangle square)
         {
-            var square = new Rectangle { Width = wide, Height = wide, RadiusX = round, RadiusY = round, Fill = fill };
-            if (fill is null)
-            {
-                square.Stroke = ink;
-                square.StrokeThickness = 1;
-            }
             Canvas.SetLeft(square, x);
             Canvas.SetTop(square, y);
             drawing.Children.Add(square);
         }
     }
 
-    private static string Strokes(int size, string modules)
+    /// <summary>The code, drawn with round ends: what is dark side by side is
+    /// one stroke.</summary>
+    private Viewbox Code()
     {
-        bool Dark(int x, int y) => x >= 0 && y >= 0 && x < size && y < size && modules[y * size + x] == '1'
-            && !(y < 7 && (x < 7 || x >= size - 7)) && !(x < 7 && y >= size - 7);
+        (int size, string modules) = (_size, _modules);
+        var ink = new SolidColorBrush(CodeInk);
+        Canvas drawing = Eyes(size, ink);
+        drawing.Children.Add(Strokes(size, ink, (x, y) => modules[y * size + x] == '1' && !InEye(x, y, size)));
+        var code = new Viewbox { Child = drawing };
+        AutomationProperties.SetName(code, Strings.T("Pairing code"));
+        return code;
+    }
+
+    /// <summary>Where a code will be: one as it looks, made up and far too
+    /// pale to be read, with a wave going over it from corner to corner.</summary>
+    private Viewbox Coming()
+    {
+        // As large as the last one was, or as WhatsApp's are: the next one's
+        // eyes come just where these are.
+        int side = _size > 0 ? _size : 61;
+        var ink = new SolidColorBrush(CodePale);
+        Canvas drawing = Eyes(side, new SolidColorBrush(CodeGrey));
+        for (int band = 0; band < WaveBands; band++)
+        {
+            int mine = band;
+            Path strokes = Strokes(side, ink, (x, y) =>
+                (x + y) * WaveBands / (2 * side - 1) == mine && !InEye(x, y, side, round: 1) && Scattered(x, y));
+            drawing.Children.Add(strokes);
+            Motion.Breathe(strokes, 0.35, WaveMs, band * WaveMs / WaveBands);
+        }
+        var coming = new Viewbox { Child = drawing };
+        AutomationProperties.SetAccessibilityView(coming, AccessibilityView.Raw);
+        return coming;
+
+        // Not quite half of the squares, evenly, the same ones every time.
+        static bool Scattered(int x, int y)
+        {
+            unchecked
+            {
+                uint mixed = ((uint)x * 73856093) ^ ((uint)y * 19349663);
+                mixed = (mixed ^ (mixed >> 13)) * 1274126177;
+                return (mixed ^ (mixed >> 16)) % 100 < 46;
+            }
+        }
+    }
+
+    /// <summary>The squares that are dark, those side by side as one stroke.</summary>
+    private static Path Strokes(int side, Brush ink, Func<int, int, bool> dark)
+    {
+        bool Dark(int x, int y) => x >= 0 && y >= 0 && x < side && y < side && dark(x, y);
         var path = new StringBuilder();
         void Line(double x, double y, double toX, double toY) =>
             path.Append(CultureInfo.InvariantCulture, $"M{x} {y} L{toX} {toY} ");
-        for (int line = 0; line < size; line++)
+        for (int line = 0; line < side; line++)
         {
-            for (int from = 0, to; from < size; from = to + 1)
+            for (int from = 0, to; from < side; from = to + 1)
             {
                 for (to = from; Dark(to + 1, line) && Dark(from, line); to++)
                 {
@@ -744,7 +829,7 @@ internal sealed class LinkCard
                     Line(from + 0.49, line + 0.5, from + 0.51, line + 0.5);
                 }
             }
-            for (int from = 0, to; from < size; from = to + 1)
+            for (int from = 0, to; from < side; from = to + 1)
             {
                 for (to = from; Dark(line, to + 1) && Dark(line, from); to++)
                 {
@@ -755,7 +840,15 @@ internal sealed class LinkCard
                 }
             }
         }
-        return path.ToString();
+        return new Path
+        {
+            Data = Ui.ShapeOf(path.ToString()),
+            Stroke = ink,
+            StrokeThickness = 1,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round,
+            StrokeLineJoin = PenLineJoin.Round,
+        };
     }
 
     private Border NoCode()

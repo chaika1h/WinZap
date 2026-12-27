@@ -282,6 +282,30 @@ internal static class Motion
         return true;
     }
 
+    /// <summary>Something that waits, coming and going softly for as long as
+    /// it is there. Several a little after each other make a wave.</summary>
+    /// <param name="low">How much of it is seen at its faintest.</param>
+    /// <param name="milliseconds">From one time to the next.</param>
+    public static void Breathe(FrameworkElement element, double low, int milliseconds, int wait)
+    {
+        if (!Enabled)
+        {
+            return;
+        }
+        Visual visual = ElementCompositionPreview.GetElementVisual(element);
+        ScalarKeyFrameAnimation breath = visual.Compositor.CreateScalarKeyFrameAnimation();
+        CompositionEasingFunction ease = Ease(visual.Compositor, EasyEase);
+        breath.InsertKeyFrame(0, (float)low);
+        breath.InsertKeyFrame(0.5f, 1, ease);
+        breath.InsertKeyFrame(1, (float)low, ease);
+        breath.Duration = TimeSpan.FromMilliseconds(milliseconds);
+        breath.IterationBehavior = AnimationIterationBehavior.Forever;
+        breath.DelayTime = TimeSpan.FromMilliseconds(wait);
+        breath.DelayBehavior = AnimationDelayBehavior.SetInitialValueBeforeDelay;
+        visual.StartAnimation("Opacity", breath);
+        element.Unloaded += (_, _) => visual.StopAnimation("Opacity");
+    }
+
     /// <summary>A list's rows, just put elsewhere all together: drawn from
     /// where they were seen, they go to their new place. Evenly slower, not on
     /// Fluent's curves, half of whose way is gone in two frames: that is right
