@@ -211,7 +211,6 @@ public sealed partial class MainWindow : Window
             case "chats":
                 SyncLists(json.GetProperty("lists"));
                 SyncAllChats(json.GetProperty("chats"));
-                ShowComingChats();
                 PlacePendingChat();
                 LinkChatsLoaded();
                 AskCommunitiesOnce();

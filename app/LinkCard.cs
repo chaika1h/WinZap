@@ -41,6 +41,8 @@ internal sealed class LinkCard
     private static readonly Windows.UI.Color CodeGrey = Windows.UI.Color.FromArgb(0xFF, 0xC9, 0xD2, 0xCE);
     private const int ShownChats = 5;
     private const double ChatHeight = 59;
+    /// <summary>From one chat's coming to the next one's.</summary>
+    private const int RowMs = 90;
 
     /// <summary>A code to type is wanted, for this number (digits only).</summary>
     public event Action<string>? NumberGiven;
@@ -78,7 +80,14 @@ internal sealed class LinkCard
 
     private ProgressBar? _bar;
     private TextBlock? _percent;
-    private readonly List<(Grid Row, FrameworkElement Ghost, ChatItem? Chat)> _rows = [];
+    private Grid? _recentMark;
+    /// <summary>The places for the chats.</summary>
+    private readonly List<(Grid Row, FrameworkElement Ghost, bool Taken)> _rows = [];
+    /// <summary>Lets go of the chats on it, whose names and pictures they
+    /// follow.</summary>
+    private Action? _unfollow;
+    /// <summary>The last way that was tried was by our number.</summary>
+    private bool _byNumber;
 
     public LinkCard()
     {
@@ -224,9 +233,7 @@ internal sealed class LinkCard
             return;
         }
         Go(Step.Typed);
-        Border typed = Typed(code);
-        _right.Child = typed;
-        Motion.SlideUp(typed);
+        Beside(Typed(code));
         _good.Stop();
         _good.Interval = TimeSpan.FromSeconds(Math.Clamp(seconds, 30, 600));
         _good.Start();
@@ -280,38 +287,63 @@ internal sealed class LinkCard
             _bar.IsIndeterminate = false;
             _bar.Value = Math.Max(_bar.Value, Math.Clamp(percent, 0, 100));
             _percent.Text = Strings.F($"{_bar.Value:0}%");
-        }
-    }
-
-    /// <summary>The chats there are by now, first the ones on top: each takes
-    /// the place of a grey row, one after another.</summary>
-    public void Came(IEnumerable<ChatItem> chats)
-    {
-        if (_step != Step.Chats)
-        {
-            return;
-        }
-        // Not the ones hidden behind a lock or put away.
-        List<ChatItem> shown = chats.Where(chat => !chat.Locked && !chat.Archived).Take(ShownChats).ToList();
-        for (int place = 0; place < Math.Min(shown.Count, _rows.Count); place++)
-        {
-            if (_rows[place].Chat is null)
+            if (_bar.Value >= 100 && _recentMark is Grid mark)
             {
-                Arrive(place, shown[place]);
+                // The recent chats are all here: done, as the line over it.
+                _recentMark = null;
+                Border tick = Tick(24);
+                mark.Children.Clear();
+                mark.Children.Add(tick);
+                Motion.PopIn(tick);
             }
         }
     }
 
-    /// <summary>How long the rows take to come in, to be seen.</summary>
-    public int ArrivalMs => _rows.Count(row => row.Chat is not null) is var here and > 0 ? 500 + here * 110 : 0;
+    /// <summary>The first chats are here: each takes the place of a grey
+    /// row, one after another. Their names come on their own, a moment after
+    /// them, and a row of numbers says nothing to anybody: without
+    /// <paramref name="all"/> it waits till there are enough with a name.</summary>
+    /// <returns>Whether they are on the card.</returns>
+    public bool Came(IEnumerable<ChatItem> chats, bool all)
+    {
+        if (_step != Step.Chats)
+        {
+            return false;
+        }
+        // Not the ones hidden behind a lock or put away.
+        List<ChatItem> top = chats.Where(chat => !chat.Locked && !chat.Archived).Take(ShownChats * 2).ToList();
+        List<ChatItem> shown = top.Where(Named).Take(ShownChats).ToList();
+        if (shown.Count < Math.Min(ShownChats, top.Count))
+        {
+            if (!all)
+            {
+                return false;
+            }
+            // Those with a number, then; a private id (@lid) isn't even that.
+            shown = top.Where(chat => Named(chat) || !chat.Id.EndsWith("@lid", StringComparison.Ordinal)).Take(ShownChats).ToList();
+        }
+        for (int place = 0; place < Math.Min(shown.Count, _rows.Count); place++)
+        {
+            Arrive(place, shown[place]);
+        }
+        return true;
+
+        static bool Named(ChatItem chat) => chat.AvatarName.Length > 0;
+    }
+
+    /// <summary>How long the rows take to come in and be seen.</summary>
+    public int ArrivalMs => _rows.Count(row => row.Taken) is var here and > 0 ? 650 + here * RowMs : 0;
 
     /// <summary>Not looked at any more: nothing of it goes on.</summary>
     public void Rest()
     {
         _patience.Stop();
         _good.Stop();
+        _unfollow?.Invoke();
+        _unfollow = null;
         _right.Child = null;
         _body.Child = null;
+        _recentMark = null;
         _rows.Clear();
         _paper = null;
         _modules = "";
@@ -332,7 +364,8 @@ internal sealed class LinkCard
     {
         _narrow = narrow;
         _card.Width = narrow ? Narrow : Wide;
-        _card.MinHeight = narrow ? 0 : 396;
+        // As tall as its tallest step (the chats coming): it stays put.
+        _card.MinHeight = narrow ? 0 : 440;
         _title.FontSize = narrow ? 22 : 26;
         _left.Padding = narrow ? new Thickness(26, 26, 26, 8) : new Thickness(44, 40, 12, 32);
         _right.Margin = narrow ? new Thickness(26, 8, 26, 26) : new Thickness(28, 40, 44, 40);
@@ -349,6 +382,7 @@ internal sealed class LinkCard
     private void Go(Step step)
     {
         bool sameWords = Guide(step) == Guide(_step) && _body.Child is not null;
+        _byNumber = step is Step.Number or Step.Typed || (step == Step.Linked && _byNumber);
         _step = step;
         Fill(sameWords);
     }
@@ -366,28 +400,30 @@ internal sealed class LinkCard
     {
         if (!sameWords)
         {
-            _title.Text = _step switch
+            string title = _step switch
             {
                 Step.Linked => Strings.T("Almost there"),
                 Step.Chats => Strings.T("Your chats are coming"),
                 _ => Strings.T("Link your WhatsApp"),
             };
+            if (title != _title.Text)
+            {
+                _title.Text = title;
+                Motion.TakePlace(_title);
+            }
             _lead.Text = _step == Step.Chats
                 ? Strings.T("Keep your phone on and online. If you close WinZap meanwhile, it goes on from where it was.") : "";
             _lead.Visibility = _lead.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-            _body.Child = _step switch
-            {
-                Step.Number or Step.Typed => Steps(
+            _body.Child = _step == Step.Chats ? Stages() : _byNumber
+                ? Steps(_step == Step.Linked,
                     (Strings.T("Type your number and press *Get a code*"), ""),
                     (Strings.T("Tap the *notification* that comes on your phone"),
                         Strings.T("If none comes: Linked devices, Link a device, Link with phone number instead")),
-                    (Strings.T("Type the *code* you see here into your phone"), "")),
-                Step.Chats => Stages(),
-                _ => Steps(
+                    (Strings.T("Type the *code* you see here into your phone"), ""))
+                : Steps(_step == Step.Linked,
                     (Strings.T("Open *WhatsApp* on your phone"), ""),
                     (Strings.T("Go to *Linked devices*"), Strings.T("On an iPhone in Settings, on Android under the three dots at the top")),
-                    (Strings.T("Tap *Link a device* and point the phone at the code"), "")),
-            };
+                    (Strings.T("Tap *Link a device* and point the phone at the code"), ""));
             _foot.Child = _step switch
             {
                 Step.Number or Step.Typed => Other(FluentIcons.Qr, Strings.T("Link with a code to scan"), BackToScan),
@@ -399,14 +435,18 @@ internal sealed class LinkCard
                     _number?.Focus(FocusState.Programmatic);
                 }),
             };
-            Motion.SlideUp(_body);
+            if (_step != Step.Linked)
+            {
+                // Linked, the same steps stay and are ticked off.
+                Motion.TakePlace(_body);
+            }
         }
         if (_step == Step.Typed)
         {
             // The code itself puts it there.
             return;
         }
-        Border right = _step switch
+        Beside(_step switch
         {
             Step.Waiting => Paper(waiting: true),
             Step.NoCode => NoCode(),
@@ -414,12 +454,15 @@ internal sealed class LinkCard
             Step.Number => Number(),
             Step.Linked => Joined(),
             _ => Chats(),
-        };
-        _right.Child = right;
-        if (_step is Step.NoCode or Step.Scan or Step.Number)
-        {
-            Motion.SlideUp(right);
-        }
+        });
+    }
+
+    /// <summary>What is on the right now: in the very frame what was there
+    /// goes, so nothing is ever empty in between.</summary>
+    private void Beside(Border what)
+    {
+        _right.Child = what;
+        Motion.TakePlace(_right);
     }
 
     private void BackToScan()
@@ -438,8 +481,9 @@ internal sealed class LinkCard
 
     // --- the left -----------------------------------------------------------------
 
-    /// <summary>What to do, one under another; *so* stands out in each.</summary>
-    private static StackPanel Steps(params (string Words, string Under)[] steps)
+    /// <summary>What to do, one under another; *so* stands out in each. Once
+    /// it is <paramref name="done"/>, a tick for each instead of its number.</summary>
+    private static StackPanel Steps(bool done, params (string Words, string Under)[] steps)
     {
         var all = new StackPanel { Margin = new Thickness(0, 30, 0, 0) };
         for (int place = 0; place < steps.Length; place++)
@@ -447,12 +491,20 @@ internal sealed class LinkCard
             bool last = place == steps.Length - 1;
             TextBlock number = InfoPieces.Words((place + 1).ToString(CultureInfo.CurrentCulture), 13, strong: true);
             number.HorizontalAlignment = HorizontalAlignment.Center;
+            var round = new Border { Width = 28, Height = 28, CornerRadius = new CornerRadius(14), Background = Ground, Child = number };
             var mark = new Grid
             {
                 Width = 28,
                 RowDefinitions = { new RowDefinition { Height = GridLength.Auto }, new RowDefinition() },
-                Children = { new Border { Width = 28, Height = 28, CornerRadius = new CornerRadius(14), Background = Ground, Child = number } },
+                Children = { round },
             };
+            if (done)
+            {
+                Border tick = Tick(28);
+                mark.Children.Add(tick);
+                tick.Opacity = 0;
+                Ui.Later(place * RowMs, () => Motion.PopIn(tick));
+            }
             if (!last)
             {
                 Put(mark, new Rectangle
@@ -473,7 +525,7 @@ internal sealed class LinkCard
                 under.Margin = new Thickness(0, 2, 0, 0);
                 words.Children.Add(under);
             }
-            all.Children.Add(Beside(mark, words));
+            all.Children.Add(Pair(mark, words));
             // Down to the next one's, for the line between the two.
             mark.VerticalAlignment = VerticalAlignment.Stretch;
         }
@@ -485,7 +537,7 @@ internal sealed class LinkCard
     private static Brush Ground => AccentTint.Heat(AccentTint.HeatLevels);
 
     /// <summary>A mark and what it is about, both from the top down.</summary>
-    private static Grid Beside(FrameworkElement mark, FrameworkElement words)
+    private static Grid Pair(FrameworkElement mark, FrameworkElement words)
     {
         Grid line = InfoPieces.Columns(14, (mark, false), (words, true));
         line.Padding = new Thickness(0);
@@ -536,33 +588,26 @@ internal sealed class LinkCard
         Grid far = InfoPieces.TwoEnds(14, _bar, _percent);
         far.Margin = new Thickness(0, 0, 0, 14);
 
-        var tick = new Border
-        {
-            Width = 24,
-            Height = 24,
-            CornerRadius = new CornerRadius(12),
-            Background = Theme.Brush("AccentFillColorDefaultBrush"),
-            Child = FluentIcons.MakeSmall(FluentIcons.Small.Tick, 14, Theme.Brush("TextOnAccentFillColorPrimaryBrush")),
-        };
         var turns = new ProgressRing { Width = 20, Height = 20, MinWidth = 20, MinHeight = 20, IsActive = true };
         var later = new Ellipse { Width = 8, Height = 8, Fill = Theme.Brush("ControlStrongFillColorDefaultBrush") };
-        return new StackPanel
+        var stages = new StackPanel
         {
             Margin = new Thickness(0, 24, 0, 0),
             Children =
             {
                 far,
-                Stage(tick, Strings.T("Your phone is linked"), ""),
-                Stage(turns, Strings.T("Recent chats"), ""),
-                Stage(later, Strings.T("Older messages"), Strings.T("They come in the background, once your chats show")),
+                Stage(Tick(24), Strings.T("Your phone is linked"), "", out _),
+                Stage(turns, Strings.T("Recent chats"), "", out _recentMark),
+                Stage(later, Strings.T("Older messages"), Strings.T("They come in the background, once your chats show"), out _),
             },
         };
+        return stages;
 
-        static Grid Stage(FrameworkElement mark, string word, string under)
+        static Grid Stage(FrameworkElement mark, string word, string under, out Grid place)
         {
             mark.HorizontalAlignment = HorizontalAlignment.Center;
             mark.VerticalAlignment = VerticalAlignment.Center;
-            var place = new Grid { Width = 24, Height = 24, Children = { mark } };
+            place = new Grid { Width = 24, Height = 24, Children = { mark } };
             var words = new StackPanel { Children = { InfoPieces.Words(word, 15, second: under.Length > 0) } };
             if (under.Length > 0)
             {
@@ -570,10 +615,27 @@ internal sealed class LinkCard
                 more.TextWrapping = TextWrapping.Wrap;
                 words.Children.Add(more);
             }
-            Grid stage = Beside(place, words);
+            Grid stage = Pair(place, words);
             stage.Padding = new Thickness(0, 9, 0, 9);
             return stage;
         }
+    }
+
+    /// <summary>Done, on a round of the accent.</summary>
+    private static Border Tick(double size)
+    {
+        FrameworkElement sign = FluentIcons.MakeSmall(FluentIcons.Small.Tick, Math.Round(size * 0.58), Theme.Brush("TextOnAccentFillColorPrimaryBrush"));
+        sign.HorizontalAlignment = HorizontalAlignment.Center;
+        return new Border
+        {
+            Width = size,
+            Height = size,
+            CornerRadius = new CornerRadius(size / 2),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Background = Theme.Brush("AccentFillColorDefaultBrush"),
+            Child = sign,
+        };
     }
 
     // --- the code to scan -----------------------------------------------------------
@@ -879,9 +941,7 @@ internal sealed class LinkCard
             BorderBrush = Theme.Brush("ControlStrokeColorDefaultBrush"),
             Child = icon,
         };
-        FrameworkElement sign = FluentIcons.MakeSmall(FluentIcons.Small.Tick, 18, Theme.Brush("TextOnAccentFillColorPrimaryBrush"));
-        sign.HorizontalAlignment = HorizontalAlignment.Center;
-        var tick = new Border { Width = 30, Height = 30, CornerRadius = new CornerRadius(15), VerticalAlignment = VerticalAlignment.Center, Background = Theme.Brush("AccentFillColorDefaultBrush"), Child = sign };
+        Border tick = Tick(30);
         FrameworkElement logo = Logo.Make(60);
         TextBlock words = InfoPieces.Words(Strings.T("Your phone is linked"), 17, strong: true);
         words.HorizontalAlignment = HorizontalAlignment.Center;
@@ -896,10 +956,11 @@ internal sealed class LinkCard
                 words,
             },
         });
-        // The two come to each other, and the tick between them.
+        // The two come to each other, and then the tick between them.
         Motion.Turn(phone, -1);
         Motion.Turn(logo, 1);
-        Motion.PopIn(tick);
+        tick.Opacity = 0;
+        Ui.Later(Motion.Normal, () => Motion.PopIn(tick));
         return all;
     }
 
@@ -920,44 +981,50 @@ internal sealed class LinkCard
             ghost.Padding = new Thickness(12, 0, 12, 0);
             var row = new Grid { Height = ChatHeight, Children = { ghost } };
             list.Children.Add(row);
-            _rows.Add((row, ghost, null));
+            _rows.Add((row, ghost, false));
         }
         return Soft(list);
     }
 
     private void Arrive(int place, ChatItem chat)
     {
-        (Grid row, FrameworkElement ghost, _) = _rows[place];
-        _rows[place] = (row, ghost, chat);
+        (Grid row, FrameworkElement ghost, bool taken) = _rows[place];
+        if (taken)
+        {
+            return;
+        }
+        _rows[place] = (row, ghost, true);
         chat.LoadAvatar();
         PersonPicture face = Faces.Make(chat.Id, chat.AvatarName, 40, chat.Avatar, chat.IsGroup);
-        if (chat.Avatar is null)
-        {
-            // Its picture comes on its own, a moment after.
-            chat.PropertyChanged += Changed;
-            face.Unloaded += (_, _) => chat.PropertyChanged -= Changed;
-        }
-        var words = new StackPanel
-        {
-            VerticalAlignment = VerticalAlignment.Center,
-            Children = { InfoPieces.Words(chat.Name, 14, strong: true), InfoPieces.Words(chat.LastText, 13, second: true) },
-        };
+        TextBlock name = InfoPieces.Words(chat.Name, 14, strong: true);
+        TextBlock last = InfoPieces.Words(chat.LastText, 13, second: true);
+        var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { name, last } };
         Grid here = InfoPieces.Columns(12, (face, false), (words, true));
         here.Padding = new Thickness(12, 0, 12, 0);
-        here.Opacity = 0;
         row.Children.Add(here);
-        Ui.Later(place * 110, () =>
-        {
-            Motion.SlideUp(here, 6, 250);
-            Motion.Fade(ghost, 0, 200, Motion.EasyEase);
-        });
+        // Windows' compositor waits out each one's turn: the window has its
+        // hands full with the chats just then.
+        Motion.Rise(here, place, RowMs);
+        Ui.Later(place * RowMs, () => Motion.Fade(ghost, 0, Motion.Fast, Motion.EasyEase));
+
+        // Its picture, or a better name, comes on its own.
+        chat.PropertyChanged += Changed;
+        _unfollow += () => chat.PropertyChanged -= Changed;
 
         void Changed(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
         {
-            if (args.PropertyName == nameof(ChatItem.Avatar) && chat.Avatar is ImageSource picture)
+            switch (args.PropertyName)
             {
-                chat.PropertyChanged -= Changed;
-                Faces.Fill(face, picture);
+                case nameof(ChatItem.Name):
+                    name.Text = chat.Name;
+                    Faces.Show(face, chat.Id, chat.AvatarName, chat.Avatar, chat.IsGroup);
+                    break;
+                case nameof(ChatItem.Avatar) when chat.Avatar is ImageSource picture:
+                    Faces.Fill(face, picture);
+                    break;
+                case nameof(ChatItem.LastText):
+                    last.Text = chat.LastText;
+                    break;
             }
         }
     }

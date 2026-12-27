@@ -110,8 +110,9 @@ internal static class Motion
     /// <summary>A list's row as the list comes: the first ones rise in one
     /// after another, each a moment behind the one over it.</summary>
     /// <param name="order">How many are over it.</param>
-    public static void Rise(FrameworkElement row, int order) =>
-        Enter(row, new Vector3(0, 10, 0), Slow, Normal, wait: order * 18);
+    /// <param name="apart">Milliseconds from one to the next.</param>
+    public static void Rise(FrameworkElement row, int order, int apart = 18) =>
+        Enter(row, new Vector3(0, 10, 0), Slow, Normal, wait: order * apart);
 
     /// <summary>The next page of the same thing (a calendar's month) in the
     /// place of the last: it comes from the side it is on.</summary>

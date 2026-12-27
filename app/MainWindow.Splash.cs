@@ -38,7 +38,6 @@ public sealed partial class MainWindow
             {
                 Link().WaitForChats();
                 Link().Progress(_warmPercent);
-                ShowComingChats();
             }
         });
         _warmSince = _warmHeard = DateTime.UtcNow;
@@ -92,17 +91,12 @@ public sealed partial class MainWindow
 
     private bool _finishingWarmUp;
 
-    /// <summary>The chats there are so far, on the card.</summary>
-    private void ShowComingChats()
-    {
-        if (_warming && _allChats.Count > 0)
-        {
-            _link?.Came(_allChats);
-        }
-    }
+    /// <summary>For how long the chats' names are waited for, once the chats
+    /// are here: they come with the address book.</summary>
+    private const int NamesMs = 2500;
 
-    /// <summary>A brief settle once the bootstrap batch is stored, then the
-    /// chats: long enough to see them come, which takes them a moment.</summary>
+    /// <summary>The first chats are stored: they come in on the card, seen by
+    /// name, and then the chat list shows.</summary>
     private void FinishWarmUpSoon()
     {
         if (_finishingWarmUp)
@@ -113,7 +107,18 @@ public sealed partial class MainWindow
         DispatcherQueue.TryEnqueue(async () =>
         {
             await Task.Delay(LinkedLeftMs + 50);
-            await Task.Delay(_link?.ArrivalMs ?? 0);
+            const int look = 100;
+            for (int waited = 0; _warming; waited += look)
+            {
+                LinkCard card = Link();
+                card.WaitForChats();
+                if (card.Came(_allChats, all: waited >= NamesMs))
+                {
+                    await Task.Delay(card.ArrivalMs);
+                    break;
+                }
+                await Task.Delay(look);
+            }
             FinishWarmUp();
         });
     }
@@ -127,6 +132,7 @@ public sealed partial class MainWindow
         StopWarmUp();
         _warmedUp = true;
         Show(ChatView);
+        Motion.TakePlace(_nav);
         EndLinking();
     }
 
