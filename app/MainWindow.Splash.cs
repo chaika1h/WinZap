@@ -3,9 +3,9 @@ using Microsoft.UI.Xaml;
 namespace WinZap;
 
 /// <summary>
-/// The first start after linking, as WhatsApp's: the start screen stays,
-/// with "Loading your chats" and how far it has come, while the phone sends
-/// the chats and their latest messages; the chats show once they are here.
+/// The first start after linking: the card that linked it stays, with how far
+/// it has come and the chats as they come, while the phone sends them; the
+/// chat list shows once they are here.
 /// </summary>
 public sealed partial class MainWindow
 {
@@ -15,6 +15,7 @@ public sealed partial class MainWindow
     private bool _warmedUp;
     private DispatcherTimer? _warmTimer;
     private DateTime _warmSince, _warmHeard;
+    private int _warmPercent;
 
     /// <summary>Waits for the first chats when just linked; false when there
     /// is nothing to wait for and the chats show at once.</summary>
@@ -29,11 +30,17 @@ public sealed partial class MainWindow
             return false;
         }
         _warming = true;
-        // The title says it ("Loading your chats"); its percentage follows.
-        LoadingText.Visibility = Visibility.Collapsed;
-        LoadingBar.IsIndeterminate = true;
-        LoadingBar.Visibility = Visibility.Visible;
-        Show(LoadingView);
+        Show(PairingView);
+        // That it is linked is there to be read first.
+        Ui.Later(LinkedLeftMs, () =>
+        {
+            if (_warming)
+            {
+                Link().WaitForChats();
+                Link().Progress(_warmPercent);
+                ShowComingChats();
+            }
+        });
         _warmSince = _warmHeard = DateTime.UtcNow;
         if (_warmTimer is null)
         {
@@ -75,11 +82,8 @@ public sealed partial class MainWindow
             FinishWarmUpSoon();
             return;
         }
-        percent = Math.Clamp(percent, 0, 100);
-        LoadingBar.IsIndeterminate = false;
-        // Never backwards, though batches may come out of order.
-        LoadingBar.Value = Math.Max(LoadingBar.Value, percent);
-        LoadingTitle.Text = Strings.F($"Loading your chats  {LoadingBar.Value:0}%");
+        _warmPercent = Math.Max(_warmPercent, percent);
+        _link?.Progress(_warmPercent);
         if (percent >= 100)
         {
             FinishWarmUpSoon();
@@ -88,7 +92,17 @@ public sealed partial class MainWindow
 
     private bool _finishingWarmUp;
 
-    /// <summary>A brief settle once the bootstrap batch is stored, then the chats.</summary>
+    /// <summary>The chats there are so far, on the card.</summary>
+    private void ShowComingChats()
+    {
+        if (_warming && _allChats.Count > 0)
+        {
+            _link?.Came(_allChats);
+        }
+    }
+
+    /// <summary>A brief settle once the bootstrap batch is stored, then the
+    /// chats: long enough to see them come, which takes them a moment.</summary>
     private void FinishWarmUpSoon()
     {
         if (_finishingWarmUp)
@@ -98,7 +112,8 @@ public sealed partial class MainWindow
         _finishingWarmUp = true;
         DispatcherQueue.TryEnqueue(async () =>
         {
-            await Task.Delay(50);
+            await Task.Delay(LinkedLeftMs + 50);
+            await Task.Delay(_link?.ArrivalMs ?? 0);
             FinishWarmUp();
         });
     }
@@ -112,6 +127,7 @@ public sealed partial class MainWindow
         StopWarmUp();
         _warmedUp = true;
         Show(ChatView);
+        EndLinking();
     }
 
     private void StopWarmUp()
@@ -119,8 +135,6 @@ public sealed partial class MainWindow
         _warming = false;
         _finishingWarmUp = false;
         _warmTimer?.Stop();
-        LoadingBar.IsIndeterminate = false;
-        LoadingBar.Value = 0;
-        LoadingTitle.Text = Strings.T("Loading your chats");
+        _warmPercent = 0;
     }
 }

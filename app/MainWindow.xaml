@@ -2544,37 +2544,11 @@
             CornerRadius="20"
             Visibility="Collapsed" />
 
-        <!-- Not linked yet: the code the phone scans. -->
-        <StackPanel
+        <!-- Not linked yet: put there by MainWindow.Linking.cs. -->
+        <Grid
             x:Name="PairingView"
             Grid.Row="2"
-            HorizontalAlignment="Center"
-            VerticalAlignment="Center"
-            Spacing="20"
-            Visibility="Collapsed">
-            <TextBlock
-                HorizontalAlignment="Center"
-                Style="{ThemeResource TitleTextBlockStyle}"
-                Text="Link WinZap to WhatsApp" />
-            <Border
-                Padding="12"
-                HorizontalAlignment="Center"
-                Background="White"
-                CornerRadius="8">
-                <Image
-                    x:Name="QrImage"
-                    Width="264"
-                    Height="264"
-                    AutomationProperties.Name="Pairing code" />
-            </Border>
-            <TextBlock
-                MaxWidth="420"
-                HorizontalAlignment="Center"
-                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                HorizontalTextAlignment="Center"
-                Text="On your phone, open WhatsApp, go to Settings &gt; Linked devices &gt; Link a device, and scan this code."
-                TextWrapping="Wrap" />
-        </StackPanel>
+            Visibility="Collapsed" />
 
         <!-- Linked: chats on the left, the open chat on the right. -->
         <Grid

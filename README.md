@@ -114,7 +114,7 @@ You need Windows 10 (version 1809 or later) or Windows 11, 64-bit (x64), and Wha
 
 1. Download `WinZap-Setup` from the [latest release](https://github.com/chaika1h/WinZap/releases/latest) and run it, or [build it yourself](#building). The installer isn't signed with a certificate, so Windows may say that it protected your PC: **More info › Run anyway**. GitHub builds it from the code here, which [can be checked](#checking-the-installer).
 2. On your phone, open WhatsApp and go to **Settings › Linked devices › Link a device**.
-3. Scan the code WinZap shows. Your chats appear within moments, and go on filling in for a while: keep WhatsApp open on the phone until they are there.
+3. Scan the code WinZap shows, or have it give you one to type on the phone, for your number. Your chats appear within moments, and go on filling in for a while: keep WhatsApp open on the phone until they are there.
 
 ## Privacy
 

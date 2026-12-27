@@ -1,0 +1,949 @@
+using System.Globalization;
+using System.Text;
+using Microsoft.UI.Text;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Documents;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Shapes;
+
+namespace WinZap;
+
+/// <summary>
+/// Linking WinZap to the phone, on one card from the code to the chats: what
+/// to do on the left, and on the right what it is done with: the code the
+/// phone scans, or our number and the code to type on the phone. Once it is
+/// linked, the same card says so and fills with the chats as they come.
+/// </summary>
+internal sealed class LinkCard
+{
+    private enum Step
+    {
+        /// <summary>No code yet.</summary>
+        Waiting,
+        NoCode,
+        Scan,
+        Number,
+        Typed,
+        Linked,
+        Chats,
+    }
+
+    private const double Wide = 900, Narrow = 420, Side = 316, Quiet = 20;
+    /// <summary>How long a code may take to come before we say it doesn't.</summary>
+    private const int PatienceMs = 15_000;
+    /// <summary>The code's ink: hardly more than black, or a camera in the
+    /// dark wouldn't make it out.</summary>
+    private static readonly Windows.UI.Color CodeInk = Windows.UI.Color.FromArgb(0xFF, 0x10, 0x23, 0x1D);
+    private static readonly Windows.UI.Color CodeGrey = Windows.UI.Color.FromArgb(0xFF, 0xC9, 0xD2, 0xCE);
+    private const int ShownChats = 5;
+    private const double ChatHeight = 59;
+
+    /// <summary>A code to type is wanted, for this number (digits only).</summary>
+    public event Action<string>? NumberGiven;
+    /// <summary>The code to scan is wanted after all.</summary>
+    public event Action? ScanWanted;
+    public event Action? RetryWanted;
+    public event Action? LogOutWanted;
+
+    /// <summary>All of it, over the window.</summary>
+    public ScrollViewer View { get; }
+
+    private readonly Border _card;
+    private readonly Grid _halves = new();
+    private readonly Grid _left = new();
+    private readonly Border _right = new();
+    private readonly TextBlock _title;
+    private readonly TextBlock _lead;
+    private readonly Border _body = new();
+    private readonly Border _foot = new();
+    private Step _step = Step.Waiting;
+    private bool _narrow;
+
+    private readonly DispatcherTimer _patience = new() { Interval = TimeSpan.FromMilliseconds(PatienceMs) };
+    private readonly DispatcherTimer _good = new();
+
+    // The code to scan: kept while the number is asked for, it is there at once.
+    private int _size;
+    private string _modules = "";
+    private Grid? _paper;
+
+    private TextBox? _number;
+    private TextBlock? _numberSays;
+    private Button? _ask;
+    private string _digits = "";
+
+    private ProgressBar? _bar;
+    private TextBlock? _percent;
+    private readonly List<(Grid Row, FrameworkElement Ghost, ChatItem? Chat)> _rows = [];
+
+    public LinkCard()
+    {
+        _title = InfoPieces.Words("", 26, strong: true);
+        _title.TextWrapping = TextWrapping.Wrap;
+        AutomationProperties.SetHeadingLevel(_title, AutomationHeadingLevel.Level1);
+        _lead = InfoPieces.Words("", 14, second: true);
+        _lead.TextWrapping = TextWrapping.Wrap;
+        _lead.LineHeight = 21;
+        _lead.Margin = new Thickness(0, 14, 0, 0);
+
+        Grid head = InfoPieces.Columns(14, (Logo.Make(40), false), (_title, true));
+        foreach (GridLength height in new[] { GridLength.Auto, GridLength.Auto, GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto })
+        {
+            _left.RowDefinitions.Add(new RowDefinition { Height = height });
+        }
+        _left.Children.Add(head);
+        Put(_left, _lead, 1);
+        Put(_left, _body, 2);
+        Put(_left, _foot, 4);
+
+        _halves.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        _halves.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        _halves.RowDefinitions.Add(new RowDefinition());
+        _halves.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        _halves.Children.Add(_left);
+        _halves.Children.Add(_right);
+
+        _card = new Border
+        {
+            CornerRadius = new CornerRadius(12),
+            BorderThickness = new Thickness(1),
+            Background = Theme.Brush("CardBackgroundFillColorDefaultBrush"),
+            BorderBrush = Theme.Brush("CardStrokeColorDefaultBrush"),
+            Child = _halves,
+        };
+        var kept = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Spacing = 8,
+            Margin = new Thickness(0, 22, 0, 0),
+        };
+        TextBlock private_ = InfoPieces.Words(Strings.T("Your messages stay on this PC, encrypted. WinZap has no server."), 13, second: true);
+        private_.TextWrapping = TextWrapping.Wrap;
+        private_.MaxWidth = Narrow - 40;
+        kept.Children.Add(FluentIcons.Make(FluentIcons.Lock, 15, Theme.Brush("TextFillColorSecondaryBrush")));
+        kept.Children.Add(private_);
+        var all = new StackPanel
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Padding = new Thickness(24, 16, 24, 40),
+            Children = { _card, kept },
+        };
+        View = new ScrollViewer
+        {
+            Content = all,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalContentAlignment = VerticalAlignment.Center,
+        };
+        View.SizeChanged += (_, args) =>
+        {
+            private_.MaxWidth = Math.Max(Narrow - 40, args.NewSize.Width - 120);
+            Lay(args.NewSize.Width < Wide + 48);
+        };
+        Lay(false);
+
+        _patience.Tick += (_, _) =>
+        {
+            _patience.Stop();
+            if (_step == Step.Waiting)
+            {
+                Go(Step.NoCode);
+            }
+        };
+        _good.Tick += (_, _) =>
+        {
+            _good.Stop();
+            if (_step == Step.Typed)
+            {
+                NumberFailed("expired");
+            }
+        };
+        Fill();
+    }
+
+    /// <summary>Whether it waits for the phone still.</summary>
+    public bool Linking => _step < Step.Linked;
+
+    /// <summary>By our number, not by scanning a code.</summary>
+    public bool ByNumber => _step is Step.Number or Step.Typed;
+
+    /// <summary>A code to type is out, or was asked for: over a connection
+    /// that has to last.</summary>
+    public bool TypedAsked => _step == Step.Typed || (_step == Step.Number && _ask is { IsEnabled: false });
+
+    /// <summary>It gave up waiting for a code.</summary>
+    public bool WithoutCode => _step == Step.NoCode;
+
+    // --- what happens -----------------------------------------------------------
+
+    /// <summary>A code is being fetched.</summary>
+    public void Wait()
+    {
+        _modules = "";
+        _good.Stop();
+        Go(Step.Waiting);
+        _patience.Stop();
+        _patience.Start();
+    }
+
+    /// <summary>The code to scan, or the next one in its place.</summary>
+    public void ShowCode(int size, string modules)
+    {
+        _patience.Stop();
+        bool first = _modules.Length == 0;
+        (_size, _modules) = (size, modules);
+        if (_step is Step.Number or Step.Typed)
+        {
+            return;
+        }
+        if (_step != Step.Scan || first || _paper is null)
+        {
+            Go(Step.Scan);
+            return;
+        }
+        // Over the one before, which goes from under it.
+        FrameworkElement before = (FrameworkElement)_paper.Children[^1];
+        FrameworkElement code = Code(size, modules);
+        _paper.Children.Add(code);
+        Motion.FadeIn(code);
+        Motion.Fade(before, 0, 200, Motion.EasyEase, () => _paper?.Children.Remove(before));
+    }
+
+    /// <summary>The code to type on the phone came.</summary>
+    public void ShowTyped(string code, int seconds)
+    {
+        if (_step is not (Step.Number or Step.Typed))
+        {
+            return;
+        }
+        Go(Step.Typed);
+        Border typed = Typed(code);
+        _right.Child = typed;
+        Motion.SlideUp(typed);
+        _good.Stop();
+        _good.Interval = TimeSpan.FromSeconds(Math.Clamp(seconds, 30, 600));
+        _good.Start();
+    }
+
+    /// <summary>There is no code to type, or it is no good any more.</summary>
+    public void NumberFailed(string why)
+    {
+        if (_step is not (Step.Number or Step.Typed))
+        {
+            return;
+        }
+        _good.Stop();
+        if (_step == Step.Typed)
+        {
+            Go(Step.Number);
+        }
+        Say(why switch
+        {
+            "expired" => Strings.T("That code has run out. Get a new one."),
+            "number" => Strings.T("That isn't a phone number"),
+            "refused" => Strings.T("WhatsApp gave no code for this number. Check it, or wait a few minutes."),
+            _ => Strings.T("There is no connection. Try again in a moment."),
+        }, trouble: true);
+    }
+
+    /// <summary>The phone has linked us.</summary>
+    public void Linked()
+    {
+        _patience.Stop();
+        _good.Stop();
+        Go(Step.Linked);
+    }
+
+    /// <summary>The first chats are on their way.</summary>
+    public void WaitForChats()
+    {
+        _patience.Stop();
+        _good.Stop();
+        if (_step != Step.Chats)
+        {
+            Go(Step.Chats);
+        }
+    }
+
+    public void Progress(int percent)
+    {
+        if (percent > 0 && _bar is not null && _percent is not null)
+        {
+            // Never backwards, though batches may come out of order.
+            _bar.IsIndeterminate = false;
+            _bar.Value = Math.Max(_bar.Value, Math.Clamp(percent, 0, 100));
+            _percent.Text = Strings.F($"{_bar.Value:0}%");
+        }
+    }
+
+    /// <summary>The chats there are by now, first the ones on top: each takes
+    /// the place of a grey row, one after another.</summary>
+    public void Came(IEnumerable<ChatItem> chats)
+    {
+        if (_step != Step.Chats)
+        {
+            return;
+        }
+        // Not the ones hidden behind a lock or put away.
+        List<ChatItem> shown = chats.Where(chat => !chat.Locked && !chat.Archived).Take(ShownChats).ToList();
+        for (int place = 0; place < Math.Min(shown.Count, _rows.Count); place++)
+        {
+            if (_rows[place].Chat is null)
+            {
+                Arrive(place, shown[place]);
+            }
+        }
+    }
+
+    /// <summary>How long the rows take to come in, to be seen.</summary>
+    public int ArrivalMs => _rows.Count(row => row.Chat is not null) is var here and > 0 ? 500 + here * 110 : 0;
+
+    /// <summary>Not looked at any more: nothing of it goes on.</summary>
+    public void Rest()
+    {
+        _patience.Stop();
+        _good.Stop();
+        _right.Child = null;
+        _body.Child = null;
+        _rows.Clear();
+        _paper = null;
+        _modules = "";
+        _digits = "";
+        _step = Step.Waiting;
+    }
+
+    // --- the card ---------------------------------------------------------------
+
+    private static void Put(Grid grid, FrameworkElement what, int row)
+    {
+        Grid.SetRow(what, row);
+        grid.Children.Add(what);
+    }
+
+    /// <summary>Side by side, or in a narrow window one under the other.</summary>
+    private void Lay(bool narrow)
+    {
+        _narrow = narrow;
+        _card.Width = narrow ? Narrow : Wide;
+        _card.MinHeight = narrow ? 0 : 396;
+        _title.FontSize = narrow ? 22 : 26;
+        _left.Padding = narrow ? new Thickness(26, 26, 26, 8) : new Thickness(44, 40, 12, 32);
+        _right.Margin = narrow ? new Thickness(26, 8, 26, 26) : new Thickness(28, 40, 44, 40);
+        _right.VerticalAlignment = VerticalAlignment.Center;
+        _right.HorizontalAlignment = HorizontalAlignment.Center;
+        Grid.SetColumn(_right, narrow ? 0 : 1);
+        Grid.SetRow(_right, narrow ? 1 : 0);
+        Grid.SetRowSpan(_left, narrow ? 1 : 2);
+        Grid.SetRowSpan(_right, narrow ? 1 : 2);
+        Grid.SetColumnSpan(_left, narrow ? 2 : 1);
+        Grid.SetColumnSpan(_right, narrow ? 2 : 1);
+    }
+
+    private void Go(Step step)
+    {
+        bool sameWords = Guide(step) == Guide(_step) && _body.Child is not null;
+        _step = step;
+        Fill(sameWords);
+    }
+
+    /// <summary>Which of the left sides a step has.</summary>
+    private static int Guide(Step step) => step switch
+    {
+        Step.Waiting or Step.NoCode or Step.Scan => 0,
+        Step.Number or Step.Typed => 1,
+        Step.Linked => 2,
+        _ => 3,
+    };
+
+    private void Fill(bool sameWords = false)
+    {
+        if (!sameWords)
+        {
+            _title.Text = _step switch
+            {
+                Step.Linked => Strings.T("Almost there"),
+                Step.Chats => Strings.T("Your chats are coming"),
+                _ => Strings.T("Link your WhatsApp"),
+            };
+            _lead.Text = _step == Step.Chats
+                ? Strings.T("Keep your phone on and online. If you close WinZap meanwhile, it goes on from where it was.") : "";
+            _lead.Visibility = _lead.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            _body.Child = _step switch
+            {
+                Step.Number or Step.Typed => Steps(
+                    (Strings.T("Type your number and press *Get a code*"), ""),
+                    (Strings.T("Tap the *notification* that comes on your phone"),
+                        Strings.T("If none comes: Linked devices, Link a device, Link with phone number instead")),
+                    (Strings.T("Type the *code* you see here into your phone"), "")),
+                Step.Chats => Stages(),
+                _ => Steps(
+                    (Strings.T("Open *WhatsApp* on your phone"), ""),
+                    (Strings.T("Go to *Linked devices*"), Strings.T("On an iPhone in Settings, on Android under the three dots at the top")),
+                    (Strings.T("Tap *Link a device* and point the phone at the code"), "")),
+            };
+            _foot.Child = _step switch
+            {
+                Step.Number or Step.Typed => Other(FluentIcons.Qr, Strings.T("Link with a code to scan"), BackToScan),
+                Step.Linked => null,
+                Step.Chats => Other(null, Strings.T("Log out"), () => LogOutWanted?.Invoke()),
+                _ => Other(FluentIcons.Phone, Strings.T("Link with your phone number"), () =>
+                {
+                    Go(Step.Number);
+                    _number?.Focus(FocusState.Programmatic);
+                }),
+            };
+            Motion.SlideUp(_body);
+        }
+        if (_step == Step.Typed)
+        {
+            // The code itself puts it there.
+            return;
+        }
+        Border right = _step switch
+        {
+            Step.Waiting => Paper(waiting: true),
+            Step.NoCode => NoCode(),
+            Step.Scan => Paper(waiting: false),
+            Step.Number => Number(),
+            Step.Linked => Joined(),
+            _ => Chats(),
+        };
+        _right.Child = right;
+        if (_step is Step.NoCode or Step.Scan or Step.Number)
+        {
+            Motion.SlideUp(right);
+        }
+    }
+
+    private void BackToScan()
+    {
+        _good.Stop();
+        ScanWanted?.Invoke();
+        if (_modules.Length > 0)
+        {
+            Go(Step.Scan);
+        }
+        else
+        {
+            Wait();
+        }
+    }
+
+    // --- the left -----------------------------------------------------------------
+
+    /// <summary>What to do, one under another; *so* stands out in each.</summary>
+    private static StackPanel Steps(params (string Words, string Under)[] steps)
+    {
+        var all = new StackPanel { Margin = new Thickness(0, 30, 0, 0) };
+        for (int place = 0; place < steps.Length; place++)
+        {
+            bool last = place == steps.Length - 1;
+            TextBlock number = InfoPieces.Words((place + 1).ToString(CultureInfo.CurrentCulture), 13, strong: true);
+            number.Foreground = Theme.Brush("AccentTextFillColorPrimaryBrush");
+            number.HorizontalAlignment = HorizontalAlignment.Center;
+            var mark = new Grid
+            {
+                Width = 28,
+                RowDefinitions = { new RowDefinition { Height = GridLength.Auto }, new RowDefinition() },
+                Children = { new Border { Width = 28, Height = 28, CornerRadius = new CornerRadius(14), Background = AccentTint.Fill, Child = number } },
+            };
+            if (!last)
+            {
+                Put(mark, new Rectangle
+                {
+                    Width = 2,
+                    RadiusX = 1,
+                    RadiusY = 1,
+                    Margin = new Thickness(0, 5, 0, 5),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Fill = Theme.Brush("DividerStrokeColorDefaultBrush"),
+                }, 1);
+            }
+            var words = new StackPanel { Padding = new Thickness(0, 3, 0, last ? 0 : 20), Children = { Told(steps[place].Words) } };
+            if (steps[place].Under.Length > 0)
+            {
+                TextBlock under = InfoPieces.Words(steps[place].Under, 13, second: true);
+                under.TextWrapping = TextWrapping.Wrap;
+                under.Margin = new Thickness(0, 2, 0, 0);
+                words.Children.Add(under);
+            }
+            all.Children.Add(InfoPieces.Columns(14, (mark, false), (words, true)));
+        }
+        return all;
+    }
+
+    private static TextBlock Told(string words)
+    {
+        TextBlock block = InfoPieces.Words("", 15);
+        block.TextWrapping = TextWrapping.Wrap;
+        string[] parts = words.Split('*');
+        for (int part = 0; part < parts.Length; part++)
+        {
+            block.Inlines.Add(new Run { Text = parts[part], FontWeight = part % 2 == 1 ? FontWeights.SemiBold : FontWeights.Normal });
+        }
+        AutomationProperties.SetName(block, words.Replace("*", ""));
+        return block;
+    }
+
+    private static Button Other(string? icon, string word, Action click)
+    {
+        var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 9 };
+        Brush? ink = Theme.Brush(icon is null ? "TextFillColorSecondaryBrush" : "AccentTextFillColorPrimaryBrush");
+        if (icon is not null)
+        {
+            content.Children.Add(FluentIcons.Make(icon, 18, ink));
+        }
+        TextBlock words = InfoPieces.Words(word, 14);
+        words.Foreground = ink;
+        content.Children.Add(words);
+        Button button = InfoPieces.Quiet(content, 36, null, click);
+        button.Padding = new Thickness(10, 0, 12, 0);
+        button.Margin = new Thickness(-10, 24, 0, 0);
+        button.HorizontalAlignment = HorizontalAlignment.Left;
+        return button;
+    }
+
+    /// <summary>What is done and what is still to come, under how far it is.</summary>
+    private StackPanel Stages()
+    {
+        _bar = new ProgressBar { Height = 6, MinHeight = 6, CornerRadius = new CornerRadius(3), IsIndeterminate = true, VerticalAlignment = VerticalAlignment.Center };
+        AutomationProperties.SetName(_bar, _title.Text);
+        _percent = InfoPieces.Words("", 14, strong: true);
+        _percent.MinWidth = 40;
+        _percent.HorizontalTextAlignment = TextAlignment.Right;
+        Typography.SetNumeralAlignment(_percent, FontNumeralAlignment.Tabular);
+        Grid far = InfoPieces.TwoEnds(14, _bar, _percent);
+        far.Margin = new Thickness(0, 0, 0, 14);
+
+        var tick = new Border
+        {
+            Width = 24,
+            Height = 24,
+            CornerRadius = new CornerRadius(12),
+            Background = Theme.Brush("AccentFillColorDefaultBrush"),
+            Child = FluentIcons.MakeSmall(FluentIcons.Small.Tick, 14, Theme.Brush("TextOnAccentFillColorPrimaryBrush")),
+        };
+        var turns = new ProgressRing { Width = 20, Height = 20, MinWidth = 20, MinHeight = 20, IsActive = true };
+        var later = new Ellipse { Width = 8, Height = 8, Fill = Theme.Brush("ControlStrongFillColorDefaultBrush") };
+        return new StackPanel
+        {
+            Margin = new Thickness(0, 24, 0, 0),
+            Children =
+            {
+                far,
+                Stage(tick, Strings.T("Your phone is linked"), ""),
+                Stage(turns, Strings.T("Recent chats"), ""),
+                Stage(later, Strings.T("Older messages"), Strings.T("They come in the background, once your chats show")),
+            },
+        };
+
+        static Grid Stage(FrameworkElement mark, string word, string under)
+        {
+            mark.HorizontalAlignment = HorizontalAlignment.Center;
+            mark.VerticalAlignment = VerticalAlignment.Center;
+            var place = new Grid { Width = 24, Height = 24, VerticalAlignment = VerticalAlignment.Top, Children = { mark } };
+            var words = new StackPanel { Children = { InfoPieces.Words(word, 15, second: under.Length > 0) } };
+            if (under.Length > 0)
+            {
+                TextBlock more = InfoPieces.Words(under, 13, second: true);
+                more.TextWrapping = TextWrapping.Wrap;
+                words.Children.Add(more);
+            }
+            Grid stage = InfoPieces.Columns(14, (place, false), (words, true));
+            stage.Padding = new Thickness(0, 9, 0, 9);
+            return stage;
+        }
+    }
+
+    // --- the code to scan -----------------------------------------------------------
+
+    /// <summary>White in either theme: a camera wants it so.</summary>
+    private Border Paper(bool waiting)
+    {
+        _paper = new Grid { Width = Side - Quiet * 2, Height = Side - Quiet * 2 };
+        if (waiting)
+        {
+            _paper.Children.Add(Code(0, ""));
+            TextBlock words = InfoPieces.Words(Strings.T("Getting a code…"), 13.5);
+            words.Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(0xFF, 0x55, 0x62, 0x5D));
+            _paper.Children.Add(new StackPanel
+            {
+                Spacing = 12,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Children = { new ProgressRing { Width = 28, Height = 28, IsActive = true }, words },
+            });
+        }
+        else
+        {
+            _paper.Children.Add(Code(_size, _modules));
+        }
+        return new Border
+        {
+            Width = Side,
+            Height = Side,
+            CornerRadius = new CornerRadius(12),
+            Background = new SolidColorBrush(Microsoft.UI.Colors.White),
+            BorderBrush = Theme.Brush("CardStrokeColorDefaultBrush"),
+            BorderThickness = new Thickness(1),
+            Child = _paper,
+        };
+    }
+
+    /// <summary>The code drawn with round ends: what is dark side by side is
+    /// one stroke, and its three eyes are rings. Without one, the eyes alone,
+    /// in grey.</summary>
+    /// <param name="size">How many squares a side.</param>
+    /// <param name="modules">Each of them, row by row: 1 is dark.</param>
+    private static FrameworkElement Code(int size, string modules)
+    {
+        const int Eye = 7, Empty = 57;
+        bool none = size < Eye * 2 || modules.Length < size * size;
+        int side = none ? Empty : size;
+        var ink = new SolidColorBrush(none ? CodeGrey : CodeInk);
+        var drawing = new Canvas { Width = side, Height = side };
+        foreach ((int x, int y) in new[] { (0, 0), (side - Eye, 0), (0, side - Eye) })
+        {
+            Square(x, y, 7, 2.4, null);
+            Square(x + 2, y + 2, 3, 0.95, ink);
+        }
+        if (!none)
+        {
+            drawing.Children.Add(new Microsoft.UI.Xaml.Shapes.Path
+            {
+                Data = Ui.ShapeOf(Strokes(size, modules)),
+                Stroke = ink,
+                StrokeThickness = 1,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+                StrokeLineJoin = PenLineJoin.Round,
+            });
+        }
+        var code = new Viewbox { Child = drawing };
+        AutomationProperties.SetName(code, Strings.T("Pairing code"));
+        return code;
+
+        void Square(double x, double y, double wide, double round, Brush? fill)
+        {
+            var square = new Rectangle { Width = wide, Height = wide, RadiusX = round, RadiusY = round, Fill = fill };
+            if (fill is null)
+            {
+                square.Stroke = ink;
+                square.StrokeThickness = 1;
+            }
+            Canvas.SetLeft(square, x);
+            Canvas.SetTop(square, y);
+            drawing.Children.Add(square);
+        }
+    }
+
+    private static string Strokes(int size, string modules)
+    {
+        bool Dark(int x, int y) => x >= 0 && y >= 0 && x < size && y < size && modules[y * size + x] == '1'
+            && !(y < 7 && (x < 7 || x >= size - 7)) && !(x < 7 && y >= size - 7);
+        var path = new StringBuilder();
+        void Line(double x, double y, double toX, double toY) =>
+            path.Append(CultureInfo.InvariantCulture, $"M{x} {y} L{toX} {toY} ");
+        for (int line = 0; line < size; line++)
+        {
+            for (int from = 0, to; from < size; from = to + 1)
+            {
+                for (to = from; Dark(to + 1, line) && Dark(from, line); to++)
+                {
+                }
+                if (to > from)
+                {
+                    Line(from + 0.5, line + 0.5, to + 0.5, line + 0.5);
+                }
+                else if (Dark(from, line) && !Dark(from, line - 1) && !Dark(from, line + 1))
+                {
+                    // Alone: hardly a stroke, its two ends make a dot.
+                    Line(from + 0.49, line + 0.5, from + 0.51, line + 0.5);
+                }
+            }
+            for (int from = 0, to; from < size; from = to + 1)
+            {
+                for (to = from; Dark(line, to + 1) && Dark(line, from); to++)
+                {
+                }
+                if (to > from)
+                {
+                    Line(line + 0.5, from + 0.5, line + 0.5, to + 0.5);
+                }
+            }
+        }
+        return path.ToString();
+    }
+
+    private Border NoCode()
+    {
+        var again = new Button { Content = Strings.T("Try again"), Style = Ui.Res<Style>("AccentButtonStyle"), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 14, 0, 0), Padding = new Thickness(20, 6, 20, 7) };
+        again.Click += (_, _) =>
+        {
+            Wait();
+            RetryWanted?.Invoke();
+        };
+        TextBlock title = InfoPieces.Words(Strings.T("No code came"), 16, strong: true);
+        title.HorizontalAlignment = HorizontalAlignment.Center;
+        TextBlock words = InfoPieces.Words(Strings.T("Check your internet connection. It is tried again by itself once you are back."), 13.5, second: true);
+        words.TextWrapping = TextWrapping.Wrap;
+        words.HorizontalTextAlignment = TextAlignment.Center;
+        AutomationProperties.SetLiveSetting(title, AutomationLiveSetting.Assertive);
+        return Soft(new StackPanel
+        {
+            Spacing = 6,
+            VerticalAlignment = VerticalAlignment.Center,
+            Padding = new Thickness(28),
+            Children = { Round(FluentIcons.WifiOff), title, words, again },
+        });
+    }
+
+    private static Border Round(string icon)
+    {
+        FrameworkElement sign = FluentIcons.Make(icon, 28, Theme.Brush("AccentTextFillColorPrimaryBrush"));
+        sign.HorizontalAlignment = HorizontalAlignment.Center;
+        return new Border
+        {
+            Width = 56,
+            Height = 56,
+            CornerRadius = new CornerRadius(28),
+            Margin = new Thickness(0, 0, 0, 8),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Background = AccentTint.Fill,
+            Child = sign,
+        };
+    }
+
+    private static Border Soft(UIElement child) => new()
+    {
+        Width = Side,
+        MinHeight = Side,
+        CornerRadius = new CornerRadius(12),
+        Background = Theme.Brush("SubtleFillColorSecondaryBrush"),
+        Child = child,
+    };
+
+    // --- by our number -----------------------------------------------------------------
+
+    private Border Number()
+    {
+        TextBlock label = InfoPieces.Words(Strings.T("Your phone number"), 14, strong: true);
+        _number = new TextBox
+        {
+            Text = _digits.Length > 0 ? Phone.Format("+" + _digits) : Phone.HereCode,
+            FontSize = 15,
+            Margin = new Thickness(0, 10, 0, 0),
+            MaxLength = 24,
+            InputScope = new InputScope { Names = { new InputScopeName(InputScopeNameValue.TelephoneNumber) } },
+        };
+        _number.SelectionStart = _number.Text.Length;
+        AutomationProperties.SetName(_number, label.Text);
+        _numberSays = InfoPieces.Words("", 13, second: true);
+        _numberSays.TextWrapping = TextWrapping.Wrap;
+        _numberSays.Margin = new Thickness(0, 10, 0, 0);
+        AutomationProperties.SetLiveSetting(_numberSays, AutomationLiveSetting.Polite);
+        _ask = new Button { Content = Strings.T("Get a code"), Style = Ui.Res<Style>("AccentButtonStyle"), HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(0, 20, 0, 0), Padding = new Thickness(20, 7, 20, 8) };
+        _ask.Click += (_, _) => AskForCode();
+        _number.TextChanged += (_, _) => SayUsual();
+        _number.KeyDown += (_, args) =>
+        {
+            if (args.Key == Windows.System.VirtualKey.Enter)
+            {
+                args.Handled = true;
+                AskForCode();
+            }
+        };
+        SayUsual();
+        return Soft(new StackPanel
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            Padding = new Thickness(24, 28, 24, 28),
+            Children = { label, _number, _numberSays, _ask },
+        });
+    }
+
+    private void SayUsual() =>
+        Say(Strings.T("The number you use WhatsApp with, its country code first. Your phone gets a notification."), trouble: false);
+
+    private void Say(string words, bool trouble)
+    {
+        if (_numberSays is null || _ask is null)
+        {
+            return;
+        }
+        _numberSays.Text = words;
+        _numberSays.Foreground = trouble ? InfoPieces.Danger : Theme.Brush("TextFillColorSecondaryBrush");
+        _ask.IsEnabled = true;
+    }
+
+    private void AskForCode()
+    {
+        if (_number is null || _ask is not { IsEnabled: true })
+        {
+            return;
+        }
+        if (Phone.International(_number.Text) is not { Length: >= NumberAsk.Shortest } digits)
+        {
+            Say(Strings.T("That isn't a phone number"), trouble: true);
+            return;
+        }
+        _digits = digits;
+        Say(Strings.T("Getting a code…"), trouble: false);
+        _ask.IsEnabled = false;
+        NumberGiven?.Invoke(digits);
+    }
+
+    private Border Typed(string code)
+    {
+        TextBlock whose = InfoPieces.Words(Strings.F($"Code for {Phone.Format("+" + _digits)}"), 14, second: true);
+        whose.HorizontalAlignment = HorizontalAlignment.Center;
+        var letters = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 18, 0, 0) };
+        for (int place = 0; place < code.Length; place++)
+        {
+            if (place == code.Length / 2)
+            {
+                letters.Children.Add(InfoPieces.Words("–", 20, second: true));
+            }
+            TextBlock letter = InfoPieces.Words(code[place].ToString(), 22, strong: true);
+            letter.HorizontalAlignment = HorizontalAlignment.Center;
+            letters.Children.Add(new Border
+            {
+                Width = 29,
+                Height = 44,
+                CornerRadius = new CornerRadius(6),
+                BorderThickness = new Thickness(1),
+                Background = Theme.Brush("ControlFillColorDefaultBrush"),
+                BorderBrush = Theme.Brush("ControlStrokeColorDefaultBrush"),
+                Child = letter,
+            });
+        }
+        // Letter by letter, as it is typed.
+        AutomationProperties.SetName(letters, string.Join(' ', code.ToCharArray()));
+        AutomationProperties.SetLiveSetting(letters, AutomationLiveSetting.Polite);
+
+        TextBlock word = InfoPieces.Words(Strings.T("Copy"), 13.5);
+        var copy = new Button
+        {
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(0, 20, 0, 0),
+            Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { FluentIcons.Make(FluentIcons.Copy, 16), word } },
+        };
+        copy.Click += (_, _) =>
+        {
+            Ui.CopyText(code);
+            word.Text = Strings.T("Copied");
+            Ui.Later(1500, () => word.Text = Strings.T("Copy"));
+        };
+        return Soft(new StackPanel
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            Padding = new Thickness(12, 28, 12, 28),
+            Children = { whose, letters, copy },
+        });
+    }
+
+    // --- linked -------------------------------------------------------------------------
+
+    private static Border Joined()
+    {
+        FrameworkElement icon = FluentIcons.Make(FluentIcons.Phone, 30);
+        icon.HorizontalAlignment = HorizontalAlignment.Center;
+        var phone = new Border
+        {
+            Width = 64,
+            Height = 64,
+            CornerRadius = new CornerRadius(32),
+            BorderThickness = new Thickness(1),
+            Background = Theme.Brush("ControlFillColorDefaultBrush"),
+            BorderBrush = Theme.Brush("ControlStrokeColorDefaultBrush"),
+            Child = icon,
+        };
+        FrameworkElement sign = FluentIcons.MakeSmall(FluentIcons.Small.Tick, 18, Theme.Brush("TextOnAccentFillColorPrimaryBrush"));
+        sign.HorizontalAlignment = HorizontalAlignment.Center;
+        var tick = new Border { Width = 30, Height = 30, CornerRadius = new CornerRadius(15), VerticalAlignment = VerticalAlignment.Center, Background = Theme.Brush("AccentFillColorDefaultBrush"), Child = sign };
+        FrameworkElement logo = Logo.Make(60);
+        TextBlock words = InfoPieces.Words(Strings.T("Your phone is linked"), 17, strong: true);
+        words.HorizontalAlignment = HorizontalAlignment.Center;
+        AutomationProperties.SetLiveSetting(words, AutomationLiveSetting.Assertive);
+        Border all = Soft(new StackPanel
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            Spacing = 22,
+            Children =
+            {
+                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, HorizontalAlignment = HorizontalAlignment.Center, Children = { phone, tick, logo } },
+                words,
+            },
+        });
+        // The two come to each other, and the tick between them.
+        Motion.Turn(phone, -1);
+        Motion.Turn(logo, 1);
+        Motion.PopIn(tick);
+        return all;
+    }
+
+    // --- the chats as they come ------------------------------------------------------------
+
+    private Border Chats()
+    {
+        _rows.Clear();
+        var list = new StackPanel { Padding = new Thickness(8, 10, 8, 10) };
+        ReadOnlySpan<(double Name, double Line)> grey = [(92, 156), (116, 128), (76, 172), (104, 112), (84, 140)];
+        for (int place = 0; place < ShownChats; place++)
+        {
+            Brush? fill = Theme.Brush("ControlAltFillColorTertiaryBrush");
+            Border Bar(double wide, double high) => new() { Width = wide, Height = high, CornerRadius = new CornerRadius(high / 2), HorizontalAlignment = HorizontalAlignment.Left, Background = fill };
+            var face = new Ellipse { Width = 40, Height = 40, Fill = fill };
+            var words = new StackPanel { Spacing = 9, VerticalAlignment = VerticalAlignment.Center, Children = { Bar(grey[place].Name, 10), Bar(grey[place].Line, 8) } };
+            Grid ghost = InfoPieces.Columns(12, (face, false), (words, true));
+            ghost.Padding = new Thickness(12, 0, 12, 0);
+            var row = new Grid { Height = ChatHeight, Children = { ghost } };
+            list.Children.Add(row);
+            _rows.Add((row, ghost, null));
+        }
+        return Soft(list);
+    }
+
+    private void Arrive(int place, ChatItem chat)
+    {
+        (Grid row, FrameworkElement ghost, _) = _rows[place];
+        _rows[place] = (row, ghost, chat);
+        chat.LoadAvatar();
+        PersonPicture face = Faces.Make(chat.Id, chat.AvatarName, 40, chat.Avatar, chat.IsGroup);
+        if (chat.Avatar is null)
+        {
+            // Its picture comes on its own, a moment after.
+            chat.PropertyChanged += Changed;
+            face.Unloaded += (_, _) => chat.PropertyChanged -= Changed;
+        }
+        var words = new StackPanel
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { InfoPieces.Words(chat.Name, 14, strong: true), InfoPieces.Words(chat.LastText, 13, second: true) },
+        };
+        Grid here = InfoPieces.Columns(12, (face, false), (words, true));
+        here.Padding = new Thickness(12, 0, 12, 0);
+        here.Opacity = 0;
+        row.Children.Add(here);
+        Ui.Later(place * 110, () =>
+        {
+            Motion.SlideUp(here, 6, 250);
+            Motion.Fade(ghost, 0, 200, Motion.EasyEase);
+        });
+
+        void Changed(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+        {
+            if (args.PropertyName == nameof(ChatItem.Avatar) && chat.Avatar is ImageSource picture)
+            {
+                chat.PropertyChanged -= Changed;
+                Faces.Fill(face, picture);
+            }
+        }
+    }
+}

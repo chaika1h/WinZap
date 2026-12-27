@@ -26,6 +26,7 @@ mod group_sound;
 mod history;
 mod history_parts;
 mod link_preview;
+mod linking;
 mod media;
 mod people;
 mod phone_history;
@@ -911,6 +912,13 @@ pub enum Command {
         #[serde(default)]
         force: bool,
     },
+    /// Not linked yet: a code to type on the phone with this number (digits,
+    /// its country's first), instead of the one to scan.
+    LinkByPhone { number: String },
+    /// Back to the code to scan; the one to type is of no use any more.
+    LinkByCode {},
+    /// Not linked, and no code came: from the start again.
+    LinkAgain {},
     Logout,
 }
 
@@ -927,6 +935,11 @@ enum Event<'a> {
         state: &'a str,
         detail: &'a str,
     },
+    /// The code to type on the phone, and for how long it is good.
+    LinkCode { code: &'a str, seconds: u64 },
+    /// There is none, or it is no good any more. `why`: offline, refused,
+    /// number (not one), expired.
+    LinkCodeFailed { why: &'a str },
     /// The pairing code as a square picture: `size` squares a side, `modules`
     /// one character a square, row by row, `1` dark.
     Qr {
@@ -1685,6 +1698,8 @@ enum Input {
         digest: history_parts::Digest,
         kept: history_parts::Kept,
     },
+    /// A code to type on the phone could not be had (linking.rs).
+    LinkCodeFailed(&'static str),
     /// The library has been through a part an earlier connection left.
     PartTaken {
         part: i64,
@@ -2208,6 +2223,9 @@ struct Engine {
     stickers_fetched_ahead: bool,
     /// True while awaiting QR scan on an unpaired session (skip wake reconnect nudges).
     pairing: bool,
+    /// The codes to scan have run out while one to type on the phone was out
+    /// (linking.rs).
+    codes_gone: bool,
     /// Debounce timestamp for wake/network reconnect nudges.
     last_reconnect_at: Option<Instant>,
     /// True while WhatsApp is actively draining offline messages after reconnect.
@@ -2484,6 +2502,7 @@ impl Engine {
             stickers_came: false,
             stickers_fetched_ahead: false,
             pairing: false,
+            codes_gone: false,
             last_reconnect_at: None,
             offline_syncing: false,
             conn_op_lock: Arc::new(tokio::sync::Mutex::new(())),
@@ -2566,6 +2585,9 @@ impl Engine {
                     kept,
                 } => self.keep_part(&key, &payload, digest, kept),
                 Input::PartTaken { part, taken } => self.part_taken(part, taken),
+                Input::LinkCodeFailed(why) => {
+                    self.emit.emit(&Event::LinkCodeFailed { why });
+                }
                 Input::SweepExpired => {
                     self.sweep_queued
                         .store(false, std::sync::atomic::Ordering::Release);
@@ -3049,6 +3071,7 @@ impl Engine {
             return;
         }
         self.status("connecting", "");
+        self.codes_gone = false;
         let bot = match self.build_bot(true).await {
             // Should the library ever refuse to wait for WinZap's saves,
             // connect as before rather than not at all.
@@ -3568,6 +3591,9 @@ impl Engine {
             } => self.forward(&chat, &id, to, caption),
             Command::Suspend => self.suspend_connection(),
             Command::Reconnect { force } => self.reconnect_connection(force),
+            Command::LinkByPhone { number } => self.link_by_phone(number),
+            Command::LinkByCode {} => self.link_by_code().await,
+            Command::LinkAgain {} => self.link_again().await,
             Command::Logout => {
                 // The library answers with a LoggedOut event, handled below.
                 match self.client.clone() {
@@ -4082,10 +4108,21 @@ impl Engine {
             E::PairingQrCodesExhausted(exhausted) => {
                 if exhausted.disconnected {
                     self.restart_bot().await;
+                } else {
+                    // A code to type is out, over this same connection.
+                    self.codes_gone = true;
                 }
+            }
+            E::PairingCode(code) => self.emit.emit(&Event::LinkCode {
+                code: &code.code,
+                seconds: code.timeout.as_secs(),
+            }),
+            E::PairingCodeRefresh(_) => {
+                self.emit.emit(&Event::LinkCodeFailed { why: "expired" });
             }
             E::PairSuccess(_) => {
                 self.pairing = false;
+                self.status("paired", "");
                 // Fresh link: whatsapp-rust runs its own Initial App State Sync
                 // across all collections, so skip one-time legacy upgrade replays.
                 for key in [

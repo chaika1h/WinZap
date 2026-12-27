@@ -115,6 +115,25 @@ internal static partial class Phone
     /// ("+90"), from ours; "" when ours isn't known.</summary>
     public static string OwnCode => _code.Length > 0 ? "+" + _code : "";
 
+    /// <summary>The same of the country Windows is set to, before our own
+    /// number is known ("+90 "); a "+" alone when it says none.</summary>
+    public static string HereCode
+    {
+        get
+        {
+            int code = 0;
+            try
+            {
+                code = Util.GetCountryCodeForRegion(System.Globalization.RegionInfo.CurrentRegion.TwoLetterISORegionName);
+            }
+            catch (ArgumentException)
+            {
+                // A region that is no country.
+            }
+            return code > 0 ? $"+{code} " : "+";
+        }
+    }
+
     /// <summary>Only what numbers are written with, and some digits of one
     /// already: a number being typed, not a name.</summary>
     public static bool Typed(string text) => text.Count(char.IsAsciiDigit) >= 3 && Begun(text);

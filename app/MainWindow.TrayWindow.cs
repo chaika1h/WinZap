@@ -65,6 +65,7 @@ public sealed partial class MainWindow
             {
                 return;
             }
+            LinkOnceBack();
             ScheduleNetworkReconnect(1200);
         });
     }

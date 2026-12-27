@@ -200,17 +200,18 @@ public sealed partial class MainWindow : Window
                     json.GetProperty("detail").GetString() ?? "");
                 break;
             case "qr":
-                QrImage.Source = QrBitmap(
-                    json.GetProperty("size").GetInt32(),
-                    json.GetProperty("modules").GetString() ?? "");
-                Show(PairingView);
-                // Linking now: once it is done, the chats are waited for.
-                _justPaired = true;
-                _warmedUp = false;
+                CodeToScan(json.GetProperty("size").GetInt32(), json.GetProperty("modules").GetString() ?? "");
+                break;
+            case "link_code":
+                _link?.ShowTyped(json.GetProperty("code").GetString() ?? "", json.GetProperty("seconds").GetInt32());
+                break;
+            case "link_code_failed":
+                _link?.NumberFailed(json.GetProperty("why").GetString() ?? "");
                 break;
             case "chats":
                 SyncLists(json.GetProperty("lists"));
                 SyncAllChats(json.GetProperty("chats"));
+                ShowComingChats();
                 PlacePendingChat();
                 LinkChatsLoaded();
                 AskCommunitiesOnce();
@@ -530,6 +531,10 @@ public sealed partial class MainWindow : Window
                 {
                     // The first chats are on their way: the screen stays.
                 }
+                else if (_linking)
+                {
+                    LinkingStarts();
+                }
                 else if (_nav.Visibility == Visibility.Visible)
                 {
                     ConnectionText.Text = Strings.T("Connecting…");
@@ -542,6 +547,9 @@ public sealed partial class MainWindow : Window
                 break;
             case "pairing":
                 // The code itself follows in a "qr" event.
+                break;
+            case "paired":
+                LinkMade();
                 break;
             case "connected":
                 bool wasDisconnected = _engineDisconnected;
@@ -597,6 +605,7 @@ public sealed partial class MainWindow : Window
             case "disconnected":
                 _engineConnected = false;
                 _engineDisconnected = true;
+                LinkingStarts();
                 LinkOnline(false);
                 UpdateTrayStatus();
                 ConnectionText.Text = _settings.DndMode ? Strings.T("Do Not Disturb") : Strings.T("Reconnecting…");
@@ -623,7 +632,7 @@ public sealed partial class MainWindow : Window
                 ClearSentPlacesOnLogout();
                 ClearThreadOnLogout();
                 ClearDndAndPinsOnLogout();
-                ShowLoading(Strings.T("Logged out. Getting a new code…"), busy: true);
+                StartLinking();
                 break;
             case "failed":
                 StopWarmUp();
@@ -2727,46 +2736,6 @@ public sealed partial class MainWindow : Window
             UnlockApp();
             Engine.Logout();
         }
-    }
-
-    /// <summary>
-    /// Draws the pairing code: <paramref name="modules"/> has one character
-    /// a square, row by row, '1' for dark.
-    /// </summary>
-    private static WriteableBitmap QrBitmap(int size, string modules)
-    {
-        const int scale = 8;
-        const int quiet = 2;
-        int side = (size + quiet * 2) * scale;
-        byte[] pixels = new byte[side * side * 4];
-        Array.Fill(pixels, (byte)0xFF);
-        for (int y = 0; y < size; y++)
-        {
-            for (int x = 0; x < size; x++)
-            {
-                if (modules[y * size + x] != '1')
-                {
-                    continue;
-                }
-                for (int dy = 0; dy < scale; dy++)
-                {
-                    int row = ((y + quiet) * scale + dy) * side;
-                    for (int dx = 0; dx < scale; dx++)
-                    {
-                        int at = (row + (x + quiet) * scale + dx) * 4;
-                        // Blue, green, red; alpha stays opaque.
-                        pixels[at] = pixels[at + 1] = pixels[at + 2] = 0;
-                    }
-                }
-            }
-        }
-        WriteableBitmap bitmap = new(side, side);
-        using (Stream stream = bitmap.PixelBuffer.AsStream())
-        {
-            stream.Write(pixels, 0, pixels.Length);
-        }
-        bitmap.Invalidate();
-        return bitmap;
     }
 
     private readonly HashSet<string> _jumpListChatIds = new();

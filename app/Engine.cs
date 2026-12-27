@@ -628,6 +628,17 @@ internal static unsafe class Engine
     /// cancel any pending backoff delay (and drop stale sockets when <paramref name="force"/>).</summary>
     public static void Reconnect(bool force = false) => Send(new JsonObject { ["cmd"] = "reconnect", ["force"] = force });
 
+    /// <summary>Not linked: a code to type on the phone with this number
+    /// (digits, its country's first). It comes as "link_code", or why there
+    /// is none as "link_code_failed".</summary>
+    public static void LinkByPhone(string number) => Send(new JsonObject { ["cmd"] = "link_by_phone", ["number"] = number });
+
+    /// <summary>Back to the code to scan.</summary>
+    public static void LinkByCode() => Send(new JsonObject { ["cmd"] = "link_by_code" });
+
+    /// <summary>No code came: from the start again.</summary>
+    public static void LinkAgain() => Send(new JsonObject { ["cmd"] = "link_again" });
+
     private static long _lastSendErrorTick;
 
     private static void Send(JsonObject command)
