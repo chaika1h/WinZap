@@ -125,7 +125,7 @@ public sealed partial class MainWindow
         ConversationView.AllowDrop = true;
         ConversationView.DragOver += (_, args) =>
         {
-            if (_open is not null && args.DataView.Contains(StandardDataFormats.StorageItems))
+            if (_open is not null && ComposerVisibilityFor(_open) == Visibility.Visible && args.DataView.Contains(StandardDataFormats.StorageItems))
             {
                 args.AcceptedOperation = DataPackageOperation.Copy;
                 args.DragUIOverride.Caption = Strings.T("Send");

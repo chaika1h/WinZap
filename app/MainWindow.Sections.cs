@@ -67,6 +67,7 @@ public sealed partial class MainWindow
         BuildVoice();
         BuildMediaPane();
         BuildAttach();
+        TakeDropsOnChats();
         BuildViewer();
         BuildJump();
 

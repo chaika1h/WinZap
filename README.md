@@ -70,7 +70,7 @@ WinZap links to your phone as WhatsApp Web does, and then works as a Windows app
 - Written out on your PC, without the internet, in English, French, German, Spanish and Turkish. The one spoken is found by itself.
 
 ### Photos, files and stickers
-- Send many at once with captions, in HD or as view once. Crop, turn, draw on or blur a photo, trim a video or send it as a GIF, and leaf through a PDF or listen to a sound before it goes.
+- Drop files on any chat in the list. Send many at once with captions, in HD or as view once. Crop, turn, draw on or blur a photo, trim a video or send it as a GIF, and leaf through a PDF or listen to a sound before it goes.
 - A full window viewer, and a PDF reader that searches and selects text, in scanned pages too.
 - Google's 3D emoji, GIFs, your stickers from the phone, and a maker for your own, moving ones too.
 
