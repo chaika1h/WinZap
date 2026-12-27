@@ -197,6 +197,8 @@ impl Engine {
         let mut settled_groups: Vec<(String, String)> = Vec::new();
         let mut seen_push_names: HashMap<String, String> = HashMap::new();
         let mut person_names: HashMap<String, String> = HashMap::new();
+        // Why a message, or all of them, could not be stored.
+        let mut unsaved: Option<anyhow::Error> = None;
         let _ = self.store.begin();
         let mut hints = self.store.add_message_hints();
         // The newest pin or unpin seen in each chat: (when, what and until),
@@ -279,6 +281,9 @@ impl Engine {
                     }
                 }
             }
+            // A part an earlier connection left says how a chat was when the
+            // phone made it: a chat that is here has gone on since.
+            let news = !(self.history_again && self.store.has_chat(&chat));
             let conv_ts = conversation
                 .conversation_timestamp
                 .or(conversation.last_msg_timestamp)
@@ -287,7 +292,7 @@ impl Engine {
             let _ = self
                 .store
                 .touch_chat(&chat, conversation.name.as_deref(), conv_ts, 0);
-            if let Some(unread) = conversation.unread_count {
+            if let Some(unread) = conversation.unread_count.filter(|_| news) {
                 let _ = self.store.set_unread(&chat, unread);
             }
             // A chat whose start came isn't asked about again. Only ever
@@ -299,11 +304,11 @@ impl Engine {
             {
                 let _ = self.store.set_history_whole(&chat);
             }
-            if let Some(pinned) = conversation.pinned.filter(|pinned| *pinned > 0) {
+            if let Some(pinned) = conversation.pinned.filter(|pinned| news && *pinned > 0) {
                 let _ = self.store.set_pinned(&chat, pinned as i64);
             }
             let mut time_calls_seconds = 0u32;
-            if let Some(seconds) = conversation.ephemeral_expiration {
+            if let Some(seconds) = conversation.ephemeral_expiration.filter(|_| news) {
                 let _ = self.store.set_ephemeral(&chat, seconds);
                 if let Some(since) = conversation
                     .ephemeral_setting_timestamp
@@ -313,13 +318,13 @@ impl Engine {
                 }
                 time_calls_seconds = seconds;
             }
-            if let Some(archived) = conversation.archived {
+            if let Some(archived) = conversation.archived.filter(|_| news) {
                 let _ = self.store.set_archived(&chat, archived);
             }
-            if let Some(locked) = conversation.locked {
+            if let Some(locked) = conversation.locked.filter(|_| news) {
                 let _ = self.store.set_locked(&chat, locked);
             }
-            if let Some(end) = conversation.mute_end_time.filter(|end| *end > 0) {
+            if let Some(end) = conversation.mute_end_time.filter(|end| news && *end > 0) {
                 let _ = self
                     .store
                     .set_muted_until(&chat, sections::mute_until(true, Some(end as i64)));
@@ -673,7 +678,10 @@ impl Engine {
                 let added = self
                     .store
                     .add_message_with_hints(&message, hints)
-                    .unwrap_or(false);
+                    .unwrap_or_else(|error| {
+                        unsaved = Some(error);
+                        false
+                    });
                 if added && message.kind == "waiting" {
                     hints.has_waiting = true;
                 }
@@ -777,7 +785,11 @@ impl Engine {
                 }
             }
         }
-        let _ = self.store.commit();
+        if let Some(error) = self.store.commit().err().or(unsaved) {
+            // Its part stays, for the next connection (history_parts.rs).
+            log::warn!("some of the history could not be stored: {error}");
+            self.history_end = super::history_parts::PartEnd::of(&error);
+        }
         for (chat, id, status) in ticks {
             self.emit.emit(&Event::Tick {
                 chat: &chat,

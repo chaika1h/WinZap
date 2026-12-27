@@ -24,6 +24,7 @@ mod demo;
 mod group_admin;
 mod group_sound;
 mod history;
+mod history_parts;
 mod link_preview;
 mod media;
 mod people;
@@ -1670,6 +1671,25 @@ enum Input {
         batch: Vec<whatsapp_rust::types::events::InboundMessage>,
         saved: tokio::sync::oneshot::Sender<Result<(), String>>,
     },
+    /// A part of the history the phone announced, to note before the server
+    /// is told so (history_parts.rs).
+    NotePart {
+        key: whatsapp_rust::HistorySyncKey,
+        note: Vec<u8>,
+        kept: history_parts::Kept,
+    },
+    /// The part itself, to keep before the phone is told it is here.
+    KeepPart {
+        key: whatsapp_rust::HistorySyncKey,
+        payload: Vec<u8>,
+        digest: history_parts::Digest,
+        kept: history_parts::Kept,
+    },
+    /// The library has been through a part an earlier connection left.
+    PartTaken {
+        part: i64,
+        taken: Result<(), whatsapp_rust::HistorySyncError>,
+    },
     /// A call's progress.
     Call(calling::CallInput),
     /// Businesses' verified names and official verification flags synced via usync.
@@ -2225,6 +2245,13 @@ struct Engine {
     /// Putting messages in the search index failed (a full disk): not tried
     /// again until more history comes, or the next start.
     index_failed: bool,
+    /// The parts of the history the archive keeps until they are stored.
+    history_parts: history_parts::Parts,
+    /// The active chunk was left by an earlier connection: what it says of
+    /// a chat may be old by now.
+    history_again: bool,
+    /// How storing the active chunk goes.
+    history_end: history_parts::PartEnd,
     history_decoded_tx: mpsc::UnboundedSender<DecodedHistory>,
     history_decoded_rx: Option<mpsc::UnboundedReceiver<DecodedHistory>>,
 }
@@ -2238,6 +2265,7 @@ struct PendingHistory {
 
 /// One decoded history chunk already cut into slices off the main loop.
 struct DecodedHistory {
+    digest: history_parts::Digest,
     slices: Vec<wa::HistorySync>,
     msg_count: usize,
     request: Option<String>,
@@ -2248,6 +2276,7 @@ struct DecodedHistory {
 
 /// One slice of the currently active history chunk, drained at lowest priority.
 struct HistorySliceItem {
+    digest: history_parts::Digest,
     slice: Box<wa::HistorySync>,
     index: usize,
     total: usize,
@@ -2473,6 +2502,9 @@ impl Engine {
             history_saw_full_100: false,
             history_idle_gen: 0,
             index_failed: false,
+            history_parts: history_parts::Parts::default(),
+            history_again: false,
+            history_end: history_parts::PartEnd::Stored,
             history_decoded_tx,
             history_decoded_rx: Some(history_decoded_rx),
         }
@@ -2523,6 +2555,14 @@ impl Engine {
                 Input::Command(command) => self.command(command).await,
                 Input::WhatsApp(event) => self.whatsapp(&event).await,
                 Input::Save { batch, saved } => self.save_first(&batch, saved),
+                Input::NotePart { key, note, kept } => self.note_part(&key, &note, kept),
+                Input::KeepPart {
+                    key,
+                    payload,
+                    digest,
+                    kept,
+                } => self.keep_part(&key, &payload, digest, kept),
+                Input::PartTaken { part, taken } => self.part_taken(part, taken),
                 Input::SweepExpired => {
                     self.sweep_queued
                         .store(false, std::sync::atomic::Ordering::Release);
@@ -3058,8 +3098,9 @@ impl Engine {
             .with_watched_ab_props([security::CODE_BY_ID])
             .with_event_handler(Forward(self.urgent.clone()));
         if save_first {
-            builder =
-                builder.with_inbound_durability_hook(save_first::SaveFirst(self.urgent.clone()));
+            builder = builder
+                .with_inbound_durability_hook(save_first::SaveFirst(self.urgent.clone()))
+                .with_history_sync_durability_hook(history_parts::KeepHistory(self.urgent.clone()));
         }
         builder.build().await.map_err(Some)
     }
@@ -4087,6 +4128,7 @@ impl Engine {
                 for (chat, id) in std::mem::take(&mut self.played_waiting) {
                     self.mark_played_here(&chat, &id);
                 }
+                self.take_up_history_left();
                 self.replay_contacts();
                 self.replay_deletions();
                 self.replay_calls();
@@ -4786,6 +4828,7 @@ impl Engine {
         let generation = pending.generation;
         let tx = self.history_decoded_tx.clone();
         tokio::spawn(async move {
+            let digest = history_parts::digest(pending.lazy.compressed_bytes());
             let decoded = tokio::task::spawn_blocking(move || {
                 let raw = pending
                     .lazy
@@ -4810,6 +4853,7 @@ impl Engine {
                 );
                 let slices = history::split_history(history, HISTORY_SLICE);
                 Ok::<_, String>(DecodedHistory {
+                    digest,
                     slices,
                     msg_count,
                     request: pending.request,
@@ -4822,8 +4866,9 @@ impl Engine {
             .unwrap_or_else(|error| Err(format!("stopped: {error}")));
             let result = decoded.unwrap_or_else(|why| {
                 // The phone sends it once: messages missing later are these.
-                log::warn!("a part of the history from the phone is lost, {why}");
+                log::warn!("a part of the history from the phone is {why}");
                 DecodedHistory {
+                    digest,
                     slices: Vec::new(),
                     msg_count: 0,
                     request: None,
@@ -4843,6 +4888,7 @@ impl Engine {
             return;
         }
         if decoded.slices.is_empty() {
+            self.part_ended(&decoded.digest, history_parts::PartEnd::Failed);
             self.pump_history_decode();
             self.maybe_finish_history();
             return;
@@ -4865,13 +4911,19 @@ impl Engine {
             log::warn!("the search index doesn't wait for the history: {error}");
         }
         self.index_failed = false;
+        self.history_again = self.history_parts.is_again(&decoded.digest);
+        self.history_end = history_parts::PartEnd::Stored;
         self.history_chunk_started = Some(Instant::now());
         self.history_chunk_msgs = decoded.msg_count;
+        if self.history_again && self.history_last_percent == 0 {
+            self.show_history_goes_on(decoded.sync_type, decoded.progress);
+        }
         self.history_chunk_start_percent = self.history_last_percent;
         let total = decoded.slices.len();
         for (index, slice) in decoded.slices.into_iter().enumerate() {
             let last = index + 1 == total;
             self.history_slices.push_back(HistorySliceItem {
+                digest: decoded.digest,
                 slice: Box::new(slice),
                 index,
                 total,
@@ -4880,6 +4932,25 @@ impl Engine {
                 sync_type: decoded.sync_type,
                 progress: decoded.progress,
             });
+        }
+    }
+
+    /// The first part an earlier connection left: the bar is back where it
+    /// was, not at its start.
+    fn show_history_goes_on(
+        &mut self,
+        sync_type: Option<wa::history_sync::HistorySyncType>,
+        progress: Option<u32>,
+    ) {
+        use wa::history_sync::HistorySyncType as Sync;
+        let Some(sync_type) = sync_type else {
+            return;
+        };
+        // The whole history comes after the recent one.
+        self.history_saw_recent |= sync_type == Sync::FULL;
+        if let Some((stage, percent)) = self.history_target_percent(sync_type, progress) {
+            self.history_last_percent = percent;
+            self.emit.emit(&Event::SyncProgress { percent, stage });
         }
     }
 
@@ -4963,6 +5034,7 @@ impl Engine {
                 started.elapsed().as_millis()
             );
         }
+        self.part_ended(&item.digest, self.history_end);
         // Defer false-creation cleanup to the end of the bulk sync so we scan
         // once instead of after every chunk.
         if self.history_saw_group_create
@@ -5041,6 +5113,7 @@ impl Engine {
             || !self.history_pending.is_empty()
             || !self.history_slices.is_empty()
             || self.history_next_decoded.is_some()
+            || self.history_parts.taking()
     }
 
     /// Some more of a stored history into the search index.
@@ -5829,6 +5902,7 @@ impl Engine {
         self.history_pins.clear();
         self.history_filled.clear();
         self.history_asked.clear();
+        self.history_parts = history_parts::Parts::default();
         self.history_pending.clear();
         self.history_slices.clear();
         self.history_next_decoded = None;
@@ -7355,6 +7429,7 @@ mod tests {
         // 1. Bootstrap reports 100% immediately even when WhatsApp sent 99% and another decode is in flight.
         engine.history_decoding = true;
         engine.load_decoded_history(DecodedHistory {
+            digest: [0; 32],
             slices: vec![wa::HistorySync::default()],
             msg_count: 1,
             request: None,
@@ -7368,6 +7443,7 @@ mod tests {
 
         // 2. Multi-slice RECENT chunk leaves the search index for later and interpolates smoothly up to 35%.
         engine.load_decoded_history(DecodedHistory {
+            digest: [0; 32],
             slices: vec![wa::HistorySync::default(), wa::HistorySync::default()],
             msg_count: 2,
             request: None,
@@ -7391,6 +7467,7 @@ mod tests {
 
         // 3. FULL starting at 18% never drops backwards below RECENT's 35%; FULL 100% caps at 99% while decoding.
         engine.load_decoded_history(DecodedHistory {
+            digest: [0; 32],
             slices: vec![wa::HistorySync::default()],
             msg_count: 1,
             request: None,
@@ -7400,6 +7477,7 @@ mod tests {
         });
         engine.process_next_history_slice();
         engine.load_decoded_history(DecodedHistory {
+            digest: [0; 32],
             slices: vec![wa::HistorySync::default()],
             msg_count: 1,
             request: None,
@@ -7423,6 +7501,7 @@ mod tests {
         // 4. When the trailing decode finishes empty and queue goes idle, 100% emits: the
         // search index doesn't hold it up, and has the history once its turn comes.
         engine.on_history_decoded(DecodedHistory {
+            digest: [0; 32],
             slices: Vec::new(),
             msg_count: 0,
             request: None,
@@ -7448,6 +7527,7 @@ mod tests {
 
         // 5. A RECENT-only sync finishes cleanly once the idle timer fires.
         engine.load_decoded_history(DecodedHistory {
+            digest: [0; 32],
             slices: vec![wa::HistorySync::default()],
             msg_count: 1,
             request: None,

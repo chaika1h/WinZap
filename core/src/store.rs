@@ -585,6 +585,40 @@ pub struct Store {
     index_upto: std::cell::Cell<Option<i64>>,
 }
 
+/// A part of the phone's history kept until it is stored.
+pub struct HistoryPart {
+    pub part: i64,
+    pub chat: String,
+    pub sender: String,
+    pub id: String,
+    /// When it was announced, in seconds.
+    pub noted: i64,
+    /// How often it was taken up again, as it is now.
+    pub tries: u32,
+    pub note: Vec<u8>,
+    /// Itself, once it was fetched.
+    pub payload: Option<Vec<u8>>,
+}
+
+/// Whether an error is the disk's, full or not letting itself be written,
+/// and not of what was to be saved.
+pub fn no_room(error: &anyhow::Error) -> bool {
+    use rusqlite::ErrorCode as Code;
+    let code = error
+        .downcast_ref::<rusqlite::Error>()
+        .and_then(rusqlite::Error::sqlite_error_code);
+    matches!(
+        code,
+        Some(
+            Code::DiskFull
+                | Code::SystemIoFailure
+                | Code::ReadOnly
+                | Code::CannotOpen
+                | Code::DatabaseBusy
+        )
+    )
+}
+
 /// Where [`Store::index_upto`] is kept, for the next start.
 const INDEX_UPTO: &str = "fts_upto";
 
@@ -796,6 +830,20 @@ impl Store {
              CREATE TABLE IF NOT EXISTS contacts (
                  id   TEXT PRIMARY KEY,
                  name TEXT NOT NULL
+             );
+             -- The parts of the phone's history that aren't stored yet, as
+             -- they were announced and, once fetched, as they came
+             -- (engine/history_parts.rs).
+             CREATE TABLE IF NOT EXISTS history_parts (
+                 part    INTEGER PRIMARY KEY,
+                 chat    TEXT NOT NULL,
+                 sender  TEXT NOT NULL,
+                 id      TEXT NOT NULL,
+                 noted   INTEGER NOT NULL,
+                 tries   INTEGER NOT NULL DEFAULT 0,
+                 note    BLOB NOT NULL,
+                 payload BLOB,
+                 UNIQUE (chat, sender, id)
              );
              -- Small facts about the archive itself.
              CREATE TABLE IF NOT EXISTS meta (
@@ -1199,6 +1247,127 @@ impl Store {
         Ok(reached.is_some())
     }
 
+    // --- the parts of the phone's history still to be stored ---------------
+
+    /// Keeps the note of a part, known by who sent it and its id. One noted
+    /// before stays as it is: it may have its payload by now.
+    pub fn note_history_part(
+        &self,
+        chat: &str,
+        sender: &str,
+        id: &str,
+        note: &[u8],
+        now: i64,
+    ) -> Result<i64> {
+        self.db.execute(
+            "INSERT INTO history_parts (chat, sender, id, noted, note) VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT (chat, sender, id) DO NOTHING",
+            params![chat, sender, id, now, note],
+        )?;
+        Ok(self.db.query_row(
+            "SELECT part FROM history_parts WHERE chat = ?1 AND sender = ?2 AND id = ?3",
+            [chat, sender, id],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// Keeps the part itself beside its note; none when it isn't noted.
+    pub fn fill_history_part(
+        &self,
+        chat: &str,
+        sender: &str,
+        id: &str,
+        payload: &[u8],
+    ) -> Result<Option<i64>> {
+        let part: Option<i64> = self
+            .db
+            .query_row(
+                "SELECT part FROM history_parts WHERE chat = ?1 AND sender = ?2 AND id = ?3",
+                [chat, sender, id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(part) = part {
+            // Its tries were at fetching it.
+            self.db.execute(
+                "UPDATE history_parts SET payload = ?2, tries = 0
+                 WHERE part = ?1 AND payload IS NULL",
+                params![part, payload],
+            )?;
+        }
+        Ok(part)
+    }
+
+    pub fn history_parts(&self) -> Result<u32> {
+        Ok(self
+            .db
+            .query_row("SELECT COUNT(*) FROM history_parts", [], |row| row.get(0))?)
+    }
+
+    /// The first part noted that isn't among `but`.
+    pub fn next_history_part(&self, but: &HashSet<i64>) -> Result<Option<HistoryPart>> {
+        let mut parts = self
+            .db
+            .prepare("SELECT part FROM history_parts ORDER BY part")?;
+        let mut next = None;
+        for part in parts.query_map([], |row| row.get::<_, i64>(0))? {
+            let part = part?;
+            if !but.contains(&part) {
+                next = Some(part);
+                break;
+            }
+        }
+        let Some(part) = next else {
+            return Ok(None);
+        };
+        Ok(Some(self.db.query_row(
+            "SELECT chat, sender, id, noted, tries, note, payload FROM history_parts
+             WHERE part = ?1",
+            [part],
+            |row| {
+                Ok(HistoryPart {
+                    part,
+                    chat: row.get(0)?,
+                    sender: row.get(1)?,
+                    id: row.get(2)?,
+                    noted: row.get(3)?,
+                    tries: row.get(4)?,
+                    note: row.get(5)?,
+                    payload: row.get(6)?,
+                })
+            },
+        )?))
+    }
+
+    pub fn set_history_part_tries(&self, part: i64, tries: u32) -> Result<()> {
+        self.db.execute(
+            "UPDATE history_parts SET tries = ?2 WHERE part = ?1",
+            params![part, tries],
+        )?;
+        Ok(())
+    }
+
+    pub fn drop_history_part(&self, part: i64) -> Result<()> {
+        self.db
+            .execute("DELETE FROM history_parts WHERE part = ?1", [part])?;
+        Ok(())
+    }
+
+    /// The archive may not grow, as on a full disk.
+    #[cfg(test)]
+    pub fn let_disk_be_full(&self, full: bool) {
+        let pages: i64 = if full {
+            self.db
+                .query_row("PRAGMA page_count", [], |row| row.get(0))
+                .unwrap()
+        } else {
+            1_000_000
+        };
+        self.db
+            .query_row(&format!("PRAGMA max_page_count = {pages}"), [], |_| Ok(()))
+            .unwrap();
+    }
+
     /// More memory and fewer checkpoints while a history is stored; given
     /// back after it.
     fn pace_for_history(&self, on: bool) {
@@ -1260,7 +1429,8 @@ impl Store {
                  DELETE FROM member_labels; DELETE FROM chat_details;
                  DELETE FROM favorite_stickers; DELETE FROM sticker_files; DELETE FROM dead_stickers; DELETE FROM abouts;
                  DELETE FROM chat_parents; DELETE FROM poll_votes; DELETE FROM edit_ids;
-                 DELETE FROM pending_read_receipts; DELETE FROM star_marks; DELETE FROM gone_messages;",
+                 DELETE FROM pending_read_receipts; DELETE FROM star_marks; DELETE FROM gone_messages;
+                 DELETE FROM history_parts;",
             )?;
             self.db.execute_batch(&index_anew())?;
             Ok(())
