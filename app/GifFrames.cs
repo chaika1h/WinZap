@@ -2,6 +2,7 @@ using Microsoft.Graphics.Canvas;
 using Microsoft.Graphics.Canvas.UI.Xaml;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml.Controls;
+using Windows.Foundation;
 using Windows.Media.Core;
 using Windows.Media.Playback;
 
@@ -11,21 +12,26 @@ namespace WinZap;
 /// A GIF (WhatsApp sends one as a short video) playing silent and looped,
 /// drawn frame by frame into an <see cref="Image"/> with Win2D, as the video
 /// notes are: a MediaPlayerElement in a chat's rows draws nothing, so the
-/// preview stood still. Made on the window's thread; frames are drawn there.
+/// preview stood still. Made on the window's thread; frames are drawn there,
+/// while MediaPlayer creation, playback toggles and disposal run on a
+/// background thread so Media Foundation never stalls the UI STA thread or
+/// pumps COM messages inside a XAML layout pass.
 /// </summary>
 internal sealed class GifFrames : IDisposable
 {
-    private readonly MediaPlayer _player;
-    private readonly MediaSource _source;
     private readonly Image _view;
     private readonly DispatcherQueue _queue;
+    private readonly object _mediaLock = new();
+    private volatile MediaPlayer? _player;
+    private MediaSource? _source;
     private CanvasDevice _device;
     private CanvasRenderTarget? _frame;
     private CanvasImageSource? _picture;
     private int _queued;
+    private int _syncQueued;
     private int _consecutiveErrors;
-    private bool _paused;
-    private bool _disposed;
+    private volatile bool _paused;
+    private volatile bool _disposed;
     private bool _shown;
 
     /// <summary>Its first frame is on screen (the preview under it can go).</summary>
@@ -38,26 +44,46 @@ internal sealed class GifFrames : IDisposable
         _queue = view.DispatcherQueue;
         _device = CanvasDevice.GetSharedDevice();
         _paused = startPaused;
-        _player = new MediaPlayer
+        _ = Task.Run(() => StartPlayer(path));
+    }
+
+    private void StartPlayer(string path)
+    {
+        lock (_mediaLock)
         {
-            IsLoopingEnabled = true,
-            IsMuted = true,
-            AutoPlay = !startPaused,
-            IsVideoFrameServerEnabled = true,
-        };
-        // Not one of Windows' media sessions (its volume flyout, the lock screen).
-        _player.CommandManager.IsEnabled = false;
-        _player.VideoFrameAvailable += OnFrame;
-        try
-        {
-            _source = MediaSource.CreateFromUri(new Uri(path));
-            _player.Source = _source;
-        }
-        catch (Exception)
-        {
-            _player.VideoFrameAvailable -= OnFrame;
-            _player.Dispose();
-            throw;
+            if (_disposed)
+            {
+                return;
+            }
+            MediaPlayer? player = null;
+            MediaSource? source = null;
+            try
+            {
+                player = new MediaPlayer
+                {
+                    IsLoopingEnabled = true,
+                    IsMuted = true,
+                    AutoPlay = false,
+                    IsVideoFrameServerEnabled = true,
+                };
+                // Not one of Windows' media sessions (its volume flyout, the lock screen).
+                player.CommandManager.IsEnabled = false;
+                source = MediaSource.CreateFromUri(new Uri(path));
+                _player = player;
+                _source = source;
+                player.VideoFrameAvailable += OnFrame;
+                player.Source = source;
+                if (!_disposed && !_paused)
+                {
+                    player.Play();
+                }
+            }
+            catch (Exception)
+            {
+                _player = null;
+                _source = null;
+                TearDown(player, source, OnFrame);
+            }
         }
     }
 
@@ -68,13 +94,7 @@ internal sealed class GifFrames : IDisposable
             return;
         }
         _paused = true;
-        try
-        {
-            _player.Pause();
-        }
-        catch (Exception)
-        {
-        }
+        SyncPlayback();
     }
 
     public void Play()
@@ -85,13 +105,40 @@ internal sealed class GifFrames : IDisposable
         }
         _paused = false;
         _consecutiveErrors = 0;
-        try
+        SyncPlayback();
+    }
+
+    private void SyncPlayback()
+    {
+        if (Interlocked.Exchange(ref _syncQueued, 1) != 0)
         {
-            _player.Play();
+            return;
         }
-        catch (Exception)
+        _ = Task.Run(() =>
         {
-        }
+            lock (_mediaLock)
+            {
+                Interlocked.Exchange(ref _syncQueued, 0);
+                if (_disposed || _player is not MediaPlayer player)
+                {
+                    return;
+                }
+                try
+                {
+                    if (_paused)
+                    {
+                        player.Pause();
+                    }
+                    else
+                    {
+                        player.Play();
+                    }
+                }
+                catch (Exception)
+                {
+                }
+            }
+        });
     }
 
     /// <summary>The most pixels a frame is drawn with, along its longer side.</summary>
@@ -113,13 +160,14 @@ internal sealed class GifFrames : IDisposable
     private void Draw()
     {
         Interlocked.Exchange(ref _queued, 0);
-        if (_disposed || _paused)
+        MediaPlayer? player = _player;
+        if (_disposed || _paused || player is null)
         {
             return;
         }
         try
         {
-            MediaPlaybackSession session = _player.PlaybackSession;
+            MediaPlaybackSession session = player.PlaybackSession;
             uint width = session.NaturalVideoWidth;
             uint height = session.NaturalVideoHeight;
             if (width == 0 || height == 0)
@@ -137,7 +185,7 @@ internal sealed class GifFrames : IDisposable
                 _picture = new CanvasImageSource(_device, width, height, 96);
                 _view.Source = _picture;
             }
-            _player.CopyFrameToVideoSurface(_frame);
+            player.CopyFrameToVideoSurface(_frame);
             using (CanvasDrawingSession drawing = _picture!.CreateDrawingSession(Microsoft.UI.Colors.Transparent))
             {
                 drawing.DrawImage(_frame);
@@ -182,19 +230,67 @@ internal sealed class GifFrames : IDisposable
         }
         _disposed = true;
         _paused = true;
-        _player.VideoFrameAvailable -= OnFrame;
-        try
-        {
-            _player.Pause();
-            _player.Source = null;
-        }
-        catch (Exception)
-        {
-        }
-        _player.Dispose();
-        _source.Dispose();
+        _view.Source = null;
         _frame?.Dispose();
         _frame = null;
         _picture = null;
+        // Tear down MediaPlayer off the UI STA thread so Media Foundation
+        // never blocks scrolling or pumps COM messages during XAML layout.
+        _ = Task.Run(() =>
+        {
+            lock (_mediaLock)
+            {
+                MediaPlayer? player = _player;
+                MediaSource? source = _source;
+                _player = null;
+                _source = null;
+                TearDown(player, source, OnFrame);
+            }
+        });
+    }
+
+    private static void TearDown(MediaPlayer? player, MediaSource? source, TypedEventHandler<MediaPlayer, object> handler)
+    {
+        if (player is not null)
+        {
+            try
+            {
+                player.VideoFrameAvailable -= handler;
+            }
+            catch (Exception)
+            {
+            }
+            try
+            {
+                player.Pause();
+            }
+            catch (Exception)
+            {
+            }
+            try
+            {
+                player.Source = null;
+            }
+            catch (Exception)
+            {
+            }
+            try
+            {
+                player.Dispose();
+            }
+            catch (Exception)
+            {
+            }
+        }
+        if (source is not null)
+        {
+            try
+            {
+                source.Dispose();
+            }
+            catch (Exception)
+            {
+            }
+        }
     }
 }

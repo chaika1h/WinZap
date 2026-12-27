@@ -40,6 +40,8 @@ public sealed partial class GifPlayer : DependencyObject
         public MediaSource? Source;
         /// <summary>Its player goes; false while it stands still.</summary>
         public bool Moves;
+        /// <summary>A viewport check is already queued outside layout.</summary>
+        public bool ViewQueued;
         public FrameworkElement? Element;
         public MessageItem? Watched;
         public PropertyChangedEventHandler? Handler;
@@ -158,6 +160,26 @@ public sealed partial class GifPlayer : DependencyObject
         && Math.Min(view.X + view.Width, host.ActualWidth) > Math.Max(view.X, 0)
         && Math.Min(view.Y + view.Height, host.ActualHeight) > Math.Max(view.Y, 0);
 
+    /// <summary>Viewport and size events run inside XAML's layout pass: defer
+    /// player start/stop and child-tree changes outside layout.</summary>
+    private static void QueueView(Panel host)
+    {
+        Playing state = StateOf(host);
+        if (state.ViewQueued)
+        {
+            return;
+        }
+        state.ViewQueued = true;
+        if (!host.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        {
+            state.ViewQueued = false;
+            ViewMoved(host);
+        }))
+        {
+            state.ViewQueued = false;
+        }
+    }
+
     /// <summary>Scrolled into view or out of it (or given its size).</summary>
     private static void ViewMoved(Panel host)
     {
@@ -192,7 +214,7 @@ public sealed partial class GifPlayer : DependencyObject
         {
             return;
         }
-        from.DispatcherQueue.TryEnqueue(() =>
+        from.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
         {
             foreach (Panel host in Waiting.ToList())
             {
@@ -223,9 +245,9 @@ public sealed partial class GifPlayer : DependencyObject
             host.EffectiveViewportChanged += (_, view) =>
             {
                 host.SetValue(ViewProperty, view.EffectiveViewport);
-                ViewMoved(host);
+                QueueView(host);
             };
-            host.SizeChanged += (_, _) => ViewMoved(host);
+            host.SizeChanged += (_, _) => QueueView(host);
         }
         if (host.IsLoaded)
         {
@@ -283,7 +305,7 @@ public sealed partial class GifPlayer : DependencyObject
         }
         // A reused row that stays where it was gets no new view: once laid
         // out, its last one says whether this GIF is on screen.
-        host.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () => ViewMoved(host));
+        QueueView(host);
     }
 
     /// <summary>In view: its player made (one standing still out of view
@@ -421,18 +443,53 @@ public sealed partial class GifPlayer : DependencyObject
         state.Frames = null;
         if (state.Player is not null)
         {
+            MediaPlayer player = state.Player;
+            MediaSource? source = state.Source;
             (state.Element as MediaPlayerElement)?.SetMediaPlayer(null);
-            state.Player.Source = null;
-            state.Player.Dispose();
             state.Player = null;
-            state.Source?.Dispose();
             state.Source = null;
+            _ = Task.Run(() => DisposeFallbackPlayer(player, source));
         }
         state.Element = null;
         state.Host.Children.Clear();
         if (played)
         {
             GiveTurn(state.Host);
+        }
+    }
+
+    private static void DisposeFallbackPlayer(MediaPlayer player, MediaSource? source)
+    {
+        try
+        {
+            player.Pause();
+        }
+        catch (Exception)
+        {
+        }
+        try
+        {
+            player.Source = null;
+        }
+        catch (Exception)
+        {
+        }
+        try
+        {
+            player.Dispose();
+        }
+        catch (Exception)
+        {
+        }
+        if (source is not null)
+        {
+            try
+            {
+                source.Dispose();
+            }
+            catch (Exception)
+            {
+            }
         }
     }
 
