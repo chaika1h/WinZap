@@ -228,7 +228,7 @@ internal static partial class Strings
         ["No code came"] = "Kod alınamadı",
         ["Older messages"] = "Eski mesajlar",
         ["On an iPhone in Settings, on Android under the three dots at the top"] = "iPhone'da Ayarlar'ın içinde, Android'de sağ üstteki üç noktada",
-        ["On your phone: *Linked devices*, *Link a device*, *Link with phone number instead*"] = "Telefonda *Bağlı cihazlar*, *Cihaz bağla*, *Telefon numarasıyla bağla* deyin",
+        ["On your phone: *Linked devices*, *Link a device*, *Link with phone number instead*"] = "Telefonda sırayla *Bağlı cihazlar*, *Cihaz bağla* ve *Telefon numarası kullanarak bağlayın* seçeneklerine dokunun",
         ["Open *WhatsApp* on your phone"] = "Telefonunuzda *WhatsApp*'ı açın",
         ["Rename list"] = "Listeyi yeniden adlandır",
         ["Delete list"] = "Listeyi sil",
