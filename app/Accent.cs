@@ -487,27 +487,11 @@ internal static class ChatAccent
     }
 }
 
-/// <summary>The accent's pale ground in the app's small drawings (an empty
-/// list, New community, the calls' start): a little of the accent in white,
-/// in either theme, for the dark lines drawn on it.</summary>
+/// <summary>Shades of the accent for what something is read on: a row that is
+/// picked, a day in the calendar, a word that was found, the ground of a small
+/// drawing.</summary>
 internal static class AccentTint
 {
-    private static SolidColorBrush? _fill;
-
-    /// <summary>One brush, in the accent of the moment.</summary>
-    public static SolidColorBrush Fill
-    {
-        get
-        {
-            if (_fill is null)
-            {
-                _fill = new SolidColorBrush();
-                Repaint();
-            }
-            return _fill;
-        }
-    }
-
     private static SolidColorBrush? _row;
 
     /// <summary>Behind a row that is picked: hardly more than a breath of the
@@ -569,10 +553,6 @@ internal static class AccentTint
         Windows.UI.Color accent = Accent.Current.Fill(Theme.Current);
         bool light = Theme.Current == ElementTheme.Light;
         Windows.UI.Color Faint(byte alpha) => Windows.UI.Color.FromArgb(alpha, accent.R, accent.G, accent.B);
-        if (_fill is not null)
-        {
-            _fill.Color = Accent.Mix(Microsoft.UI.Colors.White, accent, 0.2);
-        }
         if (_row is not null)
         {
             _row.Color = Faint(light ? (byte)0x12 : (byte)0x1A);

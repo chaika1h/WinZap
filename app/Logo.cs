@@ -49,7 +49,7 @@ internal static class Logo
             Width = size,
             Height = size,
             HorizontalAlignment = HorizontalAlignment.Center,
-            Children = { Sized(size, Shape(Bubble, AccentTint.Fill)), sign },
+            Children = { Sized(size, Shape(Bubble, AccentTint.Heat(2))), sign },
         };
     }
 
