@@ -205,21 +205,24 @@ internal static partial class Phone
         Util.GetExampleNumberForType(land.Region, PhoneNumberType.MOBILE) is PhoneNumber number
             ? Grouped(land, Util.GetNationalSignificantNumber(number)) : "";
 
-    /// <summary>The number that digits are in a country, as WhatsApp needs it
-    /// (its code first, nothing that is only dialled); "" when they are too few
-    /// or too many. And whether it is one, as far as is known.</summary>
-    public static (string Number, bool Valid) Look(Land land, string digits)
+    /// <summary>What digits are as a number of a country.</summary>
+    /// <returns><c>Enough</c>: as many as a whole one has, or more.
+    /// <c>Number</c>: the number as WhatsApp needs it (its code first, nothing
+    /// that is only dialled), when there are such numbers there; or "".</returns>
+    public static (bool Enough, string Number) Look(Land land, string digits)
     {
         try
         {
             PhoneNumber number = Util.Parse($"+{land.Code}{digits}", null);
-            // As long as a whole one: a few digits can be a number within a town.
-            bool possible = Util.IsPossibleNumberForType(number, PhoneNumberType.MOBILE) || Util.IsPossibleNumberForType(number, PhoneNumberType.FIXED_LINE);
-            return (possible ? $"{number.CountryCode}{Util.GetNationalSignificantNumber(number)}" : "", Util.IsValidNumber(number));
+            // As a whole one: a few digits can be a number within a town.
+            bool Short(PhoneNumberType type) => Util.IsPossibleNumberForTypeWithReason(number, type)
+                is PhoneNumberUtil.ValidationResult.TOO_SHORT or PhoneNumberUtil.ValidationResult.IS_POSSIBLE_LOCAL_ONLY;
+            bool enough = !Short(PhoneNumberType.MOBILE) || !Short(PhoneNumberType.FIXED_LINE);
+            return (enough, enough && Util.IsValidNumber(number) ? $"{number.CountryCode}{Util.GetNationalSignificantNumber(number)}" : "");
         }
-        catch (NumberParseException)
+        catch (NumberParseException error)
         {
-            return ("", false);
+            return (error.ErrorType == ErrorType.TOO_LONG, "");
         }
     }
 

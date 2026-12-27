@@ -315,6 +315,7 @@ internal static partial class Strings
         ["That code has run out. Get a new one."] = "Kodun süresi doldu. Yeni bir kod alın.",
         ["The one you use WhatsApp with"] = "WhatsApp'ı kullandığınız numara",
         ["There is no connection. Try again in a moment."] = "Bağlantı yok. Birazdan yeniden deneyin.",
+        ["There seems to be no such number in this country. Check it."] = "Bu ülkede böyle bir numara görünmüyor. Kontrol edin.",
         ["They come in the background, once your chats show"] = "Sohbetler açıldıktan sonra arka planda gelir",
         ["They come in the background: use WinZap as ever, or close it, and it goes on from where it was."] = "Arka planda gelirler. WinZap'ı kullanmayı sürdürebilir ya da kapatabilirsiniz, kaldığı yerden devam eder.",
         ["This PDF couldn't be shown here."] = "Bu PDF burada gösterilemedi.",

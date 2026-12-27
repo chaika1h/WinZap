@@ -96,8 +96,11 @@ internal sealed class PhoneBox
     }
 
     /// <summary>The number as WhatsApp needs it, its country's code first;
-    /// empty while it is too short or too long to be one.</summary>
+    /// empty when it is none.</summary>
     public string Number => Phone.Look(_land, _digits).Number;
+
+    /// <summary>All of a number is typed, be it one or not.</summary>
+    public bool Enough => Phone.Look(_land, _digits).Enough;
 
     /// <summary>A number put there, its country's code first.</summary>
     public void Put(string number)
@@ -188,7 +191,7 @@ internal sealed class PhoneBox
 
     private void ShowTick()
     {
-        bool whole = !_trouble && _digits.Length > 0 && Phone.Look(_land, _digits).Valid;
+        bool whole = !_trouble && Number.Length > 0;
         if (whole != (_tick.Visibility == Visibility.Visible))
         {
             _tick.Visibility = whole ? Visibility.Visible : Visibility.Collapsed;

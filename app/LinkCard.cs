@@ -960,7 +960,7 @@ internal sealed class LinkCard
 
         _number.Trouble = trouble;
         _number.Open = !_asking;
-        _ask.IsEnabled = !_asking && _number.Number.Length >= NumberAsk.Shortest;
+        _ask.IsEnabled = !_asking && _number.Enough;
         _ask.Content = _asking ? new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -979,7 +979,13 @@ internal sealed class LinkCard
         {
             return;
         }
-        _digits = _number.Number;
+        if (_number.Number is not { Length: > 0 } number)
+        {
+            // WhatsApp gives a code for any digits there are.
+            Say(FluentIcons.Info, Strings.T("There seems to be no such number in this country. Check it."), trouble: true);
+            return;
+        }
+        _digits = number;
         _asking = true;
         SayUsual();
         NumberGiven?.Invoke(_digits);
