@@ -54,13 +54,8 @@ fn log_panics(dir: PathBuf, emit: engine::Emitter) {
             "{:?} panic at {place}: {message}\n{backtrace}\n\n",
             std::time::SystemTime::now()
         );
-        if let Ok(mut file) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(dir.join("engine-crash.log"))
-        {
-            use std::io::Write;
-            let _ = file.write_all(entry.as_bytes());
+        if let Ok(mut log) = BoundedLog::open(&dir, "engine-crash", LOG_LIMIT) {
+            log.write(&entry);
         }
         emit.error(&format!(
             "WinZap hit a bug ({message} at {place}). Details are in engine-crash.log."
@@ -314,32 +309,82 @@ pub unsafe extern "C" fn wz_screen_frame(pixels: *const u8, stride: u32, width: 
     camera::give_screen(screen, stride, width, height);
 }
 
+/// How large a log gets before it is begun anew.
+const LOG_LIMIT: u64 = 2 * 1024 * 1024;
+
+/// A log that can't fill the disk, however long WinZap runs and whatever goes
+/// wrong again and again: past its limit it is begun anew, and the one before
+/// stays beside it ("engine.old.log"), or what filled it (a long history
+/// coming in) could not be looked into any more.
+struct BoundedLog {
+    path: PathBuf,
+    before: PathBuf,
+    limit: u64,
+    file: std::fs::File,
+    size: u64,
+}
+
+impl BoundedLog {
+    fn open(dir: &std::path::Path, name: &str, limit: u64) -> std::io::Result<Self> {
+        let path = dir.join(format!("{name}.log"));
+        let file = Self::at_end_of(&path)?;
+        Ok(Self {
+            before: dir.join(format!("{name}.old.log")),
+            limit,
+            size: file.metadata()?.len(),
+            path,
+            file,
+        })
+    }
+
+    fn at_end_of(path: &std::path::Path) -> std::io::Result<std::fs::File> {
+        std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+    }
+
+    fn write(&mut self, text: &str) {
+        use std::io::Write as _;
+        if self.size > self.limit {
+            self.begin_anew();
+        }
+        if self.file.write_all(text.as_bytes()).is_ok() {
+            self.size += text.len() as u64;
+        }
+    }
+
+    fn begin_anew(&mut self) {
+        // Not tried again with every line, should none of it work.
+        self.size = 0;
+        if std::fs::rename(&self.path, &self.before).is_ok() {
+            if let Ok(file) = Self::at_end_of(&self.path) {
+                self.file = file;
+            }
+        } else {
+            // Something has it open and it can't be kept: emptied, then.
+            let _ = std::fs::OpenOptions::new()
+                .write(true)
+                .truncate(true)
+                .open(&self.path);
+        }
+    }
+}
+
 /// The engine's log, in engine.log beside the archive: what WinZap itself
 /// notes (downloads that failed and why, the phone not answering), and the
-/// library's warnings. Started afresh when it grows past 2 MB; the one before
-/// stays as engine.old.log, or what filled it (a long history coming in) could
-/// not be looked into any more.
+/// library's warnings.
 struct FileLog {
-    file: std::sync::Mutex<std::fs::File>,
+    file: Mutex<BoundedLog>,
 }
 
 impl FileLog {
     fn install(dir: &std::path::Path) {
-        let path = dir.join("engine.log");
-        let too_big = std::fs::metadata(&path).is_ok_and(|meta| meta.len() > 2 * 1024 * 1024);
-        let kept = too_big && std::fs::rename(&path, dir.join("engine.old.log")).is_ok();
-        let afresh = too_big && !kept;
-        let file = std::fs::OpenOptions::new()
-            .create(true)
-            .append(!afresh)
-            .write(true)
-            .truncate(afresh)
-            .open(&path);
-        let Ok(file) = file else {
+        let Ok(file) = BoundedLog::open(dir, "engine", LOG_LIMIT) else {
             return;
         };
         let logger = Box::leak(Box::new(FileLog {
-            file: std::sync::Mutex::new(file),
+            file: Mutex::new(file),
         }));
         if log::set_logger(logger).is_ok() {
             log::set_max_level(log::LevelFilter::Info);
@@ -374,26 +419,61 @@ impl log::Log for FileLog {
         if !self.enabled(record.metadata()) {
             return;
         }
-        use std::io::Write as _;
         let seconds = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|elapsed| elapsed.as_secs())
             .unwrap_or(0);
         if let Ok(mut file) = self.file.lock() {
-            let _ = writeln!(
-                file,
-                "{seconds} {} {}: {}",
+            file.write(&format!(
+                "{seconds} {} {}: {}\n",
                 record.level(),
                 record.target(),
                 record.args()
-            );
+            ));
         }
     }
 
     fn flush(&self) {
-        if let Ok(mut file) = self.file.lock() {
+        if let Ok(mut log) = self.file.lock() {
             use std::io::Write as _;
-            let _ = file.flush();
+            let _ = log.file.flush();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_log_is_begun_anew_while_it_is_written() {
+        let dir = std::env::temp_dir().join(format!("winzap-log-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut log = BoundedLog::open(&dir, "engine", 100).unwrap();
+        for line in 0..1_000 {
+            log.write(&format!("line {line:03}\n"));
+        }
+        let now = std::fs::read_to_string(dir.join("engine.log")).unwrap();
+        let before = std::fs::read_to_string(dir.join("engine.old.log")).unwrap();
+        assert!(now.len() <= 110 && before.len() <= 110);
+        // The newest lines are there, on from where the one before ends.
+        assert!(format!("{before}{now}").ends_with("line 997\nline 998\nline 999\n"));
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+
+        // One grown too large before, and opened again.
+        drop(log);
+        std::fs::write(dir.join("engine.log"), "x".repeat(500)).unwrap();
+        let mut log = BoundedLog::open(&dir, "engine", 100).unwrap();
+        log.write("after\n");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("engine.log")).unwrap(),
+            "after\n"
+        );
+        assert_eq!(
+            std::fs::metadata(dir.join("engine.old.log")).unwrap().len(),
+            500
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
