@@ -21,17 +21,18 @@ pub(super) struct CommonGroup {
     pub members: Vec<String>,
 }
 
-/// Someone's username (without the "@"), when they have one.
-pub(super) async fn fetch_username(client: &Client, jid: &Jid) -> Option<String> {
+/// Someone's username (without the "@"), when they have one; `Ok(None)` when
+/// the server answered with no username, `Err(())` on query failure.
+pub(super) async fn fetch_username(client: &Client, jid: &Jid) -> Result<Option<String>, ()> {
     let query = UsyncQuery::new(
         UsyncMode::Query,
         UsyncContext::Interactive,
         vec![UsyncProtocol::Username],
         vec![UsyncUser::from_jid(jid.to_user_jid())],
     )
-    .ok()?;
-    let response = client.query_usync(query).await.ok()?;
-    response.users.into_iter().find_map(|user| {
+    .map_err(|_| ())?;
+    let response = client.query_usync(query).await.map_err(|_| ())?;
+    Ok(response.users.into_iter().find_map(|user| {
         user.protocols
             .into_iter()
             .find_map(|protocol| match protocol {
@@ -42,7 +43,7 @@ pub(super) async fn fetch_username(client: &Client, jid: &Jid) -> Option<String>
                 }
                 _ => None,
             })
-    })
+    }))
 }
 
 /// Every group we are in, with its members: one list, then one batch.

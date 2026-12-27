@@ -563,6 +563,10 @@ public sealed partial class MainWindow : Window
                 {
                     Engine.GetMessages(_open.Id, 60);
                 }
+                if (_detailsFor is not null && _communityInfoFor is null && !_detailsBuiltComplete)
+                {
+                    Engine.GetChatDetails(_detailsFor);
+                }
                 // Pictures asked for before the connection got no answer.
                 foreach (ChatItem chat in Chats.Take(40).Where(chat => chat.AvatarPath.Length == 0))
                 {

@@ -68,7 +68,7 @@ pub(super) struct Details {
 }
 
 /// A business: its verified name and what its profile says.
-#[derive(Debug, Clone, Default, Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, serde::Deserialize, PartialEq, Eq)]
 pub(super) struct Business {
     pub name: String,
     pub category: String,
@@ -279,6 +279,9 @@ fn group_extra(metadata: whatsapp_rust::GroupMetadata) -> DetailsExtra {
 pub(super) struct DetailsExtra {
     about: Option<String>,
     username: Option<String>,
+    /// True when the username usync query succeeded (so `username: None`
+    /// confirms no handle rather than an unchecked field or transient error).
+    username_checked: bool,
     business: Option<Business>,
     /// True when the business usync query succeeded (so `business: None`
     /// confirms a non-business rather than a transient timeout).
@@ -1123,36 +1126,56 @@ impl Engine {
                 } else {
                     jid.clone()
                 };
-                // A person's username, about, and business status, asked side
-                // by side: the pane waits for them before it updates.
-                let jids = vec![query_jid.clone()];
-                let (username, mut abouts, business) = tokio::join!(
-                    tokio::time::timeout(
+                // Business status, username, and about run independently so a
+                // slow or unanswered about/username query never holds up the
+                // business card.
+                let about_client = client.clone();
+                let about_inputs = inputs.clone();
+                let about_chat = chat.clone();
+                let about_jid = jid.clone();
+                let about_query_jid = query_jid.clone();
+                tokio::spawn(async move {
+                    let jids = vec![about_query_jid.clone()];
+                    let mut abouts = super::about::fetch_abouts(&about_client, &jids).await;
+                    if about_query_jid != about_jid
+                        && let Some(about) = abouts.get(about_query_jid.user.as_str()).cloned()
+                    {
+                        abouts.insert(about_jid.user.to_string(), about);
+                    }
+                    let _ = about_inputs.send(Input::Abouts {
+                        chat: about_chat,
+                        asked: jids,
+                        abouts,
+                    });
+                });
+
+                let user_client = client.clone();
+                let user_inputs = inputs.clone();
+                let user_chat = chat.clone();
+                let user_query_jid = query_jid.clone();
+                tokio::spawn(async move {
+                    if let Ok(Ok(username)) = tokio::time::timeout(
                         std::time::Duration::from_secs(15),
-                        super::common::fetch_username(&client, &query_jid),
-                    ),
-                    super::about::fetch_abouts(&client, &jids),
-                    fetch_business(&client, &query_jid),
-                );
-                if query_jid != jid
-                    && let Some(about) = abouts.get(query_jid.user.as_str()).cloned()
-                {
-                    abouts.insert(jid.user.to_string(), about);
-                }
-                extra.username = username.ok().flatten();
-                if let Ok(found) = business {
+                        super::common::fetch_username(&user_client, &user_query_jid),
+                    )
+                    .await
+                    {
+                        let _ = user_inputs.send(Input::DetailsFetched {
+                            chat: user_chat,
+                            extra: DetailsExtra {
+                                username,
+                                username_checked: true,
+                                ..DetailsExtra::default()
+                            },
+                        });
+                    }
+                });
+
+                if let Ok(found) = fetch_business(&client, &query_jid).await {
                     extra.business_checked = true;
                     extra.business = found;
+                    let _ = inputs.send(Input::DetailsFetched { chat, extra });
                 }
-                let _ = inputs.send(Input::DetailsFetched {
-                    chat: chat.clone(),
-                    extra,
-                });
-                let _ = inputs.send(Input::Abouts {
-                    chat,
-                    asked: jids,
-                    abouts,
-                });
                 return;
             }
             // What there is goes at once; the members' abouts, which can be
@@ -1501,6 +1524,29 @@ impl Engine {
         if let Some(seconds) = extra.ephemeral {
             let _ = self.store.set_ephemeral(&chat, seconds);
         }
+        let is_group = chat.ends_with("@g.us");
+        let existing_kept = if !is_group && (!extra.business_checked || !extra.username_checked) {
+            self.store
+                .chat_details(&chat)
+                .and_then(|json| serde_json::from_str::<KeptDetails>(&json).ok())
+        } else {
+            None
+        };
+        if !is_group {
+            // Skip partial updates that carry nothing new (or an empty username
+            // arriving before the business check has written the first entry).
+            if !extra.business_checked && !extra.username_checked {
+                return;
+            }
+            if !extra.business_checked && extra.username_checked {
+                let new_username = extra.username.as_deref().unwrap_or_default();
+                match &existing_kept {
+                    Some(kept) if kept.username == new_username => return,
+                    None if new_username.is_empty() => return,
+                    _ => {}
+                }
+            }
+        }
         // Background preloads only persist `KeptDetails`, so skip `base_details`
         // (which loads media thumbnails and counts from SQLite for the info pane).
         let mut details = if shown {
@@ -1508,18 +1554,20 @@ impl Engine {
         } else {
             Details {
                 chat: chat.clone(),
-                kind: if chat.ends_with("@g.us") {
-                    "group"
-                } else {
-                    "person"
-                }
-                .to_owned(),
+                kind: if is_group { "group" } else { "person" }.to_owned(),
                 ..Details::default()
             }
         };
         details.complete = true;
         details.about = extra.about.unwrap_or_default();
-        details.username = extra.username.unwrap_or_default();
+        details.username = if is_group || extra.username_checked {
+            extra.username.unwrap_or_default()
+        } else {
+            existing_kept
+                .as_ref()
+                .map(|kept| kept.username.clone())
+                .unwrap_or_default()
+        };
         let mut chats_dirty = false;
         // Someone known only by their private id (their number hidden) and
         // unnamed: called by their username, as WhatsApp does, not the id's
@@ -1554,14 +1602,15 @@ impl Engine {
             {
                 chats_dirty = true;
             }
-        } else if let Some(kept) = self
-            .store
-            .chat_details(&chat)
-            .and_then(|json| serde_json::from_str::<KeptDetails>(&json).ok())
-        {
-            // Transient error while checking business status: keep what was
-            // previously known rather than wiping it out.
+        } else if let Some(kept) = existing_kept {
+            // Keep what was previously known when this update only carries
+            // another field (such as username) or on a transient error.
             details.business = kept.business;
+            if let Some(business) = details.business.as_mut() {
+                let verified = details.verified || business.verified;
+                details.verified = verified;
+                business.verified = verified;
+            }
         }
         if chats_dirty {
             self.chats_changed();
@@ -2678,23 +2727,59 @@ fn business_usync_from_response(
 async fn fetch_business(client: &Client, jid: &Jid) -> Result<Option<Business>, ()> {
     use std::time::Duration;
     let jid = jid.to_user_jid();
-    let found = fetch_business_usync(client, std::slice::from_ref(&jid))
-        .await
-        .map_err(|_| ())?;
-    let Some(user) = found.get(&jid).or_else(|| found.values().next()) else {
-        return Ok(None);
+    let usync_fut = async {
+        let mut found = fetch_business_usync(client, std::slice::from_ref(&jid))
+            .await
+            .map_err(|_| ())?;
+        Ok(found.remove(&jid).or_else(|| found.into_values().next()))
     };
-    if !user.is_business {
-        return Ok(None);
-    }
+    let profile_fut = async {
+        tokio::time::timeout(Duration::from_secs(15), client.get_business_profile(&jid))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .flatten()
+    };
+    fetch_business_parallel(usync_fut, profile_fut).await
+}
+
+/// Runs the business usync and profile queries together so a business card
+/// lands in one round trip, while dropping the profile wait immediately when
+/// usync confirms a non-business account.
+async fn fetch_business_parallel<U, P>(usync_fut: U, profile_fut: P) -> Result<Option<Business>, ()>
+where
+    U: std::future::Future<Output = Result<Option<BusinessUsyncInfo>, ()>>,
+    P: std::future::Future<Output = Option<whatsapp_rust::BusinessProfile>>,
+{
+    tokio::pin!(usync_fut);
+    tokio::pin!(profile_fut);
+    let (user, profile) = tokio::select! {
+        usync = &mut usync_fut => {
+            let Some(user) = usync? else {
+                return Ok(None);
+            };
+            if !user.is_business {
+                return Ok(None);
+            }
+            let profile = profile_fut.await;
+            (user, profile)
+        }
+        profile = &mut profile_fut => {
+            let Some(user) = usync_fut.await? else {
+                return Ok(None);
+            };
+            if !user.is_business {
+                return Ok(None);
+            }
+            (user, profile)
+        }
+    };
     let mut business = Business {
-        name: user.name.clone().unwrap_or_default(),
+        name: user.name.unwrap_or_default(),
         verified: user.verified,
         ..Business::default()
     };
-    if let Ok(Ok(Some(profile))) =
-        tokio::time::timeout(Duration::from_secs(15), client.get_business_profile(&jid)).await
-    {
+    if let Some(profile) = profile {
         business.description = profile.description;
         business.websites = profile.website;
         business.email = profile.email.unwrap_or_default();
@@ -3197,5 +3282,200 @@ mod tests {
             engine.store.name(&pn.to_non_ad_string()).as_deref(),
             Some("Sample Biz")
         );
+    }
+
+    #[test]
+    fn details_fetched_merges_business_and_username_in_either_order() {
+        use std::sync::{Arc, Mutex};
+
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
+        let _guard = rt.enter();
+
+        let store = crate::store::Store::open(std::path::Path::new(":memory:")).unwrap();
+        let (inputs, _) = tokio::sync::mpsc::unbounded_channel();
+        let (urgent, _) = tokio::sync::mpsc::unbounded_channel();
+        let key = crate::vault::DbKey::for_tests(11);
+        let events: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let sink = events.clone();
+        let emit = crate::engine::Emitter::new(move |json| {
+            sink.lock().unwrap().push(json.to_owned());
+        });
+        let mut engine = Engine::new(std::env::temp_dir(), key, store, emit, inputs, urgent);
+
+        // Chat A: business arrives first, then empty username (no-op), then a handle, then handle cleared.
+        let chat_a = "905551112233@s.whatsapp.net";
+        let biz = Business {
+            name: "Example Shop".to_owned(),
+            verified: true,
+            category: "Retail".to_owned(),
+            description: "Open daily".to_owned(),
+            ..Business::default()
+        };
+        engine.details_fetched(
+            chat_a.to_owned(),
+            DetailsExtra {
+                business: Some(biz.clone()),
+                business_checked: true,
+                ..DetailsExtra::default()
+            },
+            true,
+        );
+        let emitted_after_biz = events.lock().unwrap().len();
+        assert!(emitted_after_biz > 0);
+
+        engine.details_fetched(
+            chat_a.to_owned(),
+            DetailsExtra {
+                username: None,
+                username_checked: true,
+                ..DetailsExtra::default()
+            },
+            true,
+        );
+        assert_eq!(events.lock().unwrap().len(), emitted_after_biz);
+
+        engine.details_fetched(
+            chat_a.to_owned(),
+            DetailsExtra {
+                username: Some("exampleshop".to_owned()),
+                username_checked: true,
+                ..DetailsExtra::default()
+            },
+            true,
+        );
+        let mut details_a = engine.base_details(chat_a);
+        engine.with_kept_details(&mut details_a);
+        assert_eq!(details_a.username, "exampleshop");
+        assert_eq!(details_a.business.as_ref(), Some(&biz));
+        assert!(details_a.verified);
+
+        engine.details_fetched(
+            chat_a.to_owned(),
+            DetailsExtra {
+                username: None,
+                username_checked: true,
+                ..DetailsExtra::default()
+            },
+            true,
+        );
+        let mut details_a = engine.base_details(chat_a);
+        engine.with_kept_details(&mut details_a);
+        assert_eq!(details_a.username, "");
+        assert_eq!(details_a.business.as_ref(), Some(&biz));
+        assert!(details_a.verified);
+
+        // Chat B: empty username arriving before business check must not persist premature details.
+        let chat_b = "905551112244@s.whatsapp.net";
+        engine.details_fetched(
+            chat_b.to_owned(),
+            DetailsExtra {
+                username: None,
+                username_checked: true,
+                ..DetailsExtra::default()
+            },
+            true,
+        );
+        assert!(engine.store.chat_details(chat_b).is_none());
+
+        // Chat C: non-empty username arrives first, then business arrives and keeps the handle.
+        let chat_c = "905551112255@s.whatsapp.net";
+        engine.details_fetched(
+            chat_c.to_owned(),
+            DetailsExtra {
+                username: Some("bakery".to_owned()),
+                username_checked: true,
+                ..DetailsExtra::default()
+            },
+            true,
+        );
+        engine.details_fetched(
+            chat_c.to_owned(),
+            DetailsExtra {
+                business: Some(biz.clone()),
+                business_checked: true,
+                ..DetailsExtra::default()
+            },
+            true,
+        );
+        let mut details_c = engine.base_details(chat_c);
+        engine.with_kept_details(&mut details_c);
+        assert_eq!(details_c.username, "bakery");
+        assert_eq!(details_c.business.as_ref(), Some(&biz));
+        assert!(details_c.verified);
+    }
+
+    #[test]
+    fn fetch_business_parallel_skips_profile_for_non_business_and_combines_in_either_order() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        rt.block_on(async {
+            // Non-business: returns immediately without waiting on a stalled profile query.
+            let non_biz = fetch_business_parallel(
+                async {
+                    Ok(Some(BusinessUsyncInfo {
+                        is_business: false,
+                        name: None,
+                        verified: false,
+                    }))
+                },
+                std::future::pending(),
+            )
+            .await;
+            assert_eq!(non_biz, Ok(None));
+
+            let sample_profile = || {
+                let mut profile = whatsapp_rust::BusinessProfile::default();
+                profile.description = "Fresh coffee".to_owned();
+                profile.email = Some("hello@example.test".to_owned());
+                profile.website = vec!["https://example.test".to_owned()];
+                profile
+            };
+
+            // Profile finishes before usync.
+            let profile_first = fetch_business_parallel(
+                async {
+                    tokio::task::yield_now().await;
+                    Ok(Some(BusinessUsyncInfo {
+                        is_business: true,
+                        name: Some("Cafe Test".to_owned()),
+                        verified: true,
+                    }))
+                },
+                async { Some(sample_profile()) },
+            )
+            .await
+            .unwrap()
+            .unwrap();
+            assert_eq!(profile_first.name, "Cafe Test");
+            assert!(profile_first.verified);
+            assert_eq!(profile_first.description, "Fresh coffee");
+            assert_eq!(profile_first.email, "hello@example.test");
+            assert_eq!(profile_first.websites, vec!["https://example.test"]);
+
+            // Usync finishes before profile.
+            let usync_first = fetch_business_parallel(
+                async {
+                    Ok(Some(BusinessUsyncInfo {
+                        is_business: true,
+                        name: Some("Cafe Test".to_owned()),
+                        verified: false,
+                    }))
+                },
+                async {
+                    tokio::task::yield_now().await;
+                    Some(sample_profile())
+                },
+            )
+            .await
+            .unwrap()
+            .unwrap();
+            assert_eq!(usync_first.name, "Cafe Test");
+            assert!(!usync_first.verified);
+            assert_eq!(usync_first.description, "Fresh coffee");
+        });
     }
 }
