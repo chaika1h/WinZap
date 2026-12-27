@@ -8,7 +8,9 @@ namespace WinZap;
 /// Fluent's own icons (fluentui-system-icons, regular), as the info panes
 /// show them: Windows' icon font has only some of them, and those it has it
 /// draws heavier. Filled shapes on their own grid of 20, or 16 for the small
-/// ones (<see cref="Small"/>).
+/// ones (<see cref="Small"/>). Each figure starts at a place of its own
+/// (M, not m): from where the last one closed, WinUI counts it from another
+/// point than a browser does, and the parts land on each other.
 /// </summary>
 internal static class FluentIcons
 {
@@ -396,11 +398,13 @@ internal static class FluentIcons
         + "A0.5,0.5,0,0,0,14,15.5";
     /// <summary>A code to scan.</summary>
     public const string Qr =
-        "F1 M11 15h2v2h-2zm4 0h2v2h-2zm-4 -4h2v2h-2zm2 2h2v2h-2zm2 -2h2v2h-2zM3 5c0 -1.1 .9 -2 2 -2h2a2 2 0 0 1 2 2v2a2 2 0 0 "
-        + "1 -2 2H5a2 2 0 0 1 -2 -2zm2 -1a1 1 0 0 0 -1 1v2a1 1 0 0 0 1 1h2a1 1 0 0 0 1 -1V5a1 1 0 0 0 -1 -1zm0 1h2v2H5zm-2 8c0 "
-        + "-1.1 .9 -2 2 -2h2a2 2 0 0 1 2 2v2a2 2 0 0 1 -2 2H5a2 2 0 0 1 -2 -2zm2 -1a1 1 0 0 0 -1 1v2a1 1 0 0 0 1 1h2a1 1 0 0 0 1 "
-        + "-1v-2a1 1 0 0 0 -1 -1zm0 1h2v2H5zm6 -8c0 -1.1 .9 -2 2 -2h2a2 2 0 0 1 2 2v2a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2zm2 -1a1 "
-        + "1 0 0 0 -1 1v2a1 1 0 0 0 1 1h2a1 1 0 0 0 1 -1V5a1 1 0 0 0 -1 -1zm0 1h2v2h-2z";
+        "F1 M11,15 L13,15 L13,17 L11,17 Z M15,15 L17,15 L17,17 L15,17 Z M11,11 L13,11 L13,13 L11,13 Z M13,13 L15,13 "
+        + "L15,15 L13,15 Z M15,11 L17,11 L17,13 L15,13 Z M3,5 C3,3.9,3.9,3,5,3 L7,3 A2,2,0,0,1,9,5 L9,7 A2,2,0,0,1,7,9 "
+        + "L5,9 A2,2,0,0,1,3,7 Z M5,4 A1,1,0,0,0,4,5 L4,7 A1,1,0,0,0,5,8 L7,8 A1,1,0,0,0,8,7 L8,5 A1,1,0,0,0,7,4 Z M5,5 "
+        + "L7,5 L7,7 L5,7 Z M3,13 C3,11.9,3.9,11,5,11 L7,11 A2,2,0,0,1,9,13 L9,15 A2,2,0,0,1,7,17 L5,17 A2,2,0,0,1,3,15 Z "
+        + "M5,12 A1,1,0,0,0,4,13 L4,15 A1,1,0,0,0,5,16 L7,16 A1,1,0,0,0,8,15 L8,13 A1,1,0,0,0,7,12 Z M5,13 L7,13 L7,15 "
+        + "L5,15 Z M11,5 C11,3.9,11.9,3,13,3 L15,3 A2,2,0,0,1,17,5 L17,7 A2,2,0,0,1,15,9 L13,9 A2,2,0,0,1,11,7 Z M13,4 "
+        + "A1,1,0,0,0,12,5 L12,7 A1,1,0,0,0,13,8 L15,8 A1,1,0,0,0,16,7 L16,5 A1,1,0,0,0,15,4 Z M13,5 L15,5 L15,7 L13,7 Z";
     /// <summary>No connection.</summary>
     public const string WifiOff =
         "F1 M2.85 2.15a.5 .5 0 1 0 -.7 .7l3.03 3.03a10 10 0 0 0 -3.06 2.86 .5 .5 0 0 0 .82 .57q.48 -.68 1 -1.22 .91 -.9 1.97 "
