@@ -59,7 +59,7 @@ pub(super) fn reset_old_about_timeouts() {
 pub(super) async fn fetch_abouts(client: &Client, jids: &[Jid]) -> HashMap<String, About> {
     let mut found: HashMap<String, About> = HashMap::new();
     for chunk in jids.chunks(200) {
-        let chunk: Vec<Jid> = chunk.iter().map(Jid::to_non_ad).collect();
+        let chunk: Vec<Jid> = chunk.iter().map(Jid::to_user_jid).collect();
         use std::sync::atomic::Ordering;
         let ask_old = OLD_ABOUT_TIMEOUTS.load(Ordering::Relaxed) < OLD_ABOUT_GIVE_UP;
         let (old, newer) = tokio::join!(

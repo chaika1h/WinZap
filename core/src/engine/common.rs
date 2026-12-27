@@ -27,7 +27,7 @@ pub(super) async fn fetch_username(client: &Client, jid: &Jid) -> Option<String>
         UsyncMode::Query,
         UsyncContext::Interactive,
         vec![UsyncProtocol::Username],
-        vec![UsyncUser::from_jid(jid.to_non_ad())],
+        vec![UsyncUser::from_jid(jid.to_user_jid())],
     )
     .ok()?;
     let response = client.query_usync(query).await.ok()?;

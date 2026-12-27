@@ -1662,6 +1662,8 @@ enum Input {
     Call(calling::CallInput),
     /// Businesses' verified names and official verification flags synced via usync.
     BusinessSync(Vec<(String, Option<String>, bool)>),
+    /// Private ids (`@lid`) whose phone numbers were resolved from session state or usync.
+    AliasesResolved(Vec<(Jid, Jid)>),
     /// A link's page read (none when it gave nothing): its preview and picture.
     LinkPreview {
         url: String,
@@ -1999,6 +2001,9 @@ pub fn run(dir: PathBuf, commands: mpsc::UnboundedReceiver<Command>, emit: Emitt
         let _ = store.drop_false_creations();
         // Channels aren't in WinZap: any kept from before go.
         let _ = store.forget_channels();
+        // Hosted business ids (@hosted, @hosted.lid) from older archives move
+        // under their normal account id before the chat list is read.
+        let _ = store.normalize_hosted_chats();
         let offline_since = Engine::away_since_last_run(&store);
         let (inputs, receiver) = mpsc::unbounded_channel();
         // What WhatsApp sends has a line of its own, ahead of background
@@ -2110,6 +2115,8 @@ struct Engine {
     /// Our about and username, as last fetched.
     own_about: about::About,
     own_username: String,
+    /// Unresolved `@lid` chats were reconciled against session state/usync this session.
+    lids_reconciled: bool,
     /// Chats known only by number were asked about this session (a
     /// business's verified name).
     businesses_named: bool,
@@ -2351,6 +2358,7 @@ impl Engine {
             search_waiting: None,
             own_about: about::About::default(),
             own_username: String::new(),
+            lids_reconciled: false,
             businesses_named: false,
             groups_fetched: false,
             groups_fetching: false,
@@ -2414,6 +2422,7 @@ impl Engine {
                 }
                 Input::Call(input) => self.call_input(input),
                 Input::BusinessSync(synced) => self.businesses_synced(synced),
+                Input::AliasesResolved(pairs) => self.aliases_resolved(pairs),
                 Input::LinkPreview { url, found } => self.link_previewed(&url, found),
                 Input::Sent(mut message) => {
                     let key = (message.chat.clone(), message.id.clone());
@@ -3985,6 +3994,7 @@ impl Engine {
                 self.replay_calls();
                 self.refresh_lists();
                 self.read_blocklist();
+                self.reconcile_lid_chats();
                 self.name_businesses();
                 self.fetch_group_details();
                 self.get_privacy();
@@ -5394,6 +5404,7 @@ impl Engine {
         self.search_waiting = None;
         self.own_about = about::About::default();
         self.own_username.clear();
+        self.lids_reconciled = false;
         self.businesses_named = false;
         self.groups_fetched = false;
         self.groups_fetching = false;
@@ -5511,22 +5522,24 @@ impl Engine {
     /// the archive has no alias for yet, which the library may know.
     async fn person_id(&self, jid: &Jid) -> String {
         let id = self.chat_id(jid);
-        if !jid.is_lid() || !id.ends_with("@lid") {
+        let user = jid.to_user_jid();
+        if !user.is_lid() || !id.ends_with("@lid") {
             return id;
         }
         if let Some(client) = &self.client
-            && let Ok(Some(entry)) = client.get_lid_pn_entry(jid).await
+            && let Ok(Some(entry)) = client.get_lid_pn_entry(&user).await
             && let Ok(pn) = format!("{}@s.whatsapp.net", entry.phone_number).parse::<Jid>()
         {
-            self.learn_alias(&jid.to_non_ad(), &pn);
+            self.learn_alias(&user, &pn);
             return pn.to_non_ad_string();
         }
         id
     }
 
     fn chat_id(&self, jid: &Jid) -> String {
-        let id = jid.to_non_ad_string();
-        if jid.is_lid()
+        let user = jid.to_user_jid();
+        let id = user.to_non_ad_string();
+        if user.is_lid()
             && let Some(pn) = self.store.alias(&id)
         {
             return pn;
@@ -5535,23 +5548,42 @@ impl Engine {
     }
 
     fn learn_alias(&self, lid: &Jid, pn: &Jid) {
-        if !lid.is_lid() || !pn.is_pn() {
+        let (lid_user, pn_user) = (lid.to_user_jid(), pn.to_user_jid());
+        if !lid_user.is_lid() || !pn_user.is_pn() {
             return;
         }
-        let (lid, pn) = (lid.to_non_ad_string(), pn.to_non_ad_string());
-        if self.store.alias(&lid).as_deref() == Some(pn.as_str()) {
+        let (lid_str, pn_str) = (lid_user.to_non_ad_string(), pn_user.to_non_ad_string());
+        // Collapse any legacy `@hosted.lid` / `@hosted` rows from older archives
+        // even when the normalized `@lid` alias was already recorded.
+        for legacy in [lid.to_non_ad_string(), pn.to_non_ad_string()] {
+            if legacy != lid_str && legacy != pn_str {
+                if let Some(name) = self.store.name(&legacy)
+                    && self.store.name(&pn_str).is_none()
+                {
+                    let _ = self.store.set_name(&pn_str, &name);
+                }
+                if let Some(name) = self.store.contact(&legacy)
+                    && self.store.contact(&pn_str).is_none()
+                {
+                    let _ = self.store.set_contact(&pn_str, Some(&name));
+                }
+                let _ = self.store.merge_chat(&legacy, &pn_str);
+                let _ = self.store.merge_receipts(&legacy, &pn_str);
+            }
+        }
+        if self.store.alias(&lid_str).as_deref() == Some(pn_str.as_str()) {
             return;
         }
-        let _ = self.store.set_alias(&lid, &pn);
-        let _ = self.store.merge_chat(&lid, &pn);
-        let _ = self.store.merge_receipts(&lid, &pn);
-        if let Some(name) = self.store.name(&lid) {
-            let _ = self.store.set_name(&pn, &name);
+        let _ = self.store.set_alias(&lid_str, &pn_str);
+        let _ = self.store.merge_chat(&lid_str, &pn_str);
+        let _ = self.store.merge_receipts(&lid_str, &pn_str);
+        if let Some(name) = self.store.name(&lid_str) {
+            let _ = self.store.set_name(&pn_str, &name);
         }
-        if let Some(name) = self.store.contact(&lid)
-            && self.store.contact(&pn).is_none()
+        if let Some(name) = self.store.contact(&lid_str)
+            && self.store.contact(&pn_str).is_none()
         {
-            let _ = self.store.set_contact(&pn, Some(&name));
+            let _ = self.store.set_contact(&pn_str, Some(&name));
         }
     }
 
@@ -5575,6 +5607,7 @@ impl Engine {
             && let Some(alt) = &source.recipient_alt
         {
             self.learn_alias(&source.chat, alt);
+            self.learn_alias(alt, &source.chat);
         }
         let sender = self.chat_id(&source.sender);
         if !source.is_from_me && !info.push_name.is_empty() {

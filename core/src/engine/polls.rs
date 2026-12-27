@@ -23,7 +23,7 @@ fn answer_of(response: Option<EventResponseType>) -> Vec<String> {
 /// round), as WhatsApp may have sealed an answer with either.
 async fn other_id(client: &Client, jid: &Jid) -> Option<String> {
     let entry = client.get_lid_pn_entry(jid).await.ok()??;
-    Some(if jid.is_lid() {
+    Some(if jid.server.is_lid_family() {
         format!("{}@s.whatsapp.net", entry.phone_number)
     } else {
         format!("{}@lid", entry.lid)

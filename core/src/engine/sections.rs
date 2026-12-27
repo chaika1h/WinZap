@@ -1093,6 +1093,7 @@ impl Engine {
         let (Some(client), Ok(jid)) = (self.client.clone(), chat.parse::<Jid>()) else {
             return;
         };
+        let jid = jid.to_user_jid();
         if !self.connected {
             return;
         }
@@ -1108,17 +1109,36 @@ impl Engine {
                     }
                 }
             } else {
+                // Resolve a private id (@lid) to its phone number when WhatsApp
+                // knows one so business profile, about and future opens use the
+                // real number rather than the private id.
+                let query_jid = if jid.is_lid() {
+                    if let Some(pn) = resolve_lid_to_pn(&client, &jid).await {
+                        let _ =
+                            inputs.send(Input::AliasesResolved(vec![(jid.clone(), pn.clone())]));
+                        pn
+                    } else {
+                        jid.clone()
+                    }
+                } else {
+                    jid.clone()
+                };
                 // A person's username, about, and business status, asked side
                 // by side: the pane waits for them before it updates.
-                let jids = vec![jid.clone()];
-                let (username, abouts, business) = tokio::join!(
+                let jids = vec![query_jid.clone()];
+                let (username, mut abouts, business) = tokio::join!(
                     tokio::time::timeout(
                         std::time::Duration::from_secs(15),
-                        super::common::fetch_username(&client, &jid),
+                        super::common::fetch_username(&client, &query_jid),
                     ),
                     super::about::fetch_abouts(&client, &jids),
-                    fetch_business(&client, &jid),
+                    fetch_business(&client, &query_jid),
                 );
+                if query_jid != jid
+                    && let Some(about) = abouts.get(query_jid.user.as_str()).cloned()
+                {
+                    abouts.insert(jid.user.to_string(), about);
+                }
                 extra.username = username.ok().flatten();
                 if let Ok(found) = business {
                     extra.business_checked = true;
@@ -1258,10 +1278,13 @@ impl Engine {
             kind: kind.to_owned(),
             name: self.store.chat_name(chat),
             subtitle: match kind {
-                // A private id (@lid, its number hidden) is no number: none
-                // shows, as on WhatsApp.
-                "person" if chat.ends_with("@lid") => String::new(),
-                "person" => format!("+{}", chat.split('@').next().unwrap_or_default()),
+                // Only phone-number ids carry a phone number; private ids
+                // (@lid, @hosted.lid) and other non-PN accounts show none, as
+                // on WhatsApp.
+                "person" if chat.ends_with("@s.whatsapp.net") => {
+                    format!("+{}", chat.split('@').next().unwrap_or_default())
+                }
+                "person" => String::new(),
                 _ => "Group".to_owned(),
             },
             media,
@@ -1633,7 +1656,104 @@ impl Engine {
         }
     }
 
-    // --- businesses ----------------------------------------------------------
+    // --- businesses & unresolved private ids -----------------------------
+
+    /// Once a session: reconciles any person chats still filed under a private
+    /// id (`@lid`) against the library's LID/PN cache and a live usync lookup,
+    /// moving them under their phone number once WhatsApp reveals it.
+    pub(super) fn reconcile_lid_chats(&mut self) {
+        if self.lids_reconciled || self.client.is_none() {
+            return;
+        }
+        self.lids_reconciled = true;
+        let mut lids = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for chat in self.store.chats().unwrap_or_default() {
+            if chat.kind != "person" || self.is_me(&chat.id) {
+                continue;
+            }
+            if !chat.id.ends_with("@lid") && !chat.id.ends_with("@hosted.lid") {
+                continue;
+            }
+            if let Ok(jid) = chat.id.parse::<Jid>() {
+                let user = jid.to_user_jid();
+                if user.is_lid() && seen.insert(user.to_non_ad_string()) {
+                    lids.push(user);
+                }
+            }
+        }
+        let Some(client) = self.client.clone() else {
+            return;
+        };
+        if lids.is_empty() {
+            return;
+        }
+        let inputs = self.inputs.clone();
+        tokio::spawn(async move {
+            let mut resolved = Vec::new();
+            let mut unresolved = Vec::new();
+            for lid in lids {
+                if let Ok(Some(entry)) = client.get_lid_pn_entry(&lid).await
+                    && let Ok(pn) = format!("{}@s.whatsapp.net", entry.phone_number).parse::<Jid>()
+                {
+                    resolved.push((lid, pn));
+                } else {
+                    unresolved.push(lid);
+                }
+            }
+            for batch in unresolved.chunks(50) {
+                if let Ok(Ok(found)) = tokio::time::timeout(
+                    std::time::Duration::from_secs(15),
+                    client.contacts().get_user_info(batch),
+                )
+                .await
+                {
+                    for info in found.into_values() {
+                        if let Some(pn) = info.pn_jid {
+                            let lid = info.jid.to_user_jid();
+                            let pn = pn.to_user_jid();
+                            if lid.is_lid() && pn.is_pn() {
+                                resolved.push((lid, pn));
+                            }
+                        }
+                    }
+                }
+            }
+            if !resolved.is_empty() {
+                let _ = inputs.send(Input::AliasesResolved(resolved));
+            }
+        });
+    }
+
+    /// Merges `@lid` chats whose phone numbers were resolved in the background,
+    /// then refreshes business verification on each newly resolved number.
+    pub(super) fn aliases_resolved(&mut self, pairs: Vec<(Jid, Jid)>) {
+        let mut changed = false;
+        let mut refresh = Vec::new();
+        for (lid, pn) in pairs {
+            let lid_user = lid.to_user_jid();
+            let pn_user = pn.to_user_jid();
+            if !lid_user.is_lid() || !pn_user.is_pn() {
+                continue;
+            }
+            let lid_id = lid_user.to_non_ad_string();
+            let pn_id = pn_user.to_non_ad_string();
+            let had_old = self.store.has_chat(&lid_id)
+                || self.store.has_chat(&lid.to_non_ad_string())
+                || self.store.alias(&lid_id).as_deref() != Some(pn_id.as_str());
+            self.learn_alias(&lid, &pn);
+            if had_old {
+                changed = true;
+                refresh.push(pn_user);
+            }
+        }
+        if changed {
+            self.chats_changed();
+            for pn in refresh {
+                self.refresh_business_verification(pn);
+            }
+        }
+    }
 
     /// Once a session: syncs business verified names and official verification
     /// badges (`verified_level="high"`) for recent person chats plus any chats
@@ -1659,7 +1779,7 @@ impl Engine {
             if seen.insert(chat.id.clone())
                 && let Ok(jid) = chat.id.parse::<Jid>()
             {
-                to_sync.push(jid);
+                to_sync.push(jid.to_user_jid());
             }
         }
         let Some(client) = self.client.clone() else {
@@ -1676,7 +1796,11 @@ impl Engine {
                     continue;
                 };
                 for (jid, info) in found {
-                    synced.push((jid.to_non_ad_string(), info.name, info.verified));
+                    synced.push((
+                        jid.to_user_jid().to_non_ad_string(),
+                        info.name,
+                        info.verified,
+                    ));
                 }
             }
             if !synced.is_empty() {
@@ -1691,6 +1815,7 @@ impl Engine {
         let Some(client) = self.client.clone() else {
             return;
         };
+        let jid = jid.to_user_jid();
         let inputs = self.inputs.clone();
         tokio::spawn(async move {
             let Ok(found) = fetch_business_usync(&client, std::slice::from_ref(&jid)).await else {
@@ -1698,7 +1823,13 @@ impl Engine {
             };
             let synced: Vec<_> = found
                 .into_iter()
-                .map(|(id, info)| (id.to_non_ad_string(), info.name, info.verified))
+                .map(|(id, info)| {
+                    (
+                        id.to_user_jid().to_non_ad_string(),
+                        info.name,
+                        info.verified,
+                    )
+                })
                 .collect();
             if !synced.is_empty() {
                 let _ = inputs.send(Input::BusinessSync(synced));
@@ -2359,7 +2490,16 @@ async fn fetch_picture(
     full: bool,
 ) -> Result<Option<String>, String> {
     use whatsapp_rust::{ProfilePictureRequest, ProfilePictureTarget, ProfilePictureType};
-    let jid = id.parse::<Jid>().map_err(|error| error.to_string())?;
+    let mut jid = id
+        .parse::<Jid>()
+        .map_err(|error| error.to_string())?
+        .to_user_jid();
+    if jid.is_lid()
+        && let Ok(Some(entry)) = client.get_lid_pn_entry(&jid).await
+        && let Ok(pn) = format!("{}@s.whatsapp.net", entry.phone_number).parse::<Jid>()
+    {
+        jid = pn;
+    }
     let target = if jid.is_group() {
         ProfilePictureTarget::Group(&jid)
     } else {
@@ -2435,6 +2575,36 @@ async fn fetch_picture(
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 
+/// Resolves a private id (`@lid`) to its phone-number JID, checking the
+/// library's local LID/PN cache first and falling back to a live usync query.
+async fn resolve_lid_to_pn(client: &Client, lid: &Jid) -> Option<Jid> {
+    let lid = lid.to_user_jid();
+    if !lid.is_lid() {
+        return None;
+    }
+    if let Ok(Some(entry)) = client.get_lid_pn_entry(&lid).await
+        && let Ok(pn) = format!("{}@s.whatsapp.net", entry.phone_number).parse::<Jid>()
+    {
+        return Some(pn);
+    }
+    if let Ok(Ok(found)) = tokio::time::timeout(
+        std::time::Duration::from_secs(15),
+        client.contacts().get_user_info(std::slice::from_ref(&lid)),
+    )
+    .await
+    {
+        for info in found.into_values() {
+            if let Some(pn) = info.pn_jid {
+                let pn = pn.to_user_jid();
+                if pn.is_pn() {
+                    return Some(pn);
+                }
+            }
+        }
+    }
+    None
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct BusinessUsyncInfo {
     is_business: bool,
@@ -2457,7 +2627,7 @@ async fn fetch_business_usync(
     }
     let users: Vec<UsyncUser> = jids
         .iter()
-        .map(|jid| UsyncUser::from_jid(jid.to_non_ad()))
+        .map(|jid| UsyncUser::from_jid(jid.to_user_jid()))
         .collect();
     let query = UsyncQuery::new(
         UsyncMode::Full,
@@ -2481,7 +2651,7 @@ fn business_usync_from_response(
 
     let mut found = std::collections::HashMap::new();
     for user in response.users {
-        let Some(jid) = user.id.map(|jid| jid.to_non_ad()) else {
+        let Some(jid) = user.id.map(|jid| jid.to_user_jid()) else {
             continue;
         };
         let mut info = BusinessUsyncInfo::default();
@@ -2507,13 +2677,11 @@ fn business_usync_from_response(
 /// server confirmed a non-business account, `Err(())` on network/timeout error.
 async fn fetch_business(client: &Client, jid: &Jid) -> Result<Option<Business>, ()> {
     use std::time::Duration;
-    let found = fetch_business_usync(client, std::slice::from_ref(jid))
+    let jid = jid.to_user_jid();
+    let found = fetch_business_usync(client, std::slice::from_ref(&jid))
         .await
         .map_err(|_| ())?;
-    let Some(user) = found
-        .get(&jid.to_non_ad())
-        .or_else(|| found.values().next())
-    else {
+    let Some(user) = found.get(&jid).or_else(|| found.values().next()) else {
         return Ok(None);
     };
     if !user.is_business {
@@ -2525,7 +2693,7 @@ async fn fetch_business(client: &Client, jid: &Jid) -> Result<Option<Business>, 
         ..Business::default()
     };
     if let Ok(Ok(Some(profile))) =
-        tokio::time::timeout(Duration::from_secs(15), client.get_business_profile(jid)).await
+        tokio::time::timeout(Duration::from_secs(15), client.get_business_profile(&jid)).await
     {
         business.description = profile.description;
         business.websites = profile.website;
@@ -2977,5 +3145,57 @@ mod tests {
         assert!(!group.complete);
         assert_eq!(group.subtitle, "Group · 3 members");
         assert!(details("8@g.us").members.is_empty());
+    }
+
+    #[test]
+    fn non_pn_person_chats_never_render_as_phone_numbers_and_resolve_hosted_aliases() {
+        let store = crate::store::Store::open(std::path::Path::new(":memory:")).unwrap();
+        let (inputs, _) = tokio::sync::mpsc::unbounded_channel();
+        let (urgent, _) = tokio::sync::mpsc::unbounded_channel();
+        let key = crate::vault::DbKey::for_tests(9);
+        let emit = crate::engine::Emitter::new(|_| {});
+        let mut engine = Engine::new(std::env::temp_dir(), key, store, emit, inputs, urgent);
+
+        assert_eq!(
+            engine.base_details("905551112233@s.whatsapp.net").subtitle,
+            "+905551112233"
+        );
+        assert_eq!(engine.base_details("100000000000001@lid").subtitle, "");
+        assert_eq!(
+            engine.base_details("100000000000001@hosted.lid").subtitle,
+            ""
+        );
+        assert_eq!(engine.base_details("123456@bot").subtitle, "");
+
+        let hosted_lid: Jid = "100000000000001:99@hosted.lid".parse().unwrap();
+        let hosted_pn: Jid = "905551112233:99@hosted".parse().unwrap();
+        let lid: Jid = "100000000000001@lid".parse().unwrap();
+        let pn: Jid = "905551112233@s.whatsapp.net".parse().unwrap();
+
+        assert_eq!(engine.chat_id(&hosted_lid), "100000000000001@lid");
+        assert_eq!(engine.chat_id(&hosted_pn), "905551112233@s.whatsapp.net");
+
+        engine
+            .store
+            .touch_chat("100000000000001@hosted.lid", Some("Sample Biz"), 10, 1)
+            .unwrap();
+        engine
+            .store
+            .set_name("100000000000001@hosted.lid", "Sample Biz")
+            .unwrap();
+        engine.aliases_resolved(vec![(hosted_lid.clone(), hosted_pn.clone())]);
+
+        assert_eq!(engine.chat_id(&hosted_lid), "905551112233@s.whatsapp.net");
+        assert_eq!(engine.chat_id(&lid), "905551112233@s.whatsapp.net");
+        assert_eq!(
+            engine.store.alias("100000000000001@lid").as_deref(),
+            Some("905551112233@s.whatsapp.net")
+        );
+        assert!(!engine.store.has_chat("100000000000001@hosted.lid"));
+        assert!(engine.store.has_chat(&pn.to_non_ad_string()));
+        assert_eq!(
+            engine.store.name(&pn.to_non_ad_string()).as_deref(),
+            Some("Sample Biz")
+        );
     }
 }

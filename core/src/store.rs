@@ -1147,6 +1147,9 @@ impl Store {
     /// Chats and messages filed under the private id move to the phone-number
     /// id once the two are known to be one person.
     pub fn merge_chat(&self, from: &str, into: &str) -> Result<()> {
+        if from == into {
+            return Ok(());
+        }
         self.db.execute(
             "UPDATE OR IGNORE messages SET chat = ?2 WHERE chat = ?1",
             params![from, into],
@@ -1171,6 +1174,32 @@ impl Store {
         )?;
         self.db
             .execute("DELETE FROM star_marks WHERE chat = ?1", [from])?;
+        self.db.execute(
+            "UPDATE OR IGNORE gone_messages SET chat = ?2 WHERE chat = ?1",
+            params![from, into],
+        )?;
+        self.db
+            .execute("DELETE FROM gone_messages WHERE chat = ?1", [from])?;
+        self.db.execute(
+            "UPDATE OR IGNORE edit_ids SET chat = ?2 WHERE chat = ?1",
+            params![from, into],
+        )?;
+        self.db
+            .execute("DELETE FROM edit_ids WHERE chat = ?1", [from])?;
+        self.db.execute(
+            "UPDATE OR IGNORE poll_votes SET chat = ?2 WHERE chat = ?1",
+            params![from, into],
+        )?;
+        self.db
+            .execute("DELETE FROM poll_votes WHERE chat = ?1", [from])?;
+        self.db.execute(
+            "UPDATE calls SET peer = ?2 WHERE peer = ?1",
+            params![from, into],
+        )?;
+        self.db
+            .execute("DELETE FROM chat_details WHERE chat = ?1", [from])?;
+        self.db
+            .execute("DELETE FROM avatars WHERE id = ?1", [from])?;
         // A 1:1 chat's receipts are filed under the chat's id too: move them
         // with its messages, or Message info finds nothing once merged.
         self.db.execute(
@@ -2575,6 +2604,9 @@ impl Store {
 
     /// Receipts filed under someone's private id move to their number.
     pub fn merge_receipts(&self, from: &str, into: &str) -> Result<()> {
+        if from == into {
+            return Ok(());
+        }
         self.db.execute(
             "INSERT INTO group_receipts (chat, id, participant, status, delivered_at, read_at, played_at)
              SELECT chat, id, ?2, status, delivered_at, read_at, played_at FROM group_receipts
@@ -4101,6 +4133,63 @@ impl Store {
             self.delete_chat(channel)?;
         }
         Ok(channels.len())
+    }
+
+    /// Hosted business ids (`@hosted` / `@hosted.lid`) from older archives
+    /// belong under their normal account id (`@s.whatsapp.net` / `@lid`, or
+    /// the phone number when an alias is already known). Returns how many
+    /// chats were moved.
+    pub fn normalize_hosted_chats(&self) -> Result<usize> {
+        let hosted: Vec<String> = self
+            .db
+            .prepare("SELECT id FROM chats WHERE id LIKE '%@hosted' OR id LIKE '%@hosted.lid'")?
+            .query_map([], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut moved = 0usize;
+        for from in &hosted {
+            let target = if let Some(user) = from.strip_suffix("@hosted.lid") {
+                let lid = format!("{user}@lid");
+                self.alias(&lid).unwrap_or(lid)
+            } else if let Some(user) = from.strip_suffix("@hosted") {
+                format!("{user}@s.whatsapp.net")
+            } else {
+                continue;
+            };
+            if let Some(name) = self.name(from)
+                && self.name(&target).is_none()
+            {
+                let _ = self.set_name(&target, &name);
+            }
+            if let Some(contact) = self.contact(from)
+                && self.contact(&target).is_none()
+            {
+                let _ = self.set_contact(&target, Some(&contact));
+            }
+            self.merge_chat(from, &target)?;
+            self.merge_receipts(from, &target)?;
+            moved += 1;
+        }
+        let aliased: Vec<(String, String)> = self
+            .db
+            .prepare("SELECT c.id, a.pn FROM chats c JOIN aliases a ON a.lid = c.id")?
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        for (lid, pn) in &aliased {
+            if let Some(name) = self.name(lid)
+                && self.name(pn).is_none()
+            {
+                let _ = self.set_name(pn, &name);
+            }
+            if let Some(contact) = self.contact(lid)
+                && self.contact(pn).is_none()
+            {
+                let _ = self.set_contact(pn, Some(&contact));
+            }
+            self.merge_chat(lid, pn)?;
+            self.merge_receipts(lid, pn)?;
+            moved += 1;
+        }
+        Ok(moved)
     }
 
     pub fn delete_chat(&self, chat: &str) -> Result<()> {
@@ -8113,6 +8202,58 @@ mod tests {
         let audio = store.attachments(chat, "audio", None, 50).unwrap();
         assert_eq!(audio.len(), 1);
         assert_eq!(audio[0].id, "m5");
+    }
+
+    #[test]
+    fn normalize_hosted_chats_migrates_hosted_and_aliased_rows() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let hosted_lid = "100000000000001@hosted.lid";
+        let lid = "100000000000001@lid";
+        let pn = "905551112233@s.whatsapp.net";
+        let hosted_pn = "905551112244@hosted";
+        let target_pn = "905551112244@s.whatsapp.net";
+        let unaliased_hosted_lid = "100000000000002@hosted.lid";
+        let unaliased_lid = "100000000000002@lid";
+
+        store.set_alias(lid, pn).unwrap();
+        store
+            .touch_chat(hosted_lid, Some("Sample Cafe"), 100, 1)
+            .unwrap();
+        store.set_name(hosted_lid, "Sample Cafe").unwrap();
+        store.set_chat_details(hosted_lid, "{}").unwrap();
+        store.set_avatar(hosted_lid, "").unwrap();
+        store
+            .add_message(&Message {
+                id: "m1".to_owned(),
+                chat: hosted_lid.to_owned(),
+                ts: 100,
+                kind: "text".to_owned(),
+                text: "hello".to_owned(),
+                ..Message::default()
+            })
+            .unwrap();
+        store
+            .touch_chat(hosted_pn, Some("Sample Shop"), 200, 0)
+            .unwrap();
+        store
+            .touch_chat(unaliased_hosted_lid, Some("Sample Studio"), 300, 0)
+            .unwrap();
+
+        let moved = store.normalize_hosted_chats().unwrap();
+        assert_eq!(moved, 3);
+        assert!(!store.has_chat(hosted_lid));
+        assert!(store.has_chat(pn));
+        assert_eq!(store.name(pn).as_deref(), Some("Sample Cafe"));
+        assert!(store.chat_details(hosted_lid).is_none());
+        assert_eq!(store.messages(pn, 10).unwrap().len(), 1);
+        assert!(!store.has_chat(hosted_pn));
+        assert!(store.has_chat(target_pn));
+        assert!(!store.has_chat(unaliased_hosted_lid));
+        assert!(store.has_chat(unaliased_lid));
+
+        // Self-merge must be a no-op and never delete the chat's messages.
+        store.merge_chat(pn, pn).unwrap();
+        assert_eq!(store.messages(pn, 10).unwrap().len(), 1);
     }
 }
 

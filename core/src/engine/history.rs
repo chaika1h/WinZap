@@ -223,6 +223,26 @@ impl Engine {
             let Ok(jid) = conversation.id.parse::<Jid>() else {
                 continue;
             };
+            // A conversation can carry its own LID/PN pair besides the top-level
+            // mapping list (including hosted business accounts).
+            let lid_hint = conversation
+                .lid_jid
+                .as_deref()
+                .or(conversation.account_lid.as_deref())
+                .and_then(|s| s.parse::<Jid>().ok());
+            let pn_hint = conversation
+                .pn_jid
+                .as_deref()
+                .and_then(|s| s.parse::<Jid>().ok());
+            if let (Some(lid), Some(pn)) = (&lid_hint, &pn_hint) {
+                self.learn_alias(lid, pn);
+            }
+            if let Some(pn) = &pn_hint {
+                self.learn_alias(&jid, pn);
+            }
+            if let Some(lid) = &lid_hint {
+                self.learn_alias(lid, &jid);
+            }
             let chat = self.chat_id(&jid);
             if chat.ends_with("@broadcast") || chat.ends_with("@newsletter") {
                 continue;
@@ -883,5 +903,33 @@ mod tests {
         // The names and mappings come with the first slice only.
         assert_eq!(slices[0].pushnames.len(), 1);
         assert!(slices[1].pushnames.is_empty());
+    }
+
+    #[test]
+    fn history_conversation_learns_hosted_lid_to_pn_alias() {
+        let store = crate::store::Store::open(std::path::Path::new(":memory:")).unwrap();
+        let (inputs, _) = tokio::sync::mpsc::unbounded_channel();
+        let (urgent, _) = tokio::sync::mpsc::unbounded_channel();
+        let key = crate::vault::DbKey::for_tests(11);
+        let emit = crate::engine::Emitter::new(|_| {});
+        let mut engine = Engine::new(std::env::temp_dir(), key, store, emit, inputs, urgent);
+
+        let mut conv = wa::Conversation::default();
+        conv.id = "100000000000009@hosted.lid".to_owned();
+        conv.pn_jid = Some("905551112299@s.whatsapp.net".to_owned());
+        conv.name = Some("Sample Fitness".to_owned());
+        conv.conversation_timestamp = Some(1_700_000_000);
+
+        let mut history = wa::HistorySync::default();
+        history.conversations.push(conv);
+        engine.history(&history, true);
+
+        assert!(!engine.store.has_chat("100000000000009@hosted.lid"));
+        assert!(!engine.store.has_chat("100000000000009@lid"));
+        assert!(engine.store.has_chat("905551112299@s.whatsapp.net"));
+        assert_eq!(
+            engine.store.alias("100000000000009@lid").as_deref(),
+            Some("905551112299@s.whatsapp.net")
+        );
     }
 }

@@ -531,7 +531,7 @@ impl Engine {
         // It carries the name of who it is from, maybe one who never wrote.
         if let Some(name) = &call.notify {
             let from = call.participant.as_ref().unwrap_or(&call.from);
-            if from.is_pn() || from.is_lid() {
+            if from.server.is_pn_family() || from.server.is_lid_family() {
                 self.goes_by(&self.chat_id(from), name);
             }
         }
