@@ -392,6 +392,32 @@ impl FileLog {
     }
 }
 
+/// A line without anybody's number or private id: the library names chats and
+/// people by them ("…@s.whatsapp.net", "…@lid"), and a log never says whom
+/// something is about.
+fn without_ids(line: &str) -> std::borrow::Cow<'_, str> {
+    let mut kept = String::new();
+    let mut from = 0;
+    for (at, _) in line.match_indices('@') {
+        let before = &line[from..at];
+        // With the device after it ("…:12"), or a group's two parts ("…-…").
+        let id = before[before
+            .trim_end_matches(|sign: char| sign.is_ascii_digit() || ":._-".contains(sign))
+            .len()..]
+            .trim_start_matches(|sign: char| !sign.is_ascii_digit());
+        if id.bytes().filter(u8::is_ascii_digit).count() >= 5 {
+            kept.push_str(&before[..before.len() - id.len()]);
+            kept.push('…');
+            from = at;
+        }
+    }
+    if from == 0 {
+        return line.into();
+    }
+    kept.push_str(&line[from..]);
+    kept.into()
+}
+
 /// The library's targets whose Info lines are kept too (see `enabled`).
 const LIBRARY_INFO: [&str; 6] = [
     "whatsapp_rust::client::lifecycle",
@@ -428,7 +454,7 @@ impl log::Log for FileLog {
                 "{seconds} {} {}: {}\n",
                 record.level(),
                 record.target(),
-                record.args()
+                without_ids(&record.args().to_string())
             ));
         }
     }
@@ -475,5 +501,34 @@ mod tests {
             500
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_log_names_nobody() {
+        for (line, kept) in [
+            (
+                "Asking 123456789012345@lid to send it",
+                "Asking …@lid to send it",
+            ),
+            (
+                "from 905551112233:12@s.whatsapp.net.",
+                "from …@s.whatsapp.net.",
+            ),
+            ("chat:905551112233-1600000000@g.us", "chat:…@g.us"),
+            (
+                "905551112233@s.whatsapp.net, 123456789012345.1:3@lid",
+                "…@s.whatsapp.net, …@lid",
+            ),
+            (
+                "v3 of 12 parts, 4096 bytes in 250 ms",
+                "v3 of 12 parts, 4096 bytes in 250 ms",
+            ),
+            (
+                "status@broadcast, to 0@s.whatsapp.net",
+                "status@broadcast, to 0@s.whatsapp.net",
+            ),
+        ] {
+            assert_eq!(without_ids(line), kept);
+        }
     }
 }
