@@ -753,6 +753,7 @@ internal sealed partial class PdfReader(IPdfHost host)
         _pdfRedraw?.Stop();
         _pdfEdgeScroll?.Stop();
         _pdfSearchDelay?.Stop();
+        StopPdfGlide();
         Grid viewer = _pdfViewer;
         viewer.IsHitTestVisible = false;
         host.CoverChanged(fadeMs: 150);
