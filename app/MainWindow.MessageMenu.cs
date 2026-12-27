@@ -766,6 +766,7 @@ public sealed partial class MainWindow
                         {
                             MessageItem leadCopy = current.AlbumItems[0];
                             List<MessageItem> remaining = current.AlbumItems.Where(c => c.Id != id).ToList();
+                            current.ClearAlbum();
                             if (remaining.Count > 0)
                             {
                                 Messages[index] = RebuildAlbum(remaining);
@@ -816,6 +817,10 @@ public sealed partial class MainWindow
                         List<MessageItem> updated = current.AlbumItems
                             .Select(c => c.Chat == chat && c.Id == id ? MessageItem.From(json.GetProperty("message"), isGroup) : c)
                             .ToList();
+                        if (!ReferenceEquals(updated[0], current))
+                        {
+                            current.ClearAlbum();
+                        }
                         Messages[index] = RebuildAlbum(updated);
                     }
                 }
@@ -836,6 +841,10 @@ public sealed partial class MainWindow
                     if (current.IsAlbum && current.AlbumItems.Any(c => c.Chat == chat && c.Id == id))
                     {
                         List<MessageItem> remaining = current.AlbumItems.Where(c => c.Id != id).ToList();
+                        if (remaining.Count == 0 || !ReferenceEquals(remaining[0], current))
+                        {
+                            current.ClearAlbum();
+                        }
                         if (remaining.Count > 0)
                         {
                             Messages[index] = RebuildAlbum(remaining);

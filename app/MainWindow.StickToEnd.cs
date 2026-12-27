@@ -500,16 +500,28 @@ public sealed partial class MainWindow
         PlaceTyping();
     }
 
+    private bool _keepingAtEnd;
+
     /// <summary>To the end, when the list keeps to it and isn't there.</summary>
     private void KeepAtEnd(ScrollViewer scroll)
     {
-        if (_stickToEnd && !_moreNewer && _jumpTo is null && !ReaderScrolling && Messages.Count > 0)
+        if (_keepingAtEnd || !_stickToEnd || _moreNewer || _jumpTo is not null || ReaderScrolling || Messages.Count == 0)
         {
-            double end = Math.Max(0, scroll.ExtentHeight - scroll.ViewportHeight);
-            if (end - scroll.VerticalOffset > 0.5)
-            {
-                scroll.ChangeView(null, end, null, true);
-            }
+            return;
+        }
+        double end = scroll.ScrollableHeight;
+        if (end - scroll.VerticalOffset <= 0.5)
+        {
+            return;
+        }
+        _keepingAtEnd = true;
+        try
+        {
+            scroll.ChangeView(null, end, null, true);
+        }
+        finally
+        {
+            _keepingAtEnd = false;
         }
     }
 

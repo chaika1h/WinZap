@@ -581,14 +581,37 @@ public sealed partial class MessageItem : INotifyPropertyChanged
 
     public void SetAlbum(IReadOnlyList<MessageItem> items)
     {
+        List<MessageItem> copy = items.Count >= 2 ? items.ToList() : [];
         DetachAlbumWatches();
         _albumItems.Clear();
-        if (items.Count >= 2)
+        if (copy.Count >= 2)
         {
-            _albumItems.AddRange(items);
-            for (int i = 1; i < Math.Min(_albumItems.Count, 4); i++)
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (MessageItem item in copy)
             {
-                AttachAlbumWatch(_albumItems[i], i);
+                if (!seen.Add(item.Id))
+                {
+                    continue;
+                }
+                if (!ReferenceEquals(item, this) && item.IsAlbum)
+                {
+                    item.ClearAlbum();
+                }
+                _albumItems.Add(item);
+            }
+            if (_albumItems.Count < 2)
+            {
+                _albumItems.Clear();
+            }
+            else
+            {
+                for (int i = 1; i < Math.Min(_albumItems.Count, 4); i++)
+                {
+                    if (!ReferenceEquals(_albumItems[i], this))
+                    {
+                        AttachAlbumWatch(_albumItems[i], i);
+                    }
+                }
             }
         }
         NotifyAlbumChanged();
@@ -596,6 +619,10 @@ public sealed partial class MessageItem : INotifyPropertyChanged
 
     public void AppendToAlbum(MessageItem extra)
     {
+        if (ReferenceEquals(extra, this))
+        {
+            return;
+        }
         if (_albumItems.Count == 0)
         {
             _albumItems.Add(this);
@@ -605,6 +632,10 @@ public sealed partial class MessageItem : INotifyPropertyChanged
         if (_albumItems.Any(existing => existing.Id == extra.Id))
         {
             return;
+        }
+        if (extra.IsAlbum)
+        {
+            extra.ClearAlbum();
         }
         int idx = _albumItems.Count;
         _albumItems.Add(extra);

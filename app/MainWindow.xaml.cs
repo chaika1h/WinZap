@@ -1223,7 +1223,7 @@ public sealed partial class MainWindow : Window
 
     /// <summary>A message on screen or about to be: its picture, preview or
     /// video frame, and what auto-download brings.</summary>
-    private void MessageNear(MessageItem message)
+    private void MessageNear(MessageItem message, bool albumChild = false)
     {
         message.LoadVisuals();
         KeepPicture(message);
@@ -1232,11 +1232,15 @@ public sealed partial class MainWindow : Window
         {
             DrawDocPreview(message);
         }
-        if (message.IsAlbum)
+        if (!albumChild && message.IsAlbum)
         {
             for (int i = 1; i < Math.Min(message.AlbumItems.Count, 4); i++)
             {
-                MessageNear(message.AlbumItems[i]);
+                MessageItem child = message.AlbumItems[i];
+                if (!ReferenceEquals(child, message))
+                {
+                    MessageNear(child, albumChild: true);
+                }
             }
         }
         // A video not auto-downloaded comes when played: until then its

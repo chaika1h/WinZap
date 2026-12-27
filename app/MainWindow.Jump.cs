@@ -556,7 +556,7 @@ public sealed partial class MainWindow
         _historyBanner.Visibility = Visibility.Collapsed;
         // The ones already in the list are kept as they are.
         Dictionary<string, MessageItem> shown = new();
-        foreach (MessageItem item in Messages)
+        foreach (MessageItem item in AllChatMessages())
         {
             shown.TryAdd(item.Id, item);
         }
@@ -579,6 +579,7 @@ public sealed partial class MainWindow
             // From the chat's start: WhatsApp's encryption note over it.
             WithEncryptionNotice(fresh, shown);
         }
+        fresh = GroupPhotoAlbums(fresh);
         _loadingOlder = false;
         _loadingNewer = false;
         _newBelow = 0;
@@ -586,7 +587,8 @@ public sealed partial class MainWindow
         Reconcile(Messages, fresh);
         ShowRows();
         UpdateDownButton();
-        if (Messages.FirstOrDefault(message => message.Id == id) is MessageItem target)
+        if (Messages.FirstOrDefault(message =>
+            message.Id == id || (message.IsAlbum && message.AlbumItems.Any(child => child.Id == id))) is MessageItem target)
         {
             _ = ShowAndFlashAsync(target, generation, fresh: true);
         }

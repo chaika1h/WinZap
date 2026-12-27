@@ -85,15 +85,18 @@ public sealed partial class RichBody : DependencyObject
         block.ClearValue(RoomRunProperty);
     }
 
+    private static bool _leavingRoom;
+
     /// <summary>What is selected ends with the last word: the spaces after it
     /// were coloured too, under the time. Dragged from there, it starts at
     /// that word's end (a selection is given its fixed end first).</summary>
     private static void LeaveRoom(TextBlock block)
     {
-        if (block.GetValue(RoomRunProperty) is not Run { Text.Length: > 0 } room)
+        if (_leavingRoom || block.GetValue(RoomRunProperty) is not Run { Text.Length: > 0 } room)
         {
             return;
         }
+        _leavingRoom = true;
         try
         {
             TextPointer edge = room.ContentStart;
@@ -106,6 +109,10 @@ public sealed partial class RichBody : DependencyObject
         catch (Exception)
         {
             // The text changed under it (a bubble reused): nothing to do.
+        }
+        finally
+        {
+            _leavingRoom = false;
         }
     }
 
