@@ -59,7 +59,8 @@ internal sealed partial class CallWindow
         _spares.Add(new Spare(_handButton, "\uE7C9", () => Strings.T("Raise hand"), Several, () => _handButton.IsChecked = !_handRaised));
         _spares.Add(new Spare(people, PeopleGlyph, () => Strings.T("Participants"), Several, ToggleDrawer));
         _spares.Add(new Spare(small, CompactGlyph, () => Strings.T("Compact mode"), () => true, () => SetCompact(true)));
-        _spares.Add(new Spare(react, EmojiGlyph, () => Strings.T("Reactions"), () => true, () => reactions.ShowAt(_more)));
+        // Direct 1:1 call reactions need whatsapp-rust 0.10; keep them to group and link calls until then.
+        _spares.Add(new Spare(react, EmojiGlyph, () => Strings.T("Reactions"), Several, () => reactions.ShowAt(_more)));
         _spares.Add(new Spare(chat, ChatGlyph, () => Strings.T("Message"), () => true, () => ChatPressed?.Invoke()));
         _spares.Add(new Spare(add, AddPersonGlyph, () => Strings.T("Add people"), () => true, AddPeople));
         _spares.Add(new Spare(link, LinkGlyph, () => Strings.T("Copy call link"), () => _link, CopyCallLink));
