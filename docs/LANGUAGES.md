@@ -6,7 +6,7 @@ WinZap is written in English and translated into the languages in `Strings.Langu
 
 - [ ] Somebody speaks it well and stays with it: there are about 1,900 sentences, and most versions bring new ones. What isn't translated shows in English.
 - [ ] It is written from left to right. Arabic and Hebrew need the window itself turned round first, which WinZap can't do yet.
-- [ ] How it counts. The code knows two forms, `1 chat` and `{0} chats`. That does for German, French or Spanish. Russian, Polish or Arabic need more, so `Strings.F` has to learn to choose by the number first.
+- [ ] How it counts. The code knows two forms, `1 chat` and `{0} chats`. That does for the languages here so far. Russian, Polish or Arabic need more, so `Strings.F` has to learn to choose by the number first.
 
 ## The app's words
 
@@ -17,7 +17,7 @@ WinZap is written in English and translated into the languages in `Strings.Langu
 While translating:
 
 - What WhatsApp has a name for is called what WhatsApp calls it on a phone in that language (*Linked devices*, *View once*), and what Windows has a name for, what Windows calls it. People look for that very word.
-- One way to speak to people all through, WhatsApp's: Turkish says "siz", German "du".
+- One way to speak to people all through, WhatsApp's: Turkish says "siz", French "vous", German "du", Spanish "tú", Portuguese "você". One country's words all through as well: the Spanish is Latin America's ("computadora"), the Portuguese Brazil's ("celular").
 - `Video|call` is "Video" where it is said of a call. The part after the line is not shown. `{0} joined|several` is for "Ada and Bora joined".
 - Some sentences are put together from two: those that begin or end with a space, and "You can update your {0} in Settings." with "default message timer" in it. Read them as one.
 - The words in lower case that no one sees ("blue ticks", "disk space clean") are what a setting is found by. Write what people would type, rather than a translation.

@@ -1913,6 +1913,7 @@ internal static partial class Strings
         ["{0} joined|several"] = "{0} sind beigetreten",
         ["{0} joined from the community|several"] = "{0} sind über die Community beigetreten",
         ["{0} joined using this group's invite link|several"] = "{0} sind über den Einladungslink dieser Gruppe beigetreten",
+        ["Declined|call"] = "Abgelehnt",
     };
 
     /// <summary>Kinds of businesses, as WhatsApp's server names them in

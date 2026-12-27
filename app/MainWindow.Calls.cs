@@ -709,7 +709,7 @@ public sealed partial class MainWindow
         _ when call.Missed => "",
         _ when call.Duration > 0 => Format.CallLength(call.Duration),
         "answered" or "other" => "",
-        "rejected" => Strings.T("Declined"),
+        "rejected" => Strings.T("Declined", "call"),
         _ when call.FromMe => Strings.T("Unanswered"),
         _ => "",
     };

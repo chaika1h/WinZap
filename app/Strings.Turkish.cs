@@ -220,6 +220,7 @@ internal static partial class Strings
         ["Created by {0}"] = "{0} tarafından oluşturuldu",
         ["Dark"] = "Koyu",
         ["Declined"] = "Reddedildi",
+        ["Declined|call"] = "Reddedildi",
         ["Default"] = "Varsayılan",
         ["Delete chat"] = "Sohbeti sil",
         ["Delete for everyone"] = "Herkesten sil",

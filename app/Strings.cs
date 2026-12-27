@@ -26,6 +26,9 @@ internal static partial class Strings
         ("", "System default"),
         ("en", "English"),
         ("de", "Deutsch"),
+        ("es", "Español"),
+        ("fr", "Français"),
+        ("pt", "Português (Brasil)"),
         ("tr", "Türkçe"),
     ];
 
@@ -35,6 +38,9 @@ internal static partial class Strings
     private static Dictionary<string, string>? TableOf(string code) => code switch
     {
         "de" => German,
+        "es" => Spanish,
+        "fr" => French,
+        "pt" => Portuguese,
         "tr" => Turkish,
         _ => null,
     };
@@ -43,6 +49,9 @@ internal static partial class Strings
     private static Dictionary<string, string>? CategoriesOf(string code) => code switch
     {
         "de" => GermanBusinessCategories,
+        "es" => SpanishBusinessCategories,
+        "fr" => FrenchBusinessCategories,
+        "pt" => PortugueseBusinessCategories,
         "tr" => TurkishBusinessCategories,
         _ => null,
     };
@@ -51,15 +60,19 @@ internal static partial class Strings
     private static string CultureOf(string code) => code switch
     {
         "de" => "de-DE",
+        "es" => "es-ES",
+        "fr" => "fr-FR",
+        "pt" => "pt-BR",
         "tr" => "tr-TR",
         _ => "en-US",
     };
 
     /// <summary>A date's pattern as it is written here: "d MMMM yyyy" is "5
-    /// May 2023" and "5. Mai 2023".</summary>
+    /// May 2023", "5. Mai 2023" and "5 de mayo de 2023".</summary>
     public static string Dates(string pattern) => Current switch
     {
         "de" => pattern.Replace("d M", "d. M"),
+        "es" or "pt" => pattern.Replace("d MMMM", "d 'de' MMMM").Replace("MMMM yyyy", "MMMM 'de' yyyy"),
         _ => pattern,
     };
 

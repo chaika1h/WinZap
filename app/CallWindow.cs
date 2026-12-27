@@ -1058,7 +1058,7 @@ internal sealed partial class CallWindow : Window
 
         SetStatus(reason switch
         {
-            "declined" => Strings.T("Declined"),
+            "declined" => Strings.T("Declined", "call"),
             "unanswered" => Strings.T("No answer"),
             "missed" => Strings.T("Missed call"),
             "elsewhere" => Strings.T("Answered on another device"),
