@@ -161,7 +161,7 @@ public sealed partial class MainWindow
         // Hidden in the tray: what it held can go now.
         AppWindow.Changed += (window, _) =>
         {
-            if (!window.IsVisible)
+            if (!window.IsVisible && !_inBackground)
             {
                 TrimSoon();
             }
@@ -213,16 +213,25 @@ public sealed partial class MainWindow
         {
             Efficiency.EmptyWorkingSet();
         }
-        NoteMemory("out of sight");
+        NoteMemory("out of sight", emptyAfter: _inBackground);
     }
 
     /// <summary>A line of memory.log (MemoryUse.cs), with what the open chat
     /// has made.</summary>
-    private void NoteMemory(string when)
+    private void NoteMemory(string when, bool emptyAfter = false)
     {
         int rows = MessageList.ItemsPanelRoot is Panel panel ? panel.Children.Count : 0;
         string made = $"rows {rows}, GIFs {GifPlayer.Open}";
         bool away = _inBackground;
-        _ = Task.Run(() => MemoryUse.Note(when, made, threads: away));
+        _ = Task.Run(() =>
+        {
+            MemoryUse.Note(when, made, threads: away);
+            // Writing the log touches .NET and process snapshots after the
+            // trim: hand those pages back too if we are still out of sight.
+            if (emptyAfter && _inBackground)
+            {
+                Efficiency.EmptyWorkingSet();
+            }
+        });
     }
 }

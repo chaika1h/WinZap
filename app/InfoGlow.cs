@@ -82,6 +82,13 @@ internal static class InfoGlow
         return bitmap;
     }
 
+    /// <summary>Out of sight: every cached glow let go, drawn again as needed.</summary>
+    public static void Clear()
+    {
+        Made.Clear();
+        Order.Clear();
+    }
+
     private static async Task<byte[]?> DrawAsync(string path)
     {
         try

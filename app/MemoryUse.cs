@@ -42,6 +42,8 @@ internal static class MemoryUse
     [DllImport("ntdll.dll")]
     private static extern int NtQueryInformationThread(IntPtr thread, int informationClass, out nint information, uint size, IntPtr returned);
 
+    private static readonly object LogLock = new();
+
     private static string FilePath => Path.Combine(App.DataDir, "memory.log");
 
     /// <summary>A line of the log.</summary>
@@ -60,11 +62,14 @@ internal static class MemoryUse
             string line = FormattableString.Invariant(
                 $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {when}: {all:0} MB, of it .NET {ours:0} ({GC.GetTotalMemory(false) / Mb:0} in use), heaps {held:0} ({used:0} in use), the rest {all - ours - held:0}; in RAM {self.WorkingSet64 / Mb:0}, handles {self.HandleCount}, threads {self.Threads.Count}{(threads ? $" ({Threads(self)})" : "")}, {made}")
                 + Environment.NewLine;
-            if (new FileInfo(FilePath) is { Exists: true, Length: > MaxLogBytes })
+            lock (LogLock)
             {
-                File.Delete(FilePath);
+                if (new FileInfo(FilePath) is { Exists: true, Length: > MaxLogBytes })
+                {
+                    File.Delete(FilePath);
+                }
+                File.AppendAllText(FilePath, line);
             }
-            File.AppendAllText(FilePath, line);
         }
         catch (Exception)
         {

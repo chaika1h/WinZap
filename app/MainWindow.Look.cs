@@ -684,6 +684,27 @@ public sealed partial class MainWindow
         _previewSubtle.Color = subtle;
     }
 
+    /// <summary>The preview's doodles and wallpaper picture let go while out
+    /// of sight; drawn again when the window comes back (PaintPreview).</summary>
+    private void ReleasePreviewDoodles()
+    {
+        if (_previewInks is not null)
+        {
+            ReleaseCanvases(_previewInks);
+            _previewInks.Children.Clear();
+            _previewInk = null;
+        }
+        if (_previewPictures is not null)
+        {
+            foreach (Image picture in _previewPictures.Children.OfType<Image>())
+            {
+                picture.Source = null;
+            }
+            _previewPictures.Children.Clear();
+            _previewPicturePath = "";
+        }
+    }
+
     /// <summary>An element's opacity eased to a value, as Fluent crossfades
     /// (durationNormal, curveEasyEase); then what comes after.</summary>
     private static void FadeTo(UIElement element, double to, Action? then = null)

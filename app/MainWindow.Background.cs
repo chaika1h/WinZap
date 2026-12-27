@@ -16,7 +16,7 @@ namespace WinZap;
 /// </summary>
 public sealed partial class MainWindow
 {
-    private bool _inBackground;
+    private volatile bool _inBackground;
     private DispatcherTimer? _backgroundTimer;
     /// <summary>The chat open when WinZap went to the background, and the
     /// message being answered in it.</summary>
@@ -158,6 +158,9 @@ public sealed partial class MainWindow
             _backgroundEdit = _editing;
             CloseChat();
         }
+        // CloseChat and AppWindow.Changed schedule a trim 20 s out; we do the
+        // deep trim right below, so don't wake the process up again for a second.
+        _trimTimer?.Stop();
         DropStickerCard();
         DropThread();
         DropKeptChats();
@@ -168,6 +171,9 @@ public sealed partial class MainWindow
         DropRows();
         ReleaseDoodles();
         _noteDevice = null;
+        DisposeStickerPlayer();
+        DisposeRecordPreviewPlayer();
+        DisposeTonePlayer();
         VoiceTranscriber.SetBackground(true);
         Efficiency.Set(true);
         // Once the clean-up has settled: collected, and handed back.
@@ -200,6 +206,7 @@ public sealed partial class MainWindow
         {
             PaintWallpaper(_wallpaper);
         }
+        PaintPreview(animate: false);
         ChatItem? chat = _backgroundChat;
         MessageItem? reply = _backgroundReply;
         MessageItem? edit = _backgroundEdit;
@@ -246,5 +253,7 @@ public sealed partial class MainWindow
         _stickerPictureOrder.Clear();
         _senderAvatars.Clear();
         ClearTypingAvatars();
+        InfoGlow.Clear();
+        ClearDocPreviews();
     }
 }

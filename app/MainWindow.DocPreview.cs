@@ -99,4 +99,11 @@ public sealed partial class MainWindow
         await stream.ReadAsync(png.AsBuffer(), (uint)png.Length, InputStreamOptions.None);
         return png;
     }
+
+    /// <summary>Out of sight: cached PDF first-page PNGs let go.</summary>
+    private static void ClearDocPreviews()
+    {
+        DocPreviews.Clear();
+        DocPreviewOrder.Clear();
+    }
 }

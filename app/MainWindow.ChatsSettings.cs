@@ -620,10 +620,11 @@ public sealed partial class MainWindow
     private static readonly Dictionary<(byte R, byte G, byte B, float Scale, float Dpi), Microsoft.Graphics.Canvas.CanvasRenderTarget> DoodleTiles = new();
     private static Microsoft.Graphics.Canvas.CanvasDevice? _doodleDevice;
 
-    /// <summary>The doodles let go of while nobody looks, drawn again when the
-    /// window comes back (PaintWallpaper): their surface is as big as the
-    /// chat, and the graphics device they are drawn on, WinZap's own beside
-    /// WinUI's, lasts as long as anything of it is held.</summary>
+    /// <summary>The doodles and wallpaper pictures let go of while nobody
+    /// looks, drawn again when the window comes back (PaintWallpaper,
+    /// PaintPreview): their surfaces are as big as the chat, and the graphics
+    /// device they are drawn on, WinZap's own beside WinUI's, lasts as long
+    /// as anything of it is held.</summary>
     private void ReleaseDoodles()
     {
         if (_wallpaper is not null)
@@ -631,11 +632,27 @@ public sealed partial class MainWindow
             ReleaseCanvases(_wallpaper);
         }
         _wallpaperDoodles = null;
+        if (_wallpaperImg is not null)
+        {
+            _wallpaperImg.Source = null;
+            _wallpaperImg.Visibility = Visibility.Collapsed;
+        }
+        _wallpaperBitmaps.Clear();
+        _wallpaperState = null;
+        ReleasePreviewDoodles();
         foreach (Microsoft.Graphics.Canvas.CanvasRenderTarget tile in DoodleTiles.Values)
         {
             tile.Dispose();
         }
         DoodleTiles.Clear();
+        try
+        {
+            _doodleDevice?.Trim();
+        }
+        catch (Exception)
+        {
+            // The device was lost: nothing is kept by it.
+        }
         _doodleDevice = null;
     }
 

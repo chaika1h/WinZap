@@ -702,6 +702,24 @@ public sealed partial class MainWindow
             // Already stopped.
         }
     }
+
+    private void DisposeTonePlayer()
+    {
+        if (_tonePlaying.Length > 0 || _tonePlayer is null)
+        {
+            return;
+        }
+        try
+        {
+            _tonePlayer.Pause();
+            _tonePlayer.Source = null;
+            _tonePlayer.Dispose();
+        }
+        catch (Exception)
+        {
+        }
+        _tonePlayer = null;
+    }
 }
 
 /// <summary>

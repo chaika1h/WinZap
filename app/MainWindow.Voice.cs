@@ -1189,6 +1189,25 @@ public sealed partial class MainWindow
         }
     }
 
+    private void DisposeRecordPreviewPlayer()
+    {
+        if (_recordPreviewPlaying || _recordPreviewPlayer is null)
+        {
+            return;
+        }
+        try
+        {
+            _recordPreviewPlayer.MediaEnded -= RecordPreviewEnded;
+            _recordPreviewPlayer.Pause();
+            _recordPreviewPlayer.Source = null;
+            _recordPreviewPlayer.Dispose();
+        }
+        catch (Exception)
+        {
+        }
+        _recordPreviewPlayer = null;
+    }
+
     /// <summary>Ends the recording: merges segments, sends as a voice message
     /// (with optional view_once), or discards.</summary>
     private async Task StopRecordingAsync(bool send)
