@@ -121,7 +121,7 @@ You need Windows 10 (version 1809 or later) or Windows 11, 64-bit (x64), and Wha
 WinZap has no server, no account of its own and no telemetry. What it keeps stays on your PC, in `%LOCALAPPDATA%\WinZap`:
 
 - The message archive and the session are encrypted (SQLCipher). Windows keeps their key for your user account alone (DPAPI), so a copy of the folder can't be opened elsewhere. Photos and files you downloaded lie beside them as ordinary files.
-- `engine.log` and `crash.log` say what went wrong when something does. They are never sent anywhere.
+- `engine.log` (and `engine.old.log`, the one before it) and `crash.log` say what went wrong when something does. They are never sent anywhere.
 - Deleting the folder resets WinZap. Unlink it on your phone as well.
 
 Besides WhatsApp itself, it speaks only to:

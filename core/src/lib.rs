@@ -316,7 +316,9 @@ pub unsafe extern "C" fn wz_screen_frame(pixels: *const u8, stride: u32, width: 
 
 /// The engine's log, in engine.log beside the archive: what WinZap itself
 /// notes (downloads that failed and why, the phone not answering), and the
-/// library's warnings. Started afresh when it grows past 2 MB.
+/// library's warnings. Started afresh when it grows past 2 MB; the one before
+/// stays as engine.old.log, or what filled it (a long history coming in) could
+/// not be looked into any more.
 struct FileLog {
     file: std::sync::Mutex<std::fs::File>,
 }
@@ -325,11 +327,13 @@ impl FileLog {
     fn install(dir: &std::path::Path) {
         let path = dir.join("engine.log");
         let too_big = std::fs::metadata(&path).is_ok_and(|meta| meta.len() > 2 * 1024 * 1024);
+        let kept = too_big && std::fs::rename(&path, dir.join("engine.old.log")).is_ok();
+        let afresh = too_big && !kept;
         let file = std::fs::OpenOptions::new()
             .create(true)
-            .append(!too_big)
+            .append(!afresh)
             .write(true)
-            .truncate(too_big)
+            .truncate(afresh)
             .open(&path);
         let Ok(file) = file else {
             return;
