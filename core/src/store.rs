@@ -1762,7 +1762,9 @@ impl Store {
         let mut taken: HashSet<String> = HashSet::from([root.clone()]);
         let mut frontier = vec![root];
         let mut children = self.db.prepare(
-            "SELECT id FROM messages WHERE chat = ?1 AND quote_id = ?2 AND quote_id <> ''
+            // Not the whole chat, for each of them (see album_photo).
+            "SELECT id FROM messages INDEXED BY messages_replies
+             WHERE chat = ?1 AND quote_id = ?2 AND quote_id <> ''
              ORDER BY ts, rowid",
         )?;
         while !frontier.is_empty() && ids.len() < limit {
@@ -2529,7 +2531,11 @@ impl Store {
     pub fn album_photo(&self, chat: &str, album: &str) -> Option<String> {
         self.db
             .prepare_cached(
-                "SELECT id FROM messages WHERE chat = ?1 AND album = ?2 AND album <> ''
+                // By its own index, said out loud: asked for in order of time,
+                // SQLite would rather go through the whole chat, and this is
+                // asked for each answer of a history.
+                "SELECT id FROM messages INDEXED BY messages_albums
+                 WHERE chat = ?1 AND album = ?2 AND album <> ''
                  ORDER BY ts, rowid LIMIT 1",
             )
             .and_then(|mut statement| {
@@ -2548,7 +2554,7 @@ impl Store {
                 "SELECT id, COALESCE(thumb, x''),
                         CASE WHEN kind = 'image' THEN COALESCE(media_path, '') ELSE '' END,
                         kind = 'video', COUNT(*) OVER ()
-                 FROM messages
+                 FROM messages INDEXED BY messages_albums
                  WHERE chat = ?1 AND album = ?2 AND album <> '' AND kind IN ('image', 'video')
                  ORDER BY ts, rowid LIMIT ?3",
             )?;
@@ -5247,7 +5253,7 @@ impl Store {
         let mut unreferenced = Vec::with_capacity(paths.len());
         let mut check = self
             .db
-            .prepare("SELECT 1 FROM messages WHERE media_path = ?1 LIMIT 1")?;
+            .prepare("SELECT 1 FROM messages WHERE media_path = ?1 AND media_path <> '' LIMIT 1")?;
         for path in paths {
             let still_used: bool = check.query_row([&path], |_| Ok(())).is_ok();
             if !still_used {

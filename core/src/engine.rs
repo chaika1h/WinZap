@@ -2237,6 +2237,8 @@ struct Engine {
     /// Timing and message count of the active chunk for performance logs (zero PII).
     history_chunk_started: Option<Instant>,
     history_chunk_msgs: usize,
+    /// Of that time, what storing took: the rest went to what came between.
+    history_chunk_own: Duration,
     history_saw_recent: bool,
     history_saw_recent_100: bool,
     history_saw_full_100: bool,
@@ -2497,6 +2499,7 @@ impl Engine {
             history_chunk_start_percent: 0,
             history_chunk_started: None,
             history_chunk_msgs: 0,
+            history_chunk_own: Duration::ZERO,
             history_saw_recent: false,
             history_saw_recent_100: false,
             history_saw_full_100: false,
@@ -4915,6 +4918,7 @@ impl Engine {
         self.history_end = history_parts::PartEnd::Stored;
         self.history_chunk_started = Some(Instant::now());
         self.history_chunk_msgs = decoded.msg_count;
+        self.history_chunk_own = Duration::ZERO;
         if self.history_again && self.history_last_percent == 0 {
             self.show_history_goes_on(decoded.sync_type, decoded.progress);
         }
@@ -5014,7 +5018,9 @@ impl Engine {
         let Some(item) = self.history_slices.pop_front() else {
             return;
         };
+        let begun = Instant::now();
         let (chats, saw_group_create) = self.history(&item.slice, item.last);
+        self.history_chunk_own += begun.elapsed();
         self.history_saw_group_create |= saw_group_create;
         for chat in chats {
             if !self.history_filled.contains(&chat) {
@@ -5028,10 +5034,11 @@ impl Engine {
         }
         if let Some(started) = self.history_chunk_started.take() {
             log::info!(
-                "history chunk stored: {:?}, {} messages in {}ms",
+                "history chunk stored: {:?}, {} messages in {}ms, {}ms of it storing them",
                 item.sync_type,
                 self.history_chunk_msgs,
-                started.elapsed().as_millis()
+                started.elapsed().as_millis(),
+                self.history_chunk_own.as_millis()
             );
         }
         self.part_ended(&item.digest, self.history_end);
