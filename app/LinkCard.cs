@@ -83,9 +83,11 @@ internal sealed class LinkCard
     private string _modules = "";
     private Grid? _paper;
 
-    private TextBox? _number;
-    private TextBlock? _numberSays;
+    private PhoneBox? _number;
+    private Grid? _numberSays;
     private Button? _ask;
+    /// <summary>A code to type was asked for, and isn't here yet.</summary>
+    private bool _asking;
     private string _digits = "";
 
     private ProgressBar? _bar;
@@ -101,6 +103,8 @@ internal sealed class LinkCard
 
     public LinkCard()
     {
+        // The countries' names and numbers, read by the time they are wanted.
+        _ = Task.Run(() => Phone.Lands.Count);
         _title = InfoPieces.Words("", 26, strong: true);
         _title.TextWrapping = TextWrapping.Wrap;
         AutomationProperties.SetHeadingLevel(_title, AutomationHeadingLevel.Level1);
@@ -195,7 +199,7 @@ internal sealed class LinkCard
 
     /// <summary>A code to type is out, or was asked for: over a connection
     /// that has to last.</summary>
-    public bool TypedAsked => _step == Step.Typed || (_step == Step.Number && _ask is { IsEnabled: false });
+    public bool TypedAsked => _step == Step.Typed || (_step == Step.Number && _asking);
 
     /// <summary>It gave up waiting for a code.</summary>
     public bool WithoutCode => _step == Step.NoCode;
@@ -284,11 +288,12 @@ internal sealed class LinkCard
         {
             Go(Step.Number);
         }
-        Say(why switch
+        _asking = false;
+        Say(FluentIcons.Info, why switch
         {
             "expired" => Strings.T("That code has run out. Get a new one."),
             "number" => Strings.T("That isn't a phone number"),
-            "refused" => Strings.T("WhatsApp gave no code for this number. Check it, or wait a few minutes."),
+            "refused" => Strings.T("WhatsApp gave no code. Check the number, or wait a few minutes."),
             _ => Strings.T("There is no connection. Try again in a moment."),
         }, trouble: true);
     }
@@ -450,8 +455,8 @@ internal sealed class LinkCard
             _body.Child = _step == Step.Chats ? Stages() : _byNumber
                 ? Steps(_step == Step.Linked,
                     (Strings.T("Type your number and press *Get a code*"), ""),
-                    (Strings.T("Tap the *notification* that comes on your phone"),
-                        Strings.T("If none comes: Linked devices, Link a device, Link with phone number instead")),
+                    (Strings.T("On your phone: *Linked devices*, *Link a device*, *Link with phone number instead*"),
+                        Strings.T("Should WhatsApp send a notification, a tap on it takes you there")),
                     (Strings.T("Type the *code* you see here into your phone"), ""))
                 : Steps(_step == Step.Linked,
                     (Strings.T("Open *WhatsApp* on your phone"), ""),
@@ -465,7 +470,7 @@ internal sealed class LinkCard
                 _ => Other(FluentIcons.Phone, Strings.T("Link with your phone number"), () =>
                 {
                     Go(Step.Number);
-                    _number?.Focus(FocusState.Programmatic);
+                    _number?.Focus();
                 }),
             };
             if (_step != Step.Linked)
@@ -655,7 +660,7 @@ internal sealed class LinkCard
     }
 
     /// <summary>Done, on a round of the accent.</summary>
-    private static Border Tick(double size)
+    public static Border Tick(double size)
     {
         FrameworkElement sign = FluentIcons.MakeSmall(FluentIcons.Small.Tick, Math.Round(size * 0.58), Theme.Brush("TextOnAccentFillColorPrimaryBrush"));
         sign.HorizontalAlignment = HorizontalAlignment.Center;
@@ -903,53 +908,69 @@ internal sealed class LinkCard
 
     private Border Number()
     {
-        TextBlock label = InfoPieces.Words(Strings.T("Your phone number"), 14, strong: true);
-        _number = new TextBox
+        _asking = false;
+        TextBlock label = InfoPieces.Words(Strings.T("Your phone number"), 16, strong: true);
+        TextBlock which = InfoPieces.Words(Strings.T("The one you use WhatsApp with"), 13, second: true);
+        _number = new PhoneBox { View = { Margin = new Thickness(0, 16, 0, 0) } };
+        // Room for two lines: what is under it stays put when it says more.
+        _numberSays = new Grid { Margin = new Thickness(2, 11, 0, 0), MinHeight = 36 };
+        _ask = new Button
         {
-            Text = _digits.Length > 0 ? Phone.Format("+" + _digits) : Phone.HereCode,
-            FontSize = 15,
-            Margin = new Thickness(0, 10, 0, 0),
-            MaxLength = 24,
-            InputScope = new InputScope { Names = { new InputScopeName(InputScopeNameValue.TelephoneNumber) } },
+            Style = Ui.Res<Style>("AccentButtonStyle"),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Margin = new Thickness(0, 8, 0, 0),
+            Height = 38,
         };
-        _number.SelectionStart = _number.Text.Length;
-        AutomationProperties.SetName(_number, label.Text);
-        _numberSays = InfoPieces.Words("", 13, second: true);
-        _numberSays.TextWrapping = TextWrapping.Wrap;
-        _numberSays.Margin = new Thickness(0, 10, 0, 0);
-        AutomationProperties.SetLiveSetting(_numberSays, AutomationLiveSetting.Polite);
-        _ask = new Button { Content = Strings.T("Get a code"), Style = Ui.Res<Style>("AccentButtonStyle"), HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(0, 20, 0, 0), Padding = new Thickness(20, 7, 20, 8) };
         _ask.Click += (_, _) => AskForCode();
-        _number.TextChanged += (_, _) => SayUsual();
-        _number.KeyDown += (_, args) =>
+        _number.Entered += AskForCode;
+        _number.Changed += SayUsual;
+        if (_digits.Length > 0)
         {
-            if (args.Key == Windows.System.VirtualKey.Enter)
-            {
-                args.Handled = true;
-                AskForCode();
-            }
-        };
+            _number.Put(_digits);
+        }
         SayUsual();
         return Soft(new StackPanel
         {
             VerticalAlignment = VerticalAlignment.Center,
-            Padding = new Thickness(24, 28, 24, 28),
-            Children = { label, _number, _numberSays, _ask },
+            Padding = new Thickness(22, 24, 22, 24),
+            Children = { label, which, _number.View, _numberSays, _ask },
         });
     }
 
-    private void SayUsual() =>
-        Say(Strings.T("The number you use WhatsApp with, its country code first. Your phone gets a notification."), trouble: false);
+    private void SayUsual() => Say(FluentIcons.Number, Strings.T("You get a code to type on your phone"), trouble: false);
 
-    private void Say(string words, bool trouble)
+    /// <summary>Under the number, and with it what can be done now.</summary>
+    private void Say(string icon, string words, bool trouble)
     {
-        if (_numberSays is null || _ask is null)
+        if (_numberSays is null || _ask is null || _number is null)
         {
             return;
         }
-        _numberSays.Text = words;
-        _numberSays.Foreground = trouble ? InfoPieces.Danger : Theme.Brush("TextFillColorSecondaryBrush");
-        _ask.IsEnabled = true;
+        Brush? ink = trouble ? InfoPieces.Danger : Theme.Brush("TextFillColorSecondaryBrush");
+        TextBlock said = InfoPieces.Words(words, 13);
+        said.Foreground = ink;
+        said.TextWrapping = TextWrapping.Wrap;
+        said.LineHeight = 18;
+        AutomationProperties.SetLiveSetting(said, AutomationLiveSetting.Polite);
+        Grid line = InfoPieces.Columns(7, (FluentIcons.Make(icon, 16, ink), false), (said, true));
+        line.Padding = new Thickness(0);
+        line.VerticalAlignment = VerticalAlignment.Top;
+        _numberSays.Children.Clear();
+        _numberSays.Children.Add(line);
+
+        _number.Trouble = trouble;
+        _number.Open = !_asking;
+        _ask.IsEnabled = !_asking && _number.Number.Length >= NumberAsk.Shortest;
+        _ask.Content = _asking ? new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 9,
+            Children =
+            {
+                new ProgressRing { Width = 16, Height = 16, MinWidth = 16, MinHeight = 16, IsActive = true },
+                new TextBlock { Text = Strings.T("Getting a code…") },
+            },
+        } : Strings.T("Get a code");
     }
 
     private void AskForCode()
@@ -958,15 +979,10 @@ internal sealed class LinkCard
         {
             return;
         }
-        if (Phone.International(_number.Text) is not { Length: >= NumberAsk.Shortest } digits)
-        {
-            Say(Strings.T("That isn't a phone number"), trouble: true);
-            return;
-        }
-        _digits = digits;
-        Say(Strings.T("Getting a code…"), trouble: false);
-        _ask.IsEnabled = false;
-        NumberGiven?.Invoke(digits);
+        _digits = _number.Number;
+        _asking = true;
+        SayUsual();
+        NumberGiven?.Invoke(_digits);
     }
 
     private Border Typed(string code)

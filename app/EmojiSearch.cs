@@ -59,6 +59,9 @@ internal sealed class EmojiSearch
     /// give or leave out as they please.</summary>
     public static string Bare(string emoji) => emoji.Replace("\uFE0F", "");
 
+    /// <summary>Where a language's list is.</summary>
+    public static string NamesFile(string language) => Path.Combine(AppContext.BaseDirectory, "Assets", "Emoji", language + ".tsv");
+
     /// <summary>A language's list: "emoji, name, keyword|keyword…" a line,
     /// with tabs between; nothing when there is none.</summary>
     public static IEnumerable<(string Key, string Name, string Keywords)> Lines(string file)

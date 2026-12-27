@@ -114,13 +114,11 @@ public sealed partial class MainWindow
         {
             _emojiFinderFor = Strings.Current;
             List<(string Emoji, string Name, string[] Codes)> emoji = _emojiCodes;
-            string[] files = new[] { "en", Strings.Current }.Distinct().Select(EmojiNamesFile).ToArray();
+            string[] files = new[] { "en", Strings.Current }.Distinct().Select(EmojiSearch.NamesFile).ToArray();
             _emojiFinder = Task.Run(() => new EmojiSearch(emoji, files, Fold));
         }
         return _emojiFinder;
     }
-
-    private static string EmojiNamesFile(string language) => AssetPath(Path.Combine("Emoji", language + ".tsv"));
 
     /// <summary>The emoji a search finds, best first, each with its name and
     /// shortcodes: one search for the ":" list, the emoji panel, the
@@ -160,7 +158,7 @@ public sealed partial class MainWindow
             if (Strings.Current != "en")
             {
                 _emojiLocal = new Dictionary<string, string>();
-                foreach ((string key, string name, _) in EmojiSearch.Lines(EmojiNamesFile(Strings.Current)))
+                foreach ((string key, string name, _) in EmojiSearch.Lines(EmojiSearch.NamesFile(Strings.Current)))
                 {
                     _emojiLocal[key] = name;
                 }

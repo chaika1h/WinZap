@@ -23,16 +23,11 @@ internal static class PanelSearch
 
     private static Windows.UI.Color Tone(byte alpha, byte grey) => Windows.UI.Color.FromArgb(alpha, grey, grey, grey);
 
-    /// <param name="last">What else is in it, at its end (a filter's button).</param>
-    /// <param name="first">In the magnifier's place, for what isn't a search.</param>
-    /// <param name="cleared">What its cross does and is called, when that is
-    /// more than emptying it.</param>
-    /// <param name="empties">Whether it has one.</param>
-    public static Border Field(TextBox box, FrameworkElement? last = null, FrameworkElement? first = null, (string Name, Action Do)? cleared = null,
-        bool empties = true)
+    /// <summary>A text box without its own frame, for a field that is the
+    /// frame, and without the cross that shows only while it is typed in.</summary>
+    public static void Bare(TextBox box)
     {
         var clear = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
-        // The text box without its own frame: the field is the frame.
         foreach (string key in new[]
         {
             "TextControlBackground", "TextControlBackgroundPointerOver", "TextControlBackgroundFocused",
@@ -44,13 +39,6 @@ internal static class PanelSearch
         box.Resources["TextControlBorderThemeThicknessFocused"] = new Thickness(0);
         box.BorderThickness = new Thickness(0);
         box.Background = clear;
-        box.MinHeight = 34;
-        box.FontSize = 14;
-        box.Padding = new Thickness(0, 6, 4, 6);
-        box.VerticalAlignment = VerticalAlignment.Center;
-        box.VerticalContentAlignment = VerticalAlignment.Center;
-        // Its own cross shows only while it is typed in: ours is there as
-        // long as the words are.
         void NoOwnCross()
         {
             if (Descendant<Button>(box) is { } own)
@@ -63,6 +51,30 @@ internal static class PanelSearch
             }
         }
         box.Loaded += (_, _) => NoOwnCross();
+        box.GotFocus += (_, _) => NoOwnCross();
+    }
+
+    /// <summary>A field's ground and edge, as it is typed in and as not.</summary>
+    public static void Light(Border field, bool typedIn)
+    {
+        field.Background = typedIn ? TypedIn : Ground;
+        field.BorderBrush = typedIn ? Edge : Line;
+    }
+
+    /// <param name="last">What else is in it, at its end (a filter's button).</param>
+    /// <param name="first">In the magnifier's place, for what isn't a search.</param>
+    /// <param name="cleared">What its cross does and is called, when that is
+    /// more than emptying it.</param>
+    /// <param name="empties">Whether it has one.</param>
+    public static Border Field(TextBox box, FrameworkElement? last = null, FrameworkElement? first = null, (string Name, Action Do)? cleared = null,
+        bool empties = true)
+    {
+        Bare(box);
+        box.MinHeight = 34;
+        box.FontSize = 14;
+        box.Padding = new Thickness(0, 6, 4, 6);
+        box.VerticalAlignment = VerticalAlignment.Center;
+        box.VerticalContentAlignment = VerticalAlignment.Center;
 
         string clears = cleared?.Name ?? Strings.T(first is null ? "Clear search" : "Clear");
         first ??= PanelIcons.Make(PanelIcons.Magnifier, 17, 1.8, out _);
@@ -113,17 +125,8 @@ internal static class PanelSearch
             BorderBrush = Line,
             Child = inside,
         };
-        box.GotFocus += (_, _) =>
-        {
-            NoOwnCross();
-            field.Background = TypedIn;
-            field.BorderBrush = Edge;
-        };
-        box.LostFocus += (_, _) =>
-        {
-            field.Background = Ground;
-            field.BorderBrush = Line;
-        };
+        box.GotFocus += (_, _) => Light(field, typedIn: true);
+        box.LostFocus += (_, _) => Light(field, typedIn: false);
         return field;
     }
 }

@@ -115,22 +115,111 @@ internal static partial class Phone
     /// ("+90"), from ours; "" when ours isn't known.</summary>
     public static string OwnCode => _code.Length > 0 ? "+" + _code : "";
 
-    /// <summary>The same of the country Windows is set to, before our own
-    /// number is known ("+90 "); a "+" alone when it says none.</summary>
-    public static string HereCode
+    // --- a number of a country that is picked ---------------------------------
+
+    private static Land[]? _lands;
+
+    /// <summary>Every country there are numbers in, by its name.</summary>
+    public static IReadOnlyList<Land> Lands => _lands ??= AllLands();
+
+    private static Land[] AllLands()
     {
-        get
+        // By what their flags are called in WinZap's language ("bayrak:
+        // Almanya"): Windows only has a country's name in its own.
+        Dictionary<string, string> flags = EmojiSearch.Lines(EmojiSearch.NamesFile(Strings.Current))
+            .GroupBy(line => line.Key).ToDictionary(line => line.Key, line => line.First().Name);
+        return Util.GetSupportedRegions()
+            .Select(region => new Land(region, region, Util.GetCountryCodeForRegion(region)))
+            .Select(land => flags.TryGetValue(land.Flag, out string? called) ? land with { Name = called[(called.IndexOf(':') + 1)..].Trim() } : land)
+            .OrderBy(land => land.Name, StringComparer.CurrentCulture)
+            .ToArray();
+    }
+
+    private static Land? LandOf(string? region) => Lands.FirstOrDefault(land => land.Region == region);
+
+    /// <summary>The country Windows is set to, before our own number is known.</summary>
+    public static Land Here => LandOf(System.Globalization.RegionInfo.CurrentRegion.TwoLetterISORegionName) ?? LandOf("US")!;
+
+    /// <summary>What was typed or pasted as a number of a country: its digits
+    /// there, without the 0 that is dialled before them, and the country, which
+    /// is another when the number says so itself ("+49 …"). No digits (null)
+    /// while its country can't be told yet ("+4").</summary>
+    public static (Land Land, string? Digits) Taken(string typed, Land land)
+    {
+        string text = typed.Trim();
+        if (text.StartsWith("00", StringComparison.Ordinal))
         {
-            int code = 0;
+            text = "+" + text[2..];
+        }
+        string digits = string.Concat(text.Where(char.IsAsciiDigit));
+        if (text.StartsWith('+'))
+        {
+            // No country's code begins another's.
+            int length = Enumerable.Range(1, Math.Min(3, digits.Length)).FirstOrDefault(length => Lands.Any(of => of.Code == Code(digits, length)));
+            if (length == 0)
+            {
+                return (land, null);
+            }
+            int code = Code(digits, length);
+            string? region = code == land.Code ? land.Region : Util.GetRegionCodeForCountryCode(code);
             try
             {
-                code = Util.GetCountryCodeForRegion(System.Globalization.RegionInfo.CurrentRegion.TwoLetterISORegionName);
+                // Several share one: whose it is, once there is enough of it.
+                region = Util.GetRegionCodeForNumber(Util.Parse("+" + digits, null)) ?? region;
             }
-            catch (ArgumentException)
+            catch (NumberParseException)
             {
-                // A region that is no country.
             }
-            return code > 0 ? $"+{code} " : "+";
+            land = LandOf(region) ?? land;
+            digits = digits[length..];
+        }
+        if (digits.StartsWith('0') && Util.GetNddPrefixForRegion(land.Region, true) == "0")
+        {
+            digits = digits[1..];
+        }
+        return (land, digits);
+
+        static int Code(string digits, int length) => int.Parse(digits.AsSpan(0, length), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>The digits of a number of a country as far as they are typed,
+    /// spaced as its numbers are, without the country's code.</summary>
+    public static string Grouped(Land land, string digits)
+    {
+        if (digits.Length == 0)
+        {
+            return "";
+        }
+        AsYouTypeFormatter typed = Util.GetAsYouTypeFormatter(land.Region);
+        string code = $"+{land.Code}", shown = "";
+        foreach (char sign in code + digits)
+        {
+            shown = typed.InputDigit(sign);
+        }
+        return shown.StartsWith(code, StringComparison.Ordinal) ? shown[code.Length..].Trim(' ', '-') : digits;
+    }
+
+    /// <summary>A mobile number of a country, as an example; "" when there is
+    /// none.</summary>
+    public static string Example(Land land) =>
+        Util.GetExampleNumberForType(land.Region, PhoneNumberType.MOBILE) is PhoneNumber number
+            ? Grouped(land, Util.GetNationalSignificantNumber(number)) : "";
+
+    /// <summary>The number that digits are in a country, as WhatsApp needs it
+    /// (its code first, nothing that is only dialled); "" when they are too few
+    /// or too many. And whether it is one, as far as is known.</summary>
+    public static (string Number, bool Valid) Look(Land land, string digits)
+    {
+        try
+        {
+            PhoneNumber number = Util.Parse($"+{land.Code}{digits}", null);
+            // As long as a whole one: a few digits can be a number within a town.
+            bool possible = Util.IsPossibleNumberForType(number, PhoneNumberType.MOBILE) || Util.IsPossibleNumberForType(number, PhoneNumberType.FIXED_LINE);
+            return (possible ? $"{number.CountryCode}{Util.GetNationalSignificantNumber(number)}" : "", Util.IsValidNumber(number));
+        }
+        catch (NumberParseException)
+        {
+            return ("", false);
         }
     }
 
@@ -188,4 +277,13 @@ internal static partial class Phone
     /// <summary>A name that is only a number ("+905551234567") spaced out.</summary>
     public static string Name(string name) =>
         name.StartsWith('+') && name.Length > 6 && name[1..].All(char.IsAsciiDigit) ? Format(name) : name;
+}
+
+/// <summary>A country there are phone numbers in.</summary>
+/// <param name="Region">Its two letters ("TR").</param>
+/// <param name="Code">What its numbers begin with (90).</param>
+internal sealed record Land(string Region, string Name, int Code)
+{
+    /// <summary>Its flag, as an emoji.</summary>
+    public string Flag => string.Concat(Region.Select(letter => char.ConvertFromUtf32(0x1F1E6 + letter - 'A')));
 }
