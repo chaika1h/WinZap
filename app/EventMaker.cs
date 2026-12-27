@@ -145,7 +145,7 @@ internal sealed class EventMaker
             {
                 0 => Strings.T("Same day"),
                 1 => Strings.T("Next day"),
-                _ => day.ToString("d MMM ddd"),
+                _ => day.ToString(Strings.Dates("d MMM ddd")),
             },
             Picked = day => Until(day + (_end ?? _start).TimeOfDay),
         };

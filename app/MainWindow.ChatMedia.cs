@@ -209,7 +209,7 @@ public sealed partial class MainWindow
         DateTime when = DateTimeOffset.FromUnixTimeSeconds(ts).LocalDateTime;
         DateTime now = DateTime.Now;
         return when.Year == now.Year && when.Month == now.Month ? Strings.T("This month")
-            : when.ToString(when.Year == now.Year ? "MMMM" : "MMMM yyyy");
+            : when.ToString(Strings.Dates(when.Year == now.Year ? "MMMM" : "MMMM yyyy"));
     }
 
     /// <summary>A tile without its file's own picture yet: given the preview

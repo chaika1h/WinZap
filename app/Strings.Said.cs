@@ -150,17 +150,6 @@ internal static partial class Strings
         {
             return words;
         }
-        _sayings ??= Sayings.Where(shape => shape.Contains("{0}", StringComparison.Ordinal))
-            .Select(shape => (new Regex("^" + Regex.Escape(shape).Replace("\\{0}", "(.+?)").Replace("\\{1}", "(.+)") + "$",
-                RegexOptions.Singleline | RegexOptions.CultureInvariant), shape))
-            .ToArray();
-        foreach ((Regex heard, string shape) in _sayings)
-        {
-            if (_table.TryGetValue(shape, out string? told) && heard.Match(text) is { Success: true } match)
-            {
-                return string.Format(CultureInfo.CurrentCulture, told, match.Groups.Values.Skip(1).Select(group => (object)group.Value).ToArray());
-            }
-        }
-        return text;
+        return Retold(text, _sayings ??= Heard(Sayings)) ?? text;
     }
 }

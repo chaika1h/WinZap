@@ -506,7 +506,7 @@ public sealed partial class MainWindow
     {
         _findPhoto = FindPhotoSide();
         var rows = new List<ListRow>();
-        foreach (IGrouping<string, FindHit> month in _findList.GroupBy(hit => DayCalendar.LocalDay(hit.Ts).ToString("MMMM yyyy")))
+        foreach (IGrouping<string, FindHit> month in _findList.GroupBy(hit => DayCalendar.LocalDay(hit.Ts).ToString(Strings.Dates("MMMM yyyy"))))
         {
             rows.Add(new ListRow("month " + month.Key, "", () => FindMonth(month.Key), name: month.Key));
             rows.AddRange(_findOnWall
@@ -614,7 +614,7 @@ public sealed partial class MainWindow
         DateTime day = DayCalendar.LocalDay(ts);
         return day == DateTime.Today ? Format.Clock(ts)
             : day == DateTime.Today.AddDays(-1) ? Strings.T("Yesterday")
-            : day.ToString("d MMM");
+            : day.ToString(Strings.Dates("d MMM"));
     }
 
     private Grid MakeFindRow(FindHit hit, string when, string query)
@@ -1141,7 +1141,7 @@ public sealed partial class MainWindow
         }
         _findCalendar.Arrived(from, counts, first);
         _findOldestPart.Visibility = first > 0 ? Visibility.Visible : Visibility.Collapsed;
-        _findOldestDay.Text = first > 0 ? DayCalendar.LocalDay(first).ToString("d MMMM yyyy") : "";
+        _findOldestDay.Text = first > 0 ? DayCalendar.LocalDay(first).ToString(Strings.Dates("d MMMM yyyy")) : "";
     }
 
     /// <summary>The calendar, from a day's label in the chat.</summary>

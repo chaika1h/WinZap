@@ -49,7 +49,7 @@ internal static class Format
     public static string InMonth(long seconds)
     {
         DateTime when = Local(seconds);
-        string month = when.ToString("MMMM yyyy");
+        string month = when.ToString(Strings.Dates("MMMM yyyy"));
         if (Strings.Current != "tr")
         {
             return month;
@@ -68,7 +68,7 @@ internal static class Format
     public static string ShortDay(long seconds)
     {
         DateTime when = Local(seconds);
-        return when.ToString(when.Year == DateTime.Today.Year ? "d MMM" : "d MMM yyyy");
+        return when.ToString(Strings.Dates(when.Year == DateTime.Today.Year ? "d MMM" : "d MMM yyyy"));
     }
 
     /// <summary>Today or yesterday: the time alone says when.</summary>

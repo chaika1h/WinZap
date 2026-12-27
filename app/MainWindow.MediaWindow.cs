@@ -695,11 +695,11 @@ public sealed partial class MainWindow
         DateTime today = DateTime.Today;
         if (day >= today)
         {
-            return (Strings.T("Today"), today.ToString("d MMMM"));
+            return (Strings.T("Today"), today.ToString(Strings.Dates("d MMMM")));
         }
         if (day == today.AddDays(-1))
         {
-            return (Strings.T("Yesterday"), day.ToString("d MMMM"));
+            return (Strings.T("Yesterday"), day.ToString(Strings.Dates("d MMMM")));
         }
         if (day >= today.AddDays(-7))
         {
@@ -712,15 +712,15 @@ public sealed partial class MainWindow
         {
             last = today.AddDays(-8);
         }
-        return (day.Year == today.Year ? day.ToString("MMMM") : day.ToString("MMMM yyyy"), DayRange(first, last));
+        return (day.Year == today.Year ? day.ToString("MMMM") : day.ToString(Strings.Dates("MMMM yyyy")), DayRange(first, last));
     }
 
     /// <summary>"10–15 November", or across two months; the year is in the
     /// heading, when it isn't this one.</summary>
     private static string DayRange(DateTime from, DateTime to) =>
-        from.Month != to.Month ? $"{from:d MMMM} – {to:d MMMM}"
-        : from.Day == to.Day ? to.ToString("d MMMM")
-        : $"{from.Day}–{to:d MMMM}";
+        from.Month != to.Month ? $"{from.ToString(Strings.Dates("d MMMM"))} – {to.ToString(Strings.Dates("d MMMM"))}"
+        : from.Day == to.Day ? to.ToString(Strings.Dates("d MMMM"))
+        : $"{from.ToString(Strings.Dates("d MMMM")).Split(' ')[0]}–{to.ToString(Strings.Dates("d MMMM"))}";
 
     /// <summary>Beside the scroll bar while it is scrolled: "22 December".</summary>
     private static string MediaDay(long ts)

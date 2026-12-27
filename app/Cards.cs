@@ -730,12 +730,12 @@ public sealed partial class Cards : DependencyObject
     {
         var culture = System.Globalization.CultureInfo.CurrentCulture;
         DateTime from = DateTimeOffset.FromUnixTimeSeconds(start).LocalDateTime;
-        string said = $"{from.ToString("dddd, d MMMM yyyy", culture)}, {from.ToString("t", culture)}";
+        string said = $"{from.ToString(Strings.Dates("dddd, d MMMM yyyy"), culture)}, {from.ToString("t", culture)}";
         if (end > start)
         {
             DateTime to = DateTimeOffset.FromUnixTimeSeconds(end).LocalDateTime;
             string ends = to.ToString("t", culture);
-            said += " – " + (to.Date == from.Date ? ends : $"{to.ToString("d MMMM yyyy", culture)}, {ends}");
+            said += " – " + (to.Date == from.Date ? ends : $"{to.ToString(Strings.Dates("d MMMM yyyy"), culture)}, {ends}");
         }
         return said;
     }

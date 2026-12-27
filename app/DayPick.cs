@@ -119,7 +119,7 @@ internal sealed class DayPick
     {
         Day = day.Date;
         _words.Text = Says(Day);
-        AutomationProperties.SetName(View, $"{_name}: {Day:d MMMM yyyy dddd}");
+        AutomationProperties.SetName(View, $"{_name}: {Day.ToString(Strings.Dates("d MMMM yyyy dddd"))}");
     }
 
     private Button Step(string icon, string name, int way)
@@ -172,7 +172,7 @@ internal sealed class DayPick
 
     private void Fill()
     {
-        _title.Text = _month.ToString("MMMM yyyy");
+        _title.Text = _month.ToString(Strings.Dates("MMMM yyyy"));
         _back.IsEnabled = _month > Earliest;
         _back.Opacity = _back.IsEnabled ? 1 : 0.35;
         DateTime day = From;
@@ -187,7 +187,7 @@ internal sealed class DayPick
             ground.Opacity = chosen ? 1 : 0;
             ring.Opacity = day == DateTime.Today && !chosen ? 1 : 0;
             view.IsEnabled = can;
-            AutomationProperties.SetName(view, day.ToString("d MMMM yyyy dddd"));
+            AutomationProperties.SetName(view, day.ToString(Strings.Dates("d MMMM yyyy dddd")));
             day = day.AddDays(1);
         }
     }

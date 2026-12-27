@@ -13,7 +13,7 @@ namespace WinZap;
 /// the code and looked up here: <see cref="T"/> for plain text, <see cref="F"/>
 /// for text with values in it (an interpolated string, looked up by its
 /// shape: "{0} selected"). A language is a table from that English to its own
-/// words (Strings.Turkish.cs); anything missing stays English. Text WhatsApp's
+/// words (Strings.Turkish.cs and the others); anything missing stays English. Text WhatsApp's
 /// engine wrote into the archive in English (group notices, labels) goes
 /// through <see cref="Engine"/>, and the window's own XAML through
 /// <see cref="Translate"/>.
@@ -35,6 +35,27 @@ internal static partial class Strings
     {
         "tr" => Turkish,
         _ => null,
+    };
+
+    /// <summary>What WhatsApp calls kinds of businesses, in a language.</summary>
+    private static Dictionary<string, string>? CategoriesOf(string code) => code switch
+    {
+        "tr" => TurkishBusinessCategories,
+        _ => null,
+    };
+
+    /// <summary>Where a language's days, months and numbers are taken from.</summary>
+    private static string CultureOf(string code) => code switch
+    {
+        "tr" => "tr-TR",
+        _ => "en-US",
+    };
+
+    /// <summary>A date's pattern as it is written here: "d MMMM yyyy" is "5
+    /// May 2023" and "5. Mai 2023".</summary>
+    public static string Dates(string pattern) => Current switch
+    {
+        _ => pattern,
     };
 
     private static bool Known(string code) => Languages.Any(language => language.Code == code && code.Length > 0);
@@ -64,7 +85,7 @@ internal static partial class Strings
         _table = TableOf(Current);
         if (code.Length > 0 && CultureInfo.CurrentUICulture.TwoLetterISOLanguageName != Current)
         {
-            var culture = (CultureInfo)CultureInfo.GetCultureInfo(Current == "tr" ? "tr-TR" : "en-US").Clone();
+            var culture = (CultureInfo)CultureInfo.GetCultureInfo(CultureOf(Current)).Clone();
             // Dates of another calendar can't be written by this one's.
             if (s_windowsDates.Calendar is GregorianCalendar)
             {
@@ -113,12 +134,12 @@ internal static partial class Strings
     /// server) in the language in use, matched case-insensitively.</summary>
     public static string BusinessCategory(string category)
     {
-        if (string.IsNullOrWhiteSpace(category) || Current != "tr")
+        if (string.IsNullOrWhiteSpace(category) || CategoriesOf(Current) is not { } categories)
         {
             return category;
         }
         string trimmed = category.Trim();
-        return TurkishBusinessCategories.TryGetValue(trimmed, out string? mapped) ? mapped : T(trimmed);
+        return categories.TryGetValue(trimmed, out string? mapped) ? mapped : T(trimmed);
     }
 
     /// <summary>Text with values in it, looked up by its shape ("{0} selected")
@@ -160,55 +181,90 @@ internal static partial class Strings
         return name;
     }
 
-    private static readonly (Regex English, string Turkish)[] TurkishNotices =
+    /// <summary>A group's notices and the like, as the engine writes them
+    /// into the archive, looked for in this order: a number stands for what
+    /// changes in one, a name or a number of days.</summary>
+    private static readonly string[] Notices =
     [
-        (new(@"^You turned on disappearing messages\. New messages will disappear from this chat (\d+) days after they're sent, except when kept\.$"), "Süreli mesajları etkinleştirdiniz. Tutulmadığı takdirde yeni mesajlar gönderildikten $1 gün sonra bu sohbetten kaybolacak."),
-        (new(@"^You turned on disappearing messages\. New messages will disappear from this chat (\d+) hours after they're sent, except when kept\.$"), "Süreli mesajları etkinleştirdiniz. Tutulmadığı takdirde yeni mesajlar gönderildikten $1 saat sonra bu sohbetten kaybolacak."),
-        (new(@"^You turned on disappearing messages\. New messages will disappear from this chat (\d+) minutes after they're sent, except when kept\.$"), "Süreli mesajları etkinleştirdiniz. Tutulmadığı takdirde yeni mesajlar gönderildikten $1 dakika sonra bu sohbetten kaybolacak."),
-        (new(@"^An admin turned on disappearing messages\. New messages will disappear from this chat (\d+) days after they're sent, except when kept\.$"), "Bir yönetici süreli mesajları etkinleştirdi. Tutulmadığı takdirde yeni mesajlar gönderildikten $1 gün sonra bu sohbetten kaybolacak."),
-        (new(@"^An admin turned on disappearing messages\. New messages will disappear from this chat (\d+) hours after they're sent, except when kept\.$"), "Bir yönetici süreli mesajları etkinleştirdi. Tutulmadığı takdirde yeni mesajlar gönderildikten $1 saat sonra bu sohbetten kaybolacak."),
-        (new(@"^An admin turned on disappearing messages\. New messages will disappear from this chat (\d+) minutes after they're sent, except when kept\.$"), "Bir yönetici süreli mesajları etkinleştirdi. Tutulmadığı takdirde yeni mesajlar gönderildikten $1 dakika sonra bu sohbetten kaybolacak."),
-        (new(@"^(.+) turned on disappearing messages\. New messages will disappear from this chat (\d+) days after they're sent, except when kept\.$"), "$1 süreli mesajları etkinleştirdi. Tutulmadığı takdirde yeni mesajlar gönderildikten $2 gün sonra bu sohbetten kaybolacak."),
-        (new(@"^(.+) turned on disappearing messages\. New messages will disappear from this chat (\d+) hours after they're sent, except when kept\.$"), "$1 süreli mesajları etkinleştirdi. Tutulmadığı takdirde yeni mesajlar gönderildikten $2 saat sonra bu sohbetten kaybolacak."),
-        (new(@"^(.+) turned on disappearing messages\. New messages will disappear from this chat (\d+) minutes after they're sent, except when kept\.$"), "$1 süreli mesajları etkinleştirdi. Tutulmadığı takdirde yeni mesajlar gönderildikten $2 dakika sonra bu sohbetten kaybolacak."),
-        (new(@"^You turned off disappearing messages\.$"), "Süreli mesajları kapattınız."),
-        (new(@"^An admin turned off disappearing messages\.$"), "Bir yönetici süreli mesajları kapattı."),
-        (new(@"^(.+) turned off disappearing messages\.$"), "$1 süreli mesajları kapattı."),
-        (new(@"^You created group ""(.+)""$"), "\"$1\" grubunu oluşturdunuz"),
-        (new(@"^(.+) created group ""(.+)""$"), "$1, \"$2\" grubunu oluşturdu"),
-        (new(@"^You changed the group name to ""(.+)""$"), "Grup adını \"$1\" olarak değiştirdiniz"),
-        (new(@"^(.+) changed the group name to ""(.+)""$"), "$1, grup adını \"$2\" olarak değiştirdi"),
-        (new(@"^You changed this group's icon$"), "Bu grubun simgesini değiştirdiniz"),
-        (new(@"^(.+) changed this group's icon$"), "$1 bu grubun simgesini değiştirdi"),
-        (new(@"^You changed the group description$"), "Grup açıklamasını değiştirdiniz"),
-        (new(@"^(.+) changed the group description$"), "$1 grup açıklamasını değiştirdi"),
-        (new(@"^(.+) added (.+) and You$"), "$1, $2 kişisini ve sizi ekledi"),
-        (new(@"^You added (.+)$"), "$1 kişisini eklediniz"),
-        (new(@"^(.+) added You$"), "$1 sizi ekledi"),
-        (new(@"^(.+) added (.+)$"), "$1, $2 kişisini ekledi"),
-        (new(@"^(.+) and You joined using this group's invite link$"), "$1 ve siz bu grubun davet bağlantısıyla katıldınız"),
-        (new(@"^(.+) and You joined from the community$"), "$1 ve siz topluluk üzerinden katıldınız"),
-        (new(@"^(.+) and You joined$"), "$1 ve siz katıldınız"),
-        (new(@"^You joined using this group's invite link$"), "Bu grubun davet bağlantısıyla katıldınız"),
-        (new(@"^(.+) joined using this group's invite link$"), "$1 bu grubun davet bağlantısıyla katıldı"),
-        (new(@"^You joined from the community$"), "Topluluk üzerinden katıldınız"),
-        (new(@"^(.+) joined from the community$"), "$1 topluluk üzerinden katıldı"),
-        (new(@"^You joined$"), "Katıldınız"),
-        (new(@"^(.+) joined$"), "$1 katıldı"),
-        (new(@"^(.+) removed (.+) and You$"), "$1, $2 kişisini ve sizi çıkardı"),
-        (new(@"^You removed (.+)$"), "$1 kişisini çıkardınız"),
-        (new(@"^(.+) removed You$"), "$1 sizi çıkardı"),
-        (new(@"^(.+) removed (.+)$"), "$1, $2 kişisini çıkardı"),
-        (new(@"^You left$"), "Ayrıldınız"),
-        (new(@"^(.+) left$"), "$1 ayrıldı"),
-        (new(@"^(.+) is now an admin$"), "$1 artık yönetici"),
-        (new(@"^(.+) is no longer an admin$"), "$1 artık yönetici değil"),
-        (new(@"^You pinned a message$"), "Bir mesajı sabitlediniz"),
-        (new(@"^(.+) pinned a message$"), "$1 bir mesajı sabitledi"),
-        (new(@"^(.+) changed their phone number$"), "$1 telefon numarasını değiştirdi"),
-        (new(@"^Your security code with (.+) changed\. Click to learn more\.$"), "$1 ile güvenlik kodunuz değişti. Daha fazla bilgi için tıklayın."),
-        (new(@"^Group · (\d+) members$"), "Grup · $1 üye"),
+        "You turned on disappearing messages. New messages will disappear from this chat {0} days after they're sent, except when kept.",
+        "You turned on disappearing messages. New messages will disappear from this chat {0} hours after they're sent, except when kept.",
+        "You turned on disappearing messages. New messages will disappear from this chat {0} minutes after they're sent, except when kept.",
+        "An admin turned on disappearing messages. New messages will disappear from this chat {0} days after they're sent, except when kept.",
+        "An admin turned on disappearing messages. New messages will disappear from this chat {0} hours after they're sent, except when kept.",
+        "An admin turned on disappearing messages. New messages will disappear from this chat {0} minutes after they're sent, except when kept.",
+        "{0} turned on disappearing messages. New messages will disappear from this chat {1} days after they're sent, except when kept.",
+        "{0} turned on disappearing messages. New messages will disappear from this chat {1} hours after they're sent, except when kept.",
+        "{0} turned on disappearing messages. New messages will disappear from this chat {1} minutes after they're sent, except when kept.",
+        "You turned off disappearing messages.",
+        "An admin turned off disappearing messages.",
+        "{0} turned off disappearing messages.",
+        "You created group \"{0}\"",
+        "{0} created group \"{1}\"",
+        "You changed the group name to \"{0}\"",
+        "{0} changed the group name to \"{1}\"",
+        "You changed this group's icon",
+        "{0} changed this group's icon",
+        "You changed the group description",
+        "{0} changed the group description",
+        "{0} added {1} and You",
+        "You added {0}",
+        "{0} added You",
+        "{0} added {1}",
+        "{0} and You joined using this group's invite link",
+        "{0} and You joined from the community",
+        "{0} and You joined",
+        "You joined using this group's invite link",
+        "{0} joined using this group's invite link",
+        "You joined from the community",
+        "{0} joined from the community",
+        "You joined",
+        "{0} joined",
+        "{0} removed {1} and You",
+        "You removed {0}",
+        "{0} removed You",
+        "{0} removed {1}",
+        "You left",
+        "{0} left",
+        "{0} is now an admin",
+        "{0} is no longer an admin",
+        "You pinned a message",
+        "{0} pinned a message",
+        "{0} changed their phone number",
+        "Your security code with {0} changed. Click to learn more.",
+        "Group · {0} members",
     ];
+
+    private static (Regex Heard, string Shape)[]? _notices;
+
+    /// <summary>Texts with something that changes in them, as what finds
+    /// them.</summary>
+    private static (Regex Heard, string Shape)[] Heard(IEnumerable<string> shapes) =>
+        shapes.Where(shape => shape.Contains("{0}", StringComparison.Ordinal))
+            .Select(shape => (new Regex("^" + Regex.Escape(shape).Replace("\\{0}", "(.+?)").Replace("\\{1}", "(.+)") + "$",
+                RegexOptions.Singleline | RegexOptions.CultureInvariant), shape))
+            .ToArray();
+
+    /// <summary>One of those in the language in use, with its names and
+    /// reasons as they were; null when it is none.</summary>
+    private static string? Retold(string text, (Regex Heard, string Shape)[] among)
+    {
+        foreach ((Regex heard, string shape) in among)
+        {
+            if (heard.Match(text) is not { Success: true } match)
+            {
+                continue;
+            }
+            // "Ada and Bora joined" takes another verb than "Ada joined" in
+            // most languages; and "{0} joined" is of a number elsewhere.
+            string? told = null;
+            if ((match.Groups[1].Value.Contains(" and ") && _table!.TryGetValue(shape + "|several", out told))
+                || _table!.TryGetValue(shape + "|notice", out told) || _table.TryGetValue(shape, out told))
+            {
+                return string.Format(CultureInfo.CurrentCulture, told, match.Groups.Values.Skip(1).Select(group => (object)group.Value).ToArray());
+            }
+        }
+        return null;
+    }
 
     /// <summary>A message's words in the language in use, by its kind: those
     /// the engine wrote (a group's notice, what a photo or a call is called),
@@ -229,12 +285,14 @@ internal static partial class Strings
     };
 
     /// <summary>An answered album's: how many photos and videos it has.</summary>
-    private static readonly (Regex English, string Turkish)[] TurkishAlbums = new (Regex, string)[]
-    {
-        (new("^\U0001F4F7 ([0-9]+) photos?$"), "\U0001F4F7 $1 fotoğraf"),
-        (new("^\U0001F4F7 ([0-9]+) photos?, ([0-9]+) videos?$"), "\U0001F4F7 $1 fotoğraf, $2 video"),
-        (new("^\U0001F3A5 ([0-9]+) videos?$"), "\U0001F3A5 $1 video"),
-    };
+    [GeneratedRegex("^(\U0001F4F7|\U0001F3A5) (?:([0-9]+) photos?)?(?:, )?(?:([0-9]+) videos?)?$")]
+    private static partial Regex AlbumLabel();
+
+    /// <summary>Those that can have more after them: a caption, a length.</summary>
+    private static readonly string[] MediaLabels =
+    [
+        "\U0001F3A4 Voice message", "\U0001F3A5 Video message", "\U0001F4F7 Photo", "\U0001F3A5 Video",
+    ];
 
     /// <summary>What a photo, a voice message... is called, with a caption or
     /// a length after it maybe ("🎤 Voice message (0:07)", "📷 Photo caption");
@@ -249,27 +307,24 @@ internal static partial class Strings
         {
             return T(text);
         }
-        if (Current == "tr")
+        if (AlbumLabel().Match(text) is { Success: true } album && (album.Groups[2].Success || album.Groups[3].Success))
         {
-            foreach ((Regex english, string turkish) in TurkishAlbums)
+            var parts = new List<string>();
+            if (int.TryParse(album.Groups[2].Value, out int photos))
             {
-                if (english.IsMatch(text))
-                {
-                    return english.Replace(text, turkish);
-                }
+                parts.Add(photos == 1 ? T("1 photo") : F($"{photos} photos"));
             }
-            foreach ((string label, string turkish) in new[]
+            if (int.TryParse(album.Groups[3].Value, out int videos))
             {
-                ("\U0001F3A4 Voice message", "\U0001F3A4 Sesli mesaj"),
-                ("\U0001F3A5 Video message", "\U0001F3A5 Görüntülü mesaj"),
-                ("\U0001F4F7 Photo ", "\U0001F4F7 Fotoğraf "),
-                ("\U0001F3A5 Video ", "\U0001F3A5 Video "),
-            })
+                parts.Add(videos == 1 ? T("1 video") : F($"{videos} videos"));
+            }
+            return $"{album.Groups[1].Value} {string.Join(", ", parts)}";
+        }
+        foreach (string label in MediaLabels)
+        {
+            if (text.StartsWith(label + " ", StringComparison.Ordinal))
             {
-                if (text.StartsWith(label, StringComparison.Ordinal))
-                {
-                    return turkish + text[label.Length..];
-                }
+                return T(label) + text[label.Length..];
             }
         }
         return text;
@@ -288,17 +343,7 @@ internal static partial class Strings
         {
             return words;
         }
-        if (Current == "tr")
-        {
-            foreach ((Regex english, string turkish) in TurkishNotices)
-            {
-                if (english.IsMatch(text))
-                {
-                    return JoinedInTurkish(english.Replace(text, turkish));
-                }
-            }
-        }
-        return CardLabel(text);
+        return Retold(text, _notices ??= Heard(Notices)) is string notice ? Joined(notice) : CardLabel(text);
     }
 
     /// <summary>A card the engine wrote (an invite, a call, a poll): each of
@@ -331,14 +376,15 @@ internal static partial class Strings
         return text;
     }
 
-    /// <summary>The "and" between people as "ve"; a group's name, in quotes,
-    /// keeps its own.</summary>
-    private static string JoinedInTurkish(string notice)
+    /// <summary>The "and" between people as it is said here; a group's name,
+    /// in quotes, keeps its own.</summary>
+    private static string Joined(string notice)
     {
         int from = notice.IndexOf('"'), to = notice.LastIndexOf('"');
+        string and = T(" and ");
         return from < 0 || to == from
-            ? notice.Replace(" and ", " ve ")
-            : notice[..from].Replace(" and ", " ve ") + notice[from..to] + notice[to..].Replace(" and ", " ve ");
+            ? notice.Replace(" and ", and)
+            : notice[..from].Replace(" and ", and) + notice[from..to] + notice[to..].Replace(" and ", and);
     }
 
     /// <summary>The engine's card labels that can have more after them,

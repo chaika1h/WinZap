@@ -947,7 +947,7 @@ public sealed partial class MainWindow
             return by.Length == 0 ? null : (by == "You" ? Strings.T("Created by you") : Strings.F($"Created by {by}"), "");
         }
         DateTime when = DateTimeOffset.FromUnixTimeSeconds(at).LocalDateTime;
-        string day = when.ToString("d MMMM yyyy");
+        string day = when.ToString(Strings.Dates("d MMMM yyyy"));
         return (by == "You" ? Strings.F($"Created by you on {day}")
             : by.Length > 0 ? Strings.F($"Created by {by} on {day}")
             : Strings.F($"Created {day}"), when.ToString("f"));

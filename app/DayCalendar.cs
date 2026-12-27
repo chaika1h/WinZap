@@ -204,7 +204,7 @@ internal sealed class DayCalendar
     private void Fill()
     {
         DateTime now = MonthOf(DateTime.Today), first = _first ?? now;
-        _title.Text = _month.ToString(_year ? "yyyy" : "MMMM yyyy");
+        _title.Text = _month.ToString(Strings.Dates(_year ? "yyyy" : "MMMM yyyy"));
         Can(_back, _year ? _month.Year > first.Year : _month > first);
         Can(_next, _year ? _month.Year < now.Year : _month < now);
         if (_year)
@@ -361,7 +361,7 @@ internal sealed class DayCalendar
                 : today ? "TextOnAccentFillColorPrimaryBrush" : "TextFillColorPrimaryBrush");
             _number.FontWeight = today ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
             View.IsEnabled = count > 0;
-            Said = $"{day:d MMMM dddd} · " + (count == 1 ? Strings.T("1 message") : Strings.F($"{count} messages"));
+            Said = $"{day.ToString(Strings.Dates("d MMMM dddd"))} · " + (count == 1 ? Strings.T("1 message") : Strings.F($"{count} messages"));
             AutomationProperties.SetName(View, Said);
         }
     }
