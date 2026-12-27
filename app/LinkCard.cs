@@ -503,6 +503,15 @@ internal sealed class LinkCard
         Motion.TakePlace(_right);
     }
 
+    /// <summary>From the code to type to the number it is for, which is there
+    /// still. The code stays good till another is asked for.</summary>
+    private void BackToNumber()
+    {
+        _good.Stop();
+        Go(Step.Number);
+        _number?.Focus();
+    }
+
     private void BackToScan()
     {
         _good.Stop();
@@ -1032,11 +1041,21 @@ internal sealed class LinkCard
             word.Text = Strings.T("Copied");
             Ui.Later(1500, () => word.Text = Strings.T("Copy"));
         };
+        string back = Strings.T("Change the number");
+        Button change = InfoPieces.Quiet(new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            Children = { FluentIcons.Make(FluentIcons.Edit, 15, Theme.Brush("TextFillColorSecondaryBrush")), InfoPieces.Words(back, 13, second: true) },
+        }, 32, null, BackToNumber);
+        change.HorizontalAlignment = HorizontalAlignment.Center;
+        change.Margin = new Thickness(0, 8, 0, 0);
+        AutomationProperties.SetName(change, back);
         return Soft(new StackPanel
         {
             VerticalAlignment = VerticalAlignment.Center,
             Padding = new Thickness(12, 28, 12, 28),
-            Children = { whose, letters, copy },
+            Children = { whose, letters, copy, change },
         });
     }
 

@@ -76,6 +76,7 @@ internal static partial class Strings
         ["Change group description"] = "Grup açıklamasını değiştir",
         ["Change group name"] = "Grup adını değiştir",
         ["Change password"] = "Şifreyi değiştir",
+        ["Change the number"] = "Numarayı değiştir",
         ["Charcoal"] = "Kömür",
         ["Chat theme"] = "Sohbet teması",
         ["Chats you archive stay here, out of the way."] = "Arşivlediğiniz sohbetler burada, gözden uzak durur.",

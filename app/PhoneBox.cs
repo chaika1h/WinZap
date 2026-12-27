@@ -110,10 +110,27 @@ internal sealed class PhoneBox
         Typed();
     }
 
+    /// <summary>The caret at its end; once it is on the window, when it has
+    /// only just been put there.</summary>
     public void Focus()
     {
-        _box.Focus(FocusState.Programmatic);
-        _box.SelectionStart = _box.Text.Length;
+        if (_box.IsLoaded)
+        {
+            ToEnd();
+            return;
+        }
+        void Loaded(object sender, RoutedEventArgs args)
+        {
+            _box.Loaded -= Loaded;
+            ToEnd();
+        }
+        _box.Loaded += Loaded;
+
+        void ToEnd()
+        {
+            _box.Focus(FocusState.Programmatic);
+            _box.SelectionStart = _box.Text.Length;
+        }
     }
 
     /// <summary>Whether it can be written in; not while it is asked about.</summary>
