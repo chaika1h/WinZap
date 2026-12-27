@@ -56,6 +56,7 @@ Run through this 2-minute check on Windows before installing or tagging a releas
 - [ ] A payment, a catalog, a form, or a message of a kind WinZap doesn't know: a card that says what it is and that the phone opens it, also in the chat list and the notification.
 - [ ] Settings › Video and audio › Turn into text as they arrive: with personal chats chosen, a voice message there is written out by itself and one in a group is not; with every chat, both are. A chat whose menu says otherwise keeps to that, whatever is chosen. The first time, the languages download, and their rows say so when they are there.
 - [ ] Open a photo in the media viewer and step left/right across photos; play a voice note and test its transcription (Turkish and English).
+- [ ] With no language downloaded, transcribe a voice note: only WinZap's language, those in Windows' list and English are downloaded. Settings › Video and audio lists all five with their sizes; with several there, a note in each is written out in its own language.
 - [ ] Click a safe external link (`https://`) and verify it opens; verify runnable attachment types trigger the security warning prompt.
 - [ ] A person's info › **Security code**: sixty digits in three rows, the same as on their phone and yours (the chat's info › Encryption). Copy puts them on the clipboard. Without a connection it says so, and **Try again** brings them; a group and our own chat have no such row. The note at a chat's start and "Your security code with … changed" lead there too.
 

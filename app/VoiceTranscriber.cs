@@ -11,14 +11,14 @@ namespace WinZap;
 
 /// <summary>
 /// Voice messages written out on this PC, offline, a language pack each:
-/// a small speech model of about 70 MB (Turkish, English) that needs one
-/// core, run by sherpa-onnx. The engine and the packs are downloaded once
+/// a small speech model of about 70 MB (Spanish: 155) that needs one core,
+/// run by sherpa-onnx. The engine and the packs are downloaded once
 /// into <c>%LOCALAPPDATA%\WinZap\speech\</c>, every file checked against its
 /// pinned SHA-256. They run in a process of their own (WinZap.exe started
 /// as <see cref="SpeechWorker"/>), kept warm for a few minutes: its memory
 /// goes back with it, and its onnxruntime.dll never meets the one the
-/// Windows App SDK brings. With both packs, the worker finds which of the
-/// two languages was spoken.
+/// Windows App SDK brings. With several packs, the worker finds which of
+/// their languages was spoken.
 /// </summary>
 internal static class VoiceTranscriber
 {
@@ -63,23 +63,45 @@ internal static class VoiceTranscriber
                 ("LICENSE", "NOTICE", "551e083575847adf8be6217ead3f305b7433f0f4c0360c972d66294312659a0e"),
             ],
         },
-        // Banafo's Kroko community model (CC BY-SA), as sherpa-onnx's files.
-        new()
-        {
-            Code = "en",
-            EnglishName = "English",
-            BaseUrl = "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06/resolve/",
-            Revision = "572aaf4e2e0c603c3fc2a574d096e755a178faa1",
-            Size = 71_053_214,
-            Files =
-            [
-                ("encoder.onnx", "encoder.onnx", "d4881c57449d581e0770fd53fa66c2fdc6cd167d92ece7c715e603defc96d9d4"),
-                ("decoder.onnx", "decoder.onnx", "455ba38466fce8d5a57e7db68a323b684079ca4d9e1dd93a740d9b2429aae3b1"),
-                ("joiner.onnx", "joiner.onnx", "d406f616736350e2a7df3e39398b78eb2fc1a2ca6973a19d3853fa3227e25b52"),
-                ("tokens.txt", "tokens.txt", "396dbeb5f4858875690716084f54e90d339679d0ba3e6b5b584f3d7589254d2d"),
-            ],
-        },
+        Kroko("en", "English", "572aaf4e2e0c603c3fc2a574d096e755a178faa1", 71_053_214,
+            "d4881c57449d581e0770fd53fa66c2fdc6cd167d92ece7c715e603defc96d9d4",
+            "455ba38466fce8d5a57e7db68a323b684079ca4d9e1dd93a740d9b2429aae3b1",
+            "d406f616736350e2a7df3e39398b78eb2fc1a2ca6973a19d3853fa3227e25b52",
+            "396dbeb5f4858875690716084f54e90d339679d0ba3e6b5b584f3d7589254d2d"),
+        Kroko("de", "German", "887db3d083240198c2d2b99fb66cfcfe6948ced8", 71_051_469,
+            "6e83993d6967ec7a3498b055b7e85ace85b5d64d1b1e8773cb29a43a11f5edb5",
+            "94a29592b403c53fa2231b478637da1ab4abcef7f5e46e432098416a4a3ed562",
+            "28356bff070aea51ab1d725a3278e81d19f9300f860d3248a7014292264df15a",
+            "86e8370994ff2c01149ba8c4f8709aa93cdc18914b27a717e291e96faf39a6eb"),
+        Kroko("fr", "French", "08b84b7b7cf519be9817e9c16919d96a7a8bad91", 71_052_319,
+            "e02facae1daf6f1f13da67ea3ace7c722516d0868d1768d78c0580bc22cc0c5b",
+            "6aed547570e3ab5afc05429a017cedd3a056c16df3baa5703f02461cefa25bac",
+            "a51eec759bcdcaae2614686fa2a8b57417b2d420dd55a5a5558b388d35a9b2b6",
+            "fedfb9c844bfb2bf14171f8184863e3d617b815a8667bdd9fc9a3149fde73298"),
+        Kroko("es", "Spanish", "20cf7a4921613397841d31168796cade5b866585", 155_838_792,
+            "2d9f5ef87d1a5257f8a6687e21501c56f3aa2fcbfcfab9364dcc4ce4e06ae81b",
+            "d4ce176b94b25f7acc88717bc3f704fcf5d6e131aaac2e0cabab3885541181ee",
+            "dae35df88d676e320fcdb99217328e66dcf722bf11b0f2459e14ddb5b982ded5",
+            "1be5e0a58e05d06d327df4c6b7b5e4f8aba01da6981eb016fcaceafc6a56680f"),
     ];
+
+    /// <summary>One of Banafo's Kroko community models (CC BY-SA), as
+    /// sherpa-onnx's files.</summary>
+    private static Pack Kroko(string code, string name, string revision, long size, string encoder, string decoder, string joiner, string tokens) => new()
+    {
+        Code = code,
+        EnglishName = name,
+        BaseUrl = $"https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-{code}-kroko-2025-08-06/resolve/",
+        Revision = revision,
+        Size = size,
+        Files =
+        [
+            ("encoder.onnx", "encoder.onnx", encoder),
+            ("decoder.onnx", "decoder.onnx", decoder),
+            ("joiner.onnx", "joiner.onnx", joiner),
+            ("tokens.txt", "tokens.txt", tokens),
+        ],
+    };
 
     // sherpa-onnx's own build for Windows, from its NuGet package. The two
     // files are pinned (SpeechWorker.EngineFiles) rather than the package:
@@ -216,11 +238,30 @@ internal static class VoiceTranscriber
     }
 
     /// <summary>Downloads what transcribing needs: the languages there are,
-    /// with none yet all of them.</summary>
+    /// with none yet those this person is likely to be spoken to in.</summary>
     public static Task MakeReadyAsync(Action<string> onStatus, CancellationToken ct = default)
     {
         Pack[] installed = Packs.Where(IsInstalled).ToArray();
-        return InstallAsync(installed.Length > 0 ? installed : Packs, onStatus, ct);
+        return InstallAsync(installed.Length > 0 ? installed : Likely(), onStatus, ct);
+    }
+
+    /// <summary>WinZap's own language, those in Windows' list, and English.
+    /// The others are in Settings.</summary>
+    private static Pack[] Likely()
+    {
+        var codes = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "en", Strings.Current };
+        try
+        {
+            foreach (string tag in Windows.System.UserProfile.GlobalizationPreferences.Languages)
+            {
+                codes.Add(tag.Split('-')[0]);
+            }
+        }
+        catch (Exception error)
+        {
+            CrashLog.Write("reading Windows' languages", error);
+        }
+        return Packs.Where(pack => codes.Contains(pack.Code)).ToArray();
     }
 
     private static async Task InstallEngineAsync(Action<long, double> report, CancellationToken ct)
@@ -326,7 +367,7 @@ internal static class VoiceTranscriber
 
     /// <summary>What is said in a 16-bit PCM WAV file ("" when nothing), in
     /// whichever of the downloaded languages it is. With none downloaded yet,
-    /// all of them are first.</summary>
+    /// the likely ones are first.</summary>
     public static async Task<string> TranscribeWavAsync(string wavPath, Action<string> onStatus, CancellationToken ct = default)
     {
         if (!IsReady)

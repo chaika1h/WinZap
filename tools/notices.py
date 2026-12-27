@@ -126,7 +126,7 @@ Not in WinZap, but downloaded by it, each from who makes it:
       with ONNX Runtime (MIT), https://github.com/microsoft/onnxruntime
   turkish-stt-66m-v2 (mihu Community License), Powered by mihu
       https://huggingface.co/mihuai/turkish-stt-66m-v2
-  Kroko-ASR, community model (CC BY-SA), https://huggingface.co/Banafo/Kroko-ASR
+  Kroko-ASR, community models (CC BY-SA), https://huggingface.co/Banafo/Kroko-ASR
       The last three only once transcription is turned on.
 """
 

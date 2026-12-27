@@ -67,7 +67,7 @@ WinZap links to your phone as WhatsApp Web does, and then works as a Windows app
 
 ### Voice messages
 - Record with a pause, listen before you send, and play at 1×, 1.5× or 2× while you go on to other chats.
-- Written out on your PC, without the internet, in Turkish and English. The one spoken is found by itself.
+- Written out on your PC, without the internet, in English, French, German, Spanish and Turkish. The one spoken is found by itself.
 
 ### Photos, files and stickers
 - Send many at once with captions, in HD or as view once. Crop, turn, draw on or blur a photo, trim a video or send it as a GIF, and leaf through a PDF or listen to a sound before it goes.
@@ -209,7 +209,7 @@ WinZap stands on the work of these projects. Each keeps its own license.
 | [libphonenumber-csharp](https://github.com/twcclegg/libphonenumber-csharp) | Phone numbers, each written as in its country | Apache-2.0 |
 | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) | Writes out voice messages (downloaded when it is turned on) | Apache-2.0 |
 | [turkish-stt-66m-v2](https://huggingface.co/mihuai/turkish-stt-66m-v2) | Turkish speech (downloaded). Powered by mihu | mihu Community License |
-| [Kroko-ASR](https://huggingface.co/Banafo/Kroko-ASR), community model | English speech (downloaded) | CC BY-SA |
+| [Kroko-ASR](https://huggingface.co/Banafo/Kroko-ASR), community models | English, French, German and Spanish speech (downloaded) | CC BY-SA |
 | [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) | Most of the icons | MIT |
 | [Noto Emoji](https://github.com/googlefonts/noto-emoji) | The 3D emoji | OFL-1.1 |
 | [Unicode CLDR](https://cldr.unicode.org) | The emoji's names, in every language WinZap is in | Unicode-3.0 |

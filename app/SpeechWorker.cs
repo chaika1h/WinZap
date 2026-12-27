@@ -94,6 +94,13 @@ internal static unsafe class SpeechWorker
         return languages;
     }
 
+    /// <summary>What the English model's sureness is raised by. The German and
+    /// the Spanish one have learned English too, and are surer of it than the
+    /// English one is: without this, two of three recordings in English were
+    /// taken for German. Measured with all five; to be looked at again with
+    /// another language or another version of a model.</summary>
+    private const double EnglishLead = 0.3;
+
     /// <summary>Heard in each language, a core each; the one surest of its
     /// words is the one that was spoken.</summary>
     private static string Transcribe(Speech[] languages, string path)
@@ -101,7 +108,8 @@ internal static unsafe class SpeechWorker
         (float[] samples, int rate) = ReadWav(File.ReadAllBytes(path));
         var heard = new (string Text, double Sureness)[languages.Length];
         Parallel.For(0, languages.Length, i => heard[i] = languages[i].Hear(samples, rate));
-        return heard.MaxBy(one => one.Sureness).Text;
+        return heard.Select((one, i) => (one.Text, Sureness: one.Sureness + (languages[i].Code == "en" ? EnglishLead : 0)))
+            .MaxBy(one => one.Sureness).Text;
     }
 
     /// <summary>A 16-bit PCM WAV file's sound, its channels mixed into one.</summary>
@@ -161,10 +169,13 @@ internal static unsafe class SpeechWorker
         private readonly nint _recognizer;
         private readonly CultureInfo _culture;
 
+        public string Code { get; }
+
         public Speech(Api api, string dir)
         {
             _api = api;
-            _culture = CultureInfo.GetCultureInfo(Path.GetFileName(dir));
+            Code = Path.GetFileName(dir);
+            _culture = CultureInfo.GetCultureInfo(Code);
             var texts = new List<nint>();
             nint Text(string text)
             {

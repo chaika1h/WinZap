@@ -112,7 +112,8 @@ public sealed partial class MainWindow
 
         page.Card("videocalls", VideoCodecRows(page));
 
-        List<FrameworkElement> languages = VoiceTranscriber.Packs.Select(pack => TranscriptionRow(page, pack)).ToList();
+        List<FrameworkElement> languages = VoiceTranscriber.Packs
+            .OrderBy(pack => pack.Name, StringComparer.CurrentCulture).Select(pack => TranscriptionRow(page, pack)).ToList();
         page.Place("transcribe", languages[0]);
         IReadOnlyList<(string Key, string Name)> where = new[]
         {
