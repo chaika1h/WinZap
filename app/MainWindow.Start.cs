@@ -65,7 +65,7 @@ public sealed partial class MainWindow
     private Border _syncBar = null!;
     private TextBlock _syncText = null!;
     private TextBlock _syncPercentText = null!;
-    private ProgressBar _syncProgress = null!;
+    private ProgressBar _syncRecent = null!, _syncOlder = null!;
     private DispatcherTimer? _syncQuiet;
     private int _syncHigh = -1;
 
@@ -77,16 +77,9 @@ public sealed partial class MainWindow
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        head.Children.Add(new FontIcon
-        {
-            Glyph = "\uE895",
-            FontSize = 13,
-            Foreground = Theme.Brush("AccentTextFillColorPrimaryBrush"),
-            VerticalAlignment = VerticalAlignment.Center,
-        });
+        head.Children.Add(FluentIcons.Make(FluentIcons.History, 16, Theme.Brush("AccentTextFillColorPrimaryBrush")));
         _syncText = new TextBlock
         {
-            Text = Strings.T("Loading chat history…"),
             Style = Res<Style>("CaptionTextBlockStyle"),
             FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
             Foreground = Theme.Brush("TextFillColorPrimaryBrush"),
@@ -105,24 +98,23 @@ public sealed partial class MainWindow
         Grid.SetColumn(_syncPercentText, 2);
         head.Children.Add(_syncPercentText);
 
-        _syncProgress = new ProgressBar
-        {
-            Minimum = 0,
-            Maximum = 100,
-            Height = 3,
-            MinHeight = 3,
-            CornerRadius = new CornerRadius(1.5),
-            Foreground = Theme.Brush("AccentFillColorDefaultBrush"),
-        };
+        // The recent messages are here within seconds, and the older ones
+        // take minutes: a part each, or the bar would run and then crawl.
+        _syncRecent = SyncPart();
+        _syncOlder = SyncPart();
+        var parts = new Grid { ColumnSpacing = 4, Children = { _syncRecent, _syncOlder } };
+        parts.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        parts.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3, GridUnitType.Star) });
+        Grid.SetColumn(_syncOlder, 1);
 
-        var body = new StackPanel { Spacing = 7 };
+        var body = new StackPanel { Spacing = 8 };
         body.Children.Add(head);
-        body.Children.Add(_syncProgress);
+        body.Children.Add(parts);
 
         _syncBar = new Border
         {
             Margin = new Thickness(16, 6, 16, 2),
-            Padding = new Thickness(12, 8, 12, 9),
+            Padding = new Thickness(12, 9, 12, 11),
             CornerRadius = new CornerRadius(8),
             Background = Theme.Brush("CardBackgroundFillColorDefaultBrush"),
             BorderBrush = Theme.Brush("CardStrokeColorDefaultBrush"),
@@ -130,11 +122,24 @@ public sealed partial class MainWindow
             Visibility = Visibility.Collapsed,
             Child = body,
         };
+        ToolTipService.SetToolTip(_syncBar, Strings.T("They come in the background: use WinZap as ever, or close it, and it goes on from where it was."));
         Cursors.Clickable(_syncBar);
         _syncBar.Tapped += (_, _) => _ = SyncInfoAsync();
         // Under the search box.
         InsertListRow(Grid.GetRow(_searchField) + 1, _syncBar);
     }
+
+    private static ProgressBar SyncPart() => new()
+    {
+        Height = 4,
+        MinHeight = 4,
+        CornerRadius = new CornerRadius(2),
+        Foreground = Theme.Brush("AccentFillColorDefaultBrush"),
+    };
+
+    /// <summary>How much of all the engine tells is the recent messages'
+    /// (history_target_percent in engine.rs): the rest is the older ones'.</summary>
+    private const int SyncRecentShare = 35;
 
     private void SyncProgress(int percent, string stage = "")
     {
@@ -153,10 +158,11 @@ public sealed partial class MainWindow
         percent = Math.Max(_syncHigh, percent);
         _syncHigh = percent;
         SyncRowProgress(percent);
-        _syncText.Text = Strings.T("Loading chat history…");
-        _syncPercentText.Text = Strings.F($"{percent}%");
-        _syncProgress.IsIndeterminate = percent <= 0;
-        _syncProgress.Value = percent;
+        bool older = percent >= SyncRecentShare;
+        _syncRecent.Value = Math.Min(100, percent * 100 / SyncRecentShare);
+        _syncOlder.Value = older ? (percent - SyncRecentShare) * 100 / (100 - SyncRecentShare) : 0;
+        _syncText.Text = Strings.T(older ? "Loading older messages" : "Loading recent messages");
+        _syncPercentText.Text = Strings.F($"{(older ? _syncOlder : _syncRecent).Value:0}%");
         _syncBar.Visibility = Visibility.Visible;
         // The phone stops sending when it is done or goes offline: hide the
         // card cleanly if no progress arrives for 35 seconds.
@@ -171,8 +177,7 @@ public sealed partial class MainWindow
     {
         _syncQuiet?.Stop();
         _syncHigh = -1;
-        _syncProgress.IsIndeterminate = false;
-        _syncProgress.Value = 0;
+        _syncRecent.Value = _syncOlder.Value = 0;
         _syncBar.Visibility = Visibility.Collapsed;
         SyncRowProgress(-1);
     }

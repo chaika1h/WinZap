@@ -2257,7 +2257,6 @@ struct Engine {
     history_chunk_msgs: usize,
     /// Of that time, what storing took: the rest went to what came between.
     history_chunk_own: Duration,
-    history_saw_recent: bool,
     history_saw_recent_100: bool,
     history_saw_full_100: bool,
     /// Monotonic token invalidating stale `HistoryIdleCheck` timers whenever new history arrives.
@@ -2519,7 +2518,6 @@ impl Engine {
             history_chunk_started: None,
             history_chunk_msgs: 0,
             history_chunk_own: Duration::ZERO,
-            history_saw_recent: false,
             history_saw_recent_100: false,
             history_saw_full_100: false,
             history_idle_gen: 0,
@@ -4983,12 +4981,9 @@ impl Engine {
         sync_type: Option<wa::history_sync::HistorySyncType>,
         progress: Option<u32>,
     ) {
-        use wa::history_sync::HistorySyncType as Sync;
         let Some(sync_type) = sync_type else {
             return;
         };
-        // The whole history comes after the recent one.
-        self.history_saw_recent |= sync_type == Sync::FULL;
         if let Some((stage, percent)) = self.history_target_percent(sync_type, progress) {
             self.history_last_percent = percent;
             self.emit.emit(&Event::SyncProgress { percent, stage });
@@ -5011,25 +5006,18 @@ impl Engine {
             }
             Sync::FULL => {
                 let raw = raw.unwrap_or(0).min(100);
-                let mapped = if self.history_saw_recent {
-                    (35 + (raw * 64) / 100).clamp(35, 99)
-                } else {
-                    (1 + (raw * 98) / 100).clamp(1, 99)
-                };
-                Some(("full", mapped))
+                // Always after the recent one: the app shows the two apart
+                // (SyncProgress in MainWindow.Start.cs).
+                Some(("full", (35 + (raw * 64) / 100).clamp(35, 99)))
             }
             _ => None,
         }
     }
 
     fn emit_history_slice_progress(&mut self, item: &HistorySliceItem) {
-        use wa::history_sync::HistorySyncType as Sync;
         let Some(sync_type) = item.sync_type else {
             return;
         };
-        if sync_type == Sync::RECENT {
-            self.history_saw_recent = true;
-        }
         let Some((stage, target)) = self.history_target_percent(sync_type, item.progress) else {
             return;
         };
@@ -5189,7 +5177,6 @@ impl Engine {
         }
         if self.history_saw_full_100 {
             self.history_settled();
-            self.history_saw_recent = false;
             self.history_saw_recent_100 = false;
             self.history_saw_full_100 = false;
             self.history_last_percent = 0;
@@ -5222,7 +5209,6 @@ impl Engine {
             self.emit_chats();
         }
         if self.history_saw_recent_100 {
-            self.history_saw_recent = false;
             self.history_saw_recent_100 = false;
             self.history_saw_full_100 = false;
             self.history_last_percent = 0;
@@ -5956,7 +5942,6 @@ impl Engine {
         self.history_chunk_start_percent = 0;
         self.history_chunk_started = None;
         self.history_chunk_msgs = 0;
-        self.history_saw_recent = false;
         self.history_saw_recent_100 = false;
         self.history_saw_full_100 = false;
         self.history_idle_gen = self.history_idle_gen.wrapping_add(1);
@@ -7506,7 +7491,6 @@ mod tests {
                 (35, "recent".to_owned()),
             ]
         );
-        assert!(engine.history_saw_recent);
         assert!(engine.history_saw_recent_100);
 
         // 3. FULL starting at 18% never drops backwards below RECENT's 35%; FULL 100% caps at 99% while decoding.
