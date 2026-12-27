@@ -205,9 +205,10 @@ public sealed partial class MainWindow
             ["subtitle"] = kind switch
             {
                 "group" => "Group",
-                // A private id (@lid) is no number: none shows, as WhatsApp's.
-                _ when chat.Id.EndsWith("@lid", StringComparison.Ordinal) => "",
-                _ => "+" + chat.Id.Split('@')[0],
+                // Only phone-number ids carry a phone number; private ids (@lid,
+                // @hosted.lid) show none, as WhatsApp's.
+                _ when chat.Id.EndsWith("@s.whatsapp.net", StringComparison.Ordinal) => "+" + chat.Id.Split('@')[0],
+                _ => "",
             },
             ["about"] = "",
             ["username"] = "",
@@ -218,6 +219,7 @@ public sealed partial class MainWindow
             ["media_count"] = 0,
             ["muted"] = chat.Muted,
             ["archived"] = chat.Archived,
+            ["verified"] = chat.Verified,
             ["complete"] = false,
             ["ephemeral"] = 0,
             ["announce"] = false,
@@ -471,8 +473,10 @@ public sealed partial class MainWindow
             add.Margin = new Thickness(0, 6, 0, 0);
             top.Children.Add(add);
         }
-        else
+        else if (group || (business is null && !verified))
         {
+            // Business accounts describe themselves in the business card below
+            // rather than carrying a personal About line under their category.
             var words = new InfoAbout(about, canEdit
                 ? InfoPieces.Tool(FluentIcons.Edit, Strings.T("Change group description"), () => _ = EditGroupTextAsync(chat, "description", about), 30, 26, 15, second: true)
                 : null);
