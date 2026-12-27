@@ -4783,11 +4783,16 @@ impl Engine {
             return;
         };
         self.history_decoding = true;
+        let generation = pending.generation;
         let tx = self.history_decoded_tx.clone();
         tokio::spawn(async move {
             let decoded = tokio::task::spawn_blocking(move || {
-                let raw = pending.lazy.decompress().ok()?;
-                let history = whatsapp_rust::waproto::codec::history_sync_decode(&raw[..]).ok()?;
+                let raw = pending
+                    .lazy
+                    .decompress()
+                    .map_err(|error| format!("not unpacked: {error}"))?;
+                let history = whatsapp_rust::waproto::codec::history_sync_decode(&raw[..])
+                    .map_err(|error| format!("not read: {error}"))?;
                 let sync_type = history.sync_type;
                 let progress = history.progress.or_else(|| pending.lazy.progress());
                 let chat_count = history.conversations.len();
@@ -4804,7 +4809,7 @@ impl Engine {
                     progress
                 );
                 let slices = history::split_history(history, HISTORY_SLICE);
-                Some(DecodedHistory {
+                Ok::<_, String>(DecodedHistory {
                     slices,
                     msg_count,
                     request: pending.request,
@@ -4814,15 +4819,18 @@ impl Engine {
                 })
             })
             .await
-            .ok()
-            .flatten();
-            let result = decoded.unwrap_or(DecodedHistory {
-                slices: Vec::new(),
-                msg_count: 0,
-                request: None,
-                sync_type: None,
-                progress: None,
-                generation: pending.generation,
+            .unwrap_or_else(|error| Err(format!("stopped: {error}")));
+            let result = decoded.unwrap_or_else(|why| {
+                // The phone sends it once: messages missing later are these.
+                log::warn!("a part of the history from the phone is lost, {why}");
+                DecodedHistory {
+                    slices: Vec::new(),
+                    msg_count: 0,
+                    request: None,
+                    sync_type: None,
+                    progress: None,
+                    generation,
+                }
             });
             let _ = tx.send(result);
         });
