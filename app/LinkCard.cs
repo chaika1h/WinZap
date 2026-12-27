@@ -337,36 +337,33 @@ internal sealed class LinkCard
         }
     }
 
-    /// <summary>The first chats are here: each takes the place of a grey
-    /// row, one after another. Their names come on their own, a moment after
-    /// them, and a row of numbers says nothing to anybody: without
-    /// <paramref name="all"/> it waits till there are enough with a name.</summary>
-    /// <returns>Whether they are on the card.</returns>
-    public bool Came(IEnumerable<ChatItem> chats, bool all)
+    /// <summary>The first chats, as many as the card has rows for. Their names
+    /// come on their own, a moment after them, and a row of numbers says
+    /// nothing to anybody.</summary>
+    /// <param name="named">Only with a name; null while too few have one.</param>
+    public static List<ChatItem>? First(IEnumerable<ChatItem> chats, bool named)
     {
-        if (_step != Step.Chats)
-        {
-            return false;
-        }
         // Not the ones hidden behind a lock or put away.
         List<ChatItem> top = chats.Where(chat => !chat.Locked && !chat.Archived).Take(ShownChats * 2).ToList();
-        List<ChatItem> shown = top.Where(Named).Take(ShownChats).ToList();
-        if (shown.Count < Math.Min(ShownChats, top.Count))
+        List<ChatItem> first = top.Where(Named).Take(ShownChats).ToList();
+        if (first.Count == Math.Min(ShownChats, top.Count))
         {
-            if (!all)
-            {
-                return false;
-            }
-            // Those with a number, then; a private id (@lid) isn't even that.
-            shown = top.Where(chat => Named(chat) || !chat.Id.EndsWith("@lid", StringComparison.Ordinal)).Take(ShownChats).ToList();
+            return first;
         }
-        for (int place = 0; place < Math.Min(shown.Count, _rows.Count); place++)
-        {
-            Arrive(place, shown[place]);
-        }
-        return true;
+        // Those with a number, then; a private id (@lid) isn't even that.
+        return named ? null : top.Where(chat => Named(chat) || !chat.Id.EndsWith("@lid", StringComparison.Ordinal)).Take(ShownChats).ToList();
 
         static bool Named(ChatItem chat) => chat.AvatarName.Length > 0;
+    }
+
+    /// <summary>The first chats are here: each takes the place of a grey
+    /// row, one after another.</summary>
+    public void Came(List<ChatItem> first)
+    {
+        for (int place = 0; place < Math.Min(first.Count, _rows.Count); place++)
+        {
+            Arrive(place, first[place]);
+        }
     }
 
     /// <summary>How long the rows take to come in and be seen.</summary>

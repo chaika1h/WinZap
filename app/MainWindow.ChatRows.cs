@@ -169,6 +169,15 @@ public sealed partial class MainWindow
     private static bool WantsCommunityFace(ChatItem chat) =>
         chat.Community.Length > 0 && chat.CommunityAvatarPath.Length == 0 && !chat.CommunityAvatarRequested;
 
+    private static void AskFace(ChatItem chat)
+    {
+        if (!chat.AvatarRequested)
+        {
+            chat.AvatarRequested = true;
+            Engine.GetAvatar(chat.Id);
+        }
+    }
+
     private void AskFaces()
     {
         if (ChatList.ItemsPanelRoot is not ItemsStackPanel panel || panel.FirstCacheIndex < 0)
@@ -179,11 +188,7 @@ public sealed partial class MainWindow
         for (int index = panel.FirstCacheIndex; index <= last; index++)
         {
             ChatItem chat = Chats[index];
-            if (!chat.AvatarRequested)
-            {
-                chat.AvatarRequested = true;
-                Engine.GetAvatar(chat.Id);
-            }
+            AskFace(chat);
             if (WantsCommunityFace(chat))
             {
                 chat.CommunityAvatarRequested = true;

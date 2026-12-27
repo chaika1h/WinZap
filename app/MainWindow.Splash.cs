@@ -94,6 +94,9 @@ public sealed partial class MainWindow
     /// <summary>For how long the chats' names are waited for, once the chats
     /// are here: they come with the address book.</summary>
     private const int NamesMs = 2500;
+    /// <summary>And then for the pictures of those on the card; one that takes
+    /// longer comes to its row, or to the list.</summary>
+    private const int FacesMs = 1200;
 
     /// <summary>The first chats are stored: they come in on the card, seen by
     /// name, and then the chat list shows.</summary>
@@ -108,12 +111,22 @@ public sealed partial class MainWindow
         {
             await Task.Delay(LinkedLeftMs + 50);
             const int look = 100;
+            List<ChatItem>? first = null;
+            int asked = 0;
             for (int waited = 0; _warming; waited += look)
             {
                 LinkCard card = Link();
                 card.WaitForChats();
-                if (card.Came(_allChats, all: waited >= NamesMs))
+                if (first is null && LinkCard.First(_allChats, named: waited < NamesMs) is { } picked)
                 {
+                    // The list asks for a picture as its row shows, which it
+                    // doesn't yet: for these few it is asked now.
+                    (first, asked) = (picked, waited);
+                    first.ForEach(AskFace);
+                }
+                if (first is not null && (waited - asked >= FacesMs || first.All(chat => chat.AvatarKnown)))
+                {
+                    card.Came(first);
                     await Task.Delay(card.ArrivalMs);
                     break;
                 }
@@ -131,6 +144,11 @@ public sealed partial class MainWindow
         }
         StopWarmUp();
         _warmedUp = true;
+        foreach (ChatItem chat in _allChats.Where(chat => chat.AvatarRequested && !chat.AvatarKnown))
+        {
+            // Not answered: the list asks again.
+            chat.AvatarRequested = false;
+        }
         Show(ChatView);
         Motion.TakePlace(_nav);
         EndLinking();

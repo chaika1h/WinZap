@@ -27,6 +27,10 @@ public sealed partial class ChatItem : INotifyPropertyChanged
     /// <summary>Set once its picture was asked for.</summary>
     public bool AvatarRequested { get; set; }
 
+    private bool _avatarAnswered;
+    /// <summary>Its picture is here, or there is known to be none.</summary>
+    public bool AvatarKnown => _avatarAnswered || _avatarPath.Length > 0;
+
     public bool Archived
     {
         get => _archived;
@@ -305,6 +309,7 @@ public sealed partial class ChatItem : INotifyPropertyChanged
     /// <param name="changed">The file of that name is another picture now.</param>
     public void SetAvatar(string path, bool changed)
     {
+        _avatarAnswered = true;
         if (_avatarPath != path || changed)
         {
             _avatarPath = path;
