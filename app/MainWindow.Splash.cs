@@ -13,8 +13,8 @@ public sealed partial class MainWindow
     private bool _justPaired;
     private bool _warming;
     private bool _warmedUp;
-    private DispatcherTimer? _warmQuiet;
-    private DispatcherTimer? _warmCap;
+    private DispatcherTimer? _warmTimer;
+    private DateTime _warmSince, _warmHeard;
 
     /// <summary>Waits for the first chats when just linked; false when there
     /// is nothing to wait for and the chats show at once.</summary>
@@ -34,17 +34,31 @@ public sealed partial class MainWindow
         LoadingBar.IsIndeterminate = true;
         LoadingBar.Visibility = Visibility.Visible;
         Show(LoadingView);
-        // Show the chat screen quickly once initial chats arrive (background
-        // sync continues under the chat search box).
-        _warmQuiet ??= new DispatcherTimer { Interval = TimeSpan.FromSeconds(12) };
-        _warmQuiet.Tick -= WarmUpTimedOut;
-        _warmQuiet.Tick += WarmUpTimedOut;
-        _warmQuiet.Start();
-        _warmCap ??= new DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };
-        _warmCap.Tick -= WarmUpTimedOut;
-        _warmCap.Tick += WarmUpTimedOut;
-        _warmCap.Start();
+        _warmSince = _warmHeard = DateTime.UtcNow;
+        if (_warmTimer is null)
+        {
+            _warmTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            _warmTimer.Tick += (_, _) =>
+            {
+                if (WaitedLongEnough())
+                {
+                    FinishWarmUp();
+                }
+            };
+        }
+        _warmTimer.Start();
         return true;
+    }
+
+    /// <summary>Not for ever, should the phone say no more. With some chats
+    /// here they show soon, the rest coming under the search box. With none
+    /// (a slow phone, or an account with no chats) there would only be an
+    /// empty list to see, and nothing to say why: a while longer.</summary>
+    private bool WaitedLongEnough()
+    {
+        DateTime now = DateTime.UtcNow;
+        (int quiet, int all) = _allChats.Count > 0 ? (12, 20) : (30, 240);
+        return (now - _warmHeard).TotalSeconds > quiet || (now - _warmSince).TotalSeconds > all;
     }
 
     /// <summary>The history's progress: the splash stays only for the initial
@@ -55,8 +69,7 @@ public sealed partial class MainWindow
         {
             return;
         }
-        _warmQuiet?.Stop();
-        _warmQuiet?.Start();
+        _warmHeard = DateTime.UtcNow;
         if (stage.Length > 0 && stage != "bootstrap")
         {
             FinishWarmUpSoon();
@@ -90,8 +103,6 @@ public sealed partial class MainWindow
         });
     }
 
-    private void WarmUpTimedOut(object? sender, object args) => FinishWarmUp();
-
     private void FinishWarmUp()
     {
         if (!_warming)
@@ -107,8 +118,7 @@ public sealed partial class MainWindow
     {
         _warming = false;
         _finishingWarmUp = false;
-        _warmQuiet?.Stop();
-        _warmCap?.Stop();
+        _warmTimer?.Stop();
         LoadingBar.IsIndeterminate = false;
         LoadingBar.Value = 0;
         LoadingTitle.Text = Strings.T("Loading your chats");
