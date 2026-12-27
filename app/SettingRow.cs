@@ -324,18 +324,22 @@ internal static class KeyCaps
         {
             TextBlock words = InfoPieces.Words(key, 12.5);
             words.HorizontalAlignment = HorizontalAlignment.Center;
-            row.Children.Add(new Border
-            {
-                Height = 26,
-                MinWidth = 26,
-                Padding = new Thickness(7, 0, 7, 1),
-                CornerRadius = new CornerRadius(5),
-                // Its lower edge is thicker: it stands out as a key does.
-                BorderThickness = new Thickness(1, 1, 1, 2),
-                Background = Theme.Brush("CardBackgroundFillColorDefaultBrush"),
-                BorderBrush = Theme.Brush("ControlStrokeColorDefaultBrush"),
-                Child = words,
-            });
+            row.Children.Add(Cap(words, 26, 7));
         }
     }
+
+    /// <summary>One key, with a word or an icon on it.</summary>
+    /// <param name="side">Left free at its left and right.</param>
+    public static Border Cap(FrameworkElement on, double size, double side) => new()
+    {
+        Height = size,
+        MinWidth = size,
+        Padding = new Thickness(side, 0, side, 1),
+        CornerRadius = new CornerRadius(5),
+        // Its lower edge is thicker: it stands out as a key does.
+        BorderThickness = new Thickness(1, 1, 1, 2),
+        Background = Theme.Brush("CardBackgroundFillColorDefaultBrush"),
+        BorderBrush = Theme.Brush("ControlStrokeColorDefaultBrush"),
+        Child = on,
+    };
 }

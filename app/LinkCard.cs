@@ -451,14 +451,15 @@ internal sealed class LinkCard
             _lead.Visibility = _lead.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             _body.Child = _step == Step.Chats ? Stages() : _byNumber
                 ? Steps(_step == Step.Linked,
-                    (Strings.T("Type your number and press *Get a code*"), ""),
-                    (Strings.T("On your phone: *Linked devices*, *Link a device*, *Link with phone number instead*"),
-                        Strings.T("Should WhatsApp send a notification, a tap on it takes you there")),
-                    (Strings.T("Type the *code* you see here into your phone"), ""))
+                    (Strings.T("Type your number and press *Get a code*"), null),
+                    (Strings.T("In WhatsApp on your phone, go to *Linked devices*"), Where()),
+                    (Strings.T("Tap *Link a device*, then *Link with phone number instead*"),
+                        Under(Strings.T("Should WhatsApp send a notification, a tap on it takes you there"))),
+                    (Strings.T("Type the *code* you see here into your phone"), null))
                 : Steps(_step == Step.Linked,
-                    (Strings.T("Open *WhatsApp* on your phone"), ""),
-                    (Strings.T("Go to *Linked devices*"), Strings.T("On an iPhone in Settings, on Android under the three dots at the top")),
-                    (Strings.T("Tap *Link a device* and point the phone at the code"), ""));
+                    (Strings.T("Open *WhatsApp* on your phone"), null),
+                    (Strings.T("Go to *Linked devices*"), Where()),
+                    (Strings.T("Tap *Link a device* and point the phone at the code"), null));
             _foot.Child = _step switch
             {
                 Step.Number or Step.Typed => Other(FluentIcons.Qr, Strings.T("Link with a code to scan"), BackToScan),
@@ -527,7 +528,7 @@ internal sealed class LinkCard
 
     /// <summary>What to do, one under another; *so* stands out in each. Once
     /// it is <paramref name="done"/>, a tick for each instead of its number.</summary>
-    private static StackPanel Steps(bool done, params (string Words, string Under)[] steps)
+    private static StackPanel Steps(bool done, params (string Words, FrameworkElement? Under)[] steps)
     {
         var all = new StackPanel { Margin = new Thickness(0, 30, 0, 0) };
         for (int place = 0; place < steps.Length; place++)
@@ -562,11 +563,8 @@ internal sealed class LinkCard
                 }, 1);
             }
             var words = new StackPanel { Padding = new Thickness(0, 3, 0, last ? 0 : 20), Children = { Told(steps[place].Words) } };
-            if (steps[place].Under.Length > 0)
+            if (steps[place].Under is FrameworkElement under)
             {
-                TextBlock under = InfoPieces.Words(steps[place].Under, 13, second: true);
-                under.TextWrapping = TextWrapping.Wrap;
-                under.Margin = new Thickness(0, 2, 0, 0);
                 words.Children.Add(under);
             }
             all.Children.Add(Pair(mark, words));
@@ -589,9 +587,41 @@ internal sealed class LinkCard
         return line;
     }
 
-    private static TextBlock Told(string words)
+    /// <summary>More of a step, smaller, under what it says.</summary>
+    private static TextBlock Under(string words)
     {
-        TextBlock block = InfoPieces.Words("", 15);
+        TextBlock under = InfoPieces.Words(words, 13, second: true);
+        under.TextWrapping = TextWrapping.Wrap;
+        under.Margin = new Thickness(0, 2, 0, 0);
+        return under;
+    }
+
+    /// <summary>Where WhatsApp has its linked devices, with the button to look
+    /// for as it is on either phone.</summary>
+    private static FlowRow Where()
+    {
+        return new FlowRow
+        {
+            Margin = new Thickness(0, 6, 0, 0),
+            Children =
+            {
+                On(Strings.T("On Android *Menu*"), FluentIcons.Small.MoreVertical),
+                On(Strings.T("On an iPhone *Settings*"), FluentIcons.Small.Settings),
+            },
+        };
+
+        static StackPanel On(string words, string icon) => new()
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 7,
+            Margin = new Thickness(0, 0, 10, 0),
+            Children = { Told(words, 13, second: true), KeyCaps.Cap(FluentIcons.MakeSmall(icon, 14), 24, 4) },
+        };
+    }
+
+    private static TextBlock Told(string words, double size = 15, bool second = false)
+    {
+        TextBlock block = InfoPieces.Words("", size, second: second);
         block.TextWrapping = TextWrapping.Wrap;
         string[] parts = words.Split('*');
         for (int part = 0; part < parts.Length; part++)
