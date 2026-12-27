@@ -1,4 +1,4 @@
-/// English and Turkish UI strings for WinZap Setup & Uninstall.
+/// The words of WinZap Setup & Uninstall, in the languages the app is in.
 #[derive(Clone, Copy)]
 pub struct Strings {
     pub window_title_install: &'static str,
@@ -108,14 +108,52 @@ const TR: Strings = Strings {
     no_payload_error: "Bu kurulum dosyasının içinde kurulum verisi bulunamadı.",
 };
 
+const DE: Strings = Strings {
+    window_title_install: "WinZap-Installation",
+    window_title_update: "WinZap aktualisieren",
+    window_title_uninstall: "WinZap deinstallieren",
+    subtitle_install: "Schneller, nativer WhatsApp-Client für Windows",
+    subtitle_update: "Deine Chats, Medien und Einstellungen bleiben erhalten",
+    subtitle_uninstall: "WinZap von diesem PC entfernen",
+    desktop_shortcut: "Desktopverknüpfung",
+    desktop_shortcut_desc: "WinZap-Symbol auf dem Desktop ablegen",
+    start_with_windows: "Mit Windows starten",
+    start_with_windows_desc: "WinZap beim Anmelden automatisch starten",
+    customize_folder: "Installationsordner",
+    browse: "Durchsuchen…",
+    install_btn: "Installieren",
+    update_btn: "Aktualisieren",
+    uninstall_btn: "Deinstallieren",
+    cancel_btn: "Abbrechen",
+    launch_btn: "WinZap starten",
+    close_btn: "Schließen",
+    keep_data: "Chats und Einstellungen behalten",
+    keep_data_desc: "Nachrichten, Medien und die Verknüpfung für später aufheben",
+    status_closing: "WinZap wird geschlossen…",
+    status_extracting: "Dateien werden installiert…",
+    status_finishing: "Verknüpfungen werden erstellt…",
+    status_removing: "WinZap wird entfernt…",
+    done_installed_title: "WinZap ist bereit",
+    done_updated_title: "WinZap wurde aktualisiert",
+    done_uninstalled_title: "WinZap wurde entfernt",
+    done_installed_sub: "Du kannst sofort loschatten.",
+    done_uninstalled_kept: "Deine Chats und Einstellungen liegen weiterhin in AppData.",
+    done_uninstalled_wiped: "Alle Dateien, Chats und lokalen Daten wurden gelöscht.",
+    error_title: "Etwas ist schiefgegangen",
+    error_old_kept: "Deine bisherige Version ist noch da.",
+    no_payload_error: "In dieser Setup-Datei wurden keine Installationsdateien gefunden.",
+};
+
 pub fn detect() -> Strings {
     #[cfg(windows)]
     {
         use windows::Win32::Globalization::GetUserDefaultUILanguage;
         let lang_id = unsafe { GetUserDefaultUILanguage() };
-        // Primary language ID for Turkish is 0x1F (LANG_TURKISH).
-        if (lang_id & 0x03FF) == 0x1F {
-            return TR;
+        // The primary language, whatever the country (LANG_GERMAN and so on).
+        match lang_id & 0x03FF {
+            0x07 => return DE,
+            0x1F => return TR,
+            _ => {}
         }
     }
     EN

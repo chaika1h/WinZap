@@ -25,6 +25,7 @@ internal static partial class Strings
     [
         ("", "System default"),
         ("en", "English"),
+        ("de", "Deutsch"),
         ("tr", "Türkçe"),
     ];
 
@@ -33,6 +34,7 @@ internal static partial class Strings
     /// live in files of their own, made in no set order).</summary>
     private static Dictionary<string, string>? TableOf(string code) => code switch
     {
+        "de" => German,
         "tr" => Turkish,
         _ => null,
     };
@@ -40,6 +42,7 @@ internal static partial class Strings
     /// <summary>What WhatsApp calls kinds of businesses, in a language.</summary>
     private static Dictionary<string, string>? CategoriesOf(string code) => code switch
     {
+        "de" => GermanBusinessCategories,
         "tr" => TurkishBusinessCategories,
         _ => null,
     };
@@ -47,6 +50,7 @@ internal static partial class Strings
     /// <summary>Where a language's days, months and numbers are taken from.</summary>
     private static string CultureOf(string code) => code switch
     {
+        "de" => "de-DE",
         "tr" => "tr-TR",
         _ => "en-US",
     };
@@ -55,6 +59,7 @@ internal static partial class Strings
     /// May 2023" and "5. Mai 2023".</summary>
     public static string Dates(string pattern) => Current switch
     {
+        "de" => pattern.Replace("d M", "d. M"),
         _ => pattern,
     };
 

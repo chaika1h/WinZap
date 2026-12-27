@@ -1,6 +1,6 @@
 # Adding a language
 
-WinZap is written in English and translated into Turkish. This is all there is to do for another language, in the order it is easiest done in. German (`de`) stands for the new one here.
+WinZap is written in English and translated into the languages in `Strings.Languages`. This is all there is to do for another one, in the order it is easiest done in. Italian (`it`) stands for the new one here.
 
 ## Before starting
 
@@ -10,38 +10,35 @@ WinZap is written in English and translated into Turkish. This is all there is t
 
 ## The app's words
 
-- [ ] `app/Strings.cs`: the language in `Languages`, its table in `TableOf`, and its culture in `Use`, where it is Turkish or else American English today. Days, months and numbers come from the culture.
-- [ ] `app/Strings.German.cs`: the first table of `Strings.Turkish.cs`, with the same English keys.
-- [ ] The second table there, the business categories, in a table of its own. `BusinessCategory` in `Strings.cs` looks only in the Turkish one today.
-- [ ] `python tools/languages.py` finds nothing missing, nothing there twice, and the same `{0}` and `*bold*` in both.
+- [ ] `app/Strings.Italian.cs`: the two tables of `Strings.Turkish.cs`, with the same English keys. The second is what kinds of businesses are called.
+- [ ] `app/Strings.cs`: the language in `Languages`, its tables in `TableOf` and `CategoriesOf`, the culture its days, months and numbers come from in `CultureOf`, and in `Dates` how a date is put together, where it isn't "5 May 2023".
+- [ ] `python tools/languages.py` finds nothing missing, nothing there twice, and the same `{0}` and `*bold*` in all.
 
 While translating:
 
 - What WhatsApp has a name for is called what WhatsApp calls it on a phone in that language (*Linked devices*, *View once*), and what Windows has a name for, what Windows calls it. People look for that very word.
-- One way to speak to people all through (Turkish says "siz").
-- `Video|call` is "Video" where it is said of a call. The part after the line is not shown.
+- One way to speak to people all through, WhatsApp's: Turkish says "siz", German "du".
+- `Video|call` is "Video" where it is said of a call. The part after the line is not shown. `{0} joined|several` is for "Ada and Bora joined".
 - Some sentences are put together from two: those that begin or end with a space, and "You can update your {0} in Settings." with "default message timer" in it. Read them as one.
 - The words in lower case that no one sees ("blue ticks", "disk space clean") are what a setting is found by. Write what people would type, rather than a translation.
 
 ## What isn't in the table
 
-These ask whether the language is Turkish, so another one falls back to English in them until it is added:
-
-- [ ] The groups' notices ("Ada added Bora"): `TurkishNotices` and `JoinedInTurkish` in `Strings.cs`. The archive keeps them in English and they are translated as they are shown, never in the engine.
-- [ ] Albums and labels with more after them ("🎤 Voice message (0:07)"): `TurkishAlbums` and `MediaLabel` in `Strings.cs`.
-- [ ] "Created in May 2023": `Format.InMonth`, for languages that put an ending on the year or the month.
-- [ ] How long a chat is muted, with capitals as WhatsApp has them: `MuteLength` in `MainWindow.Communities.cs`.
+- [ ] "Created in May 2023": `Format.InMonth`, for a language that puts an ending on the year or the month, as Turkish does.
+- [ ] How long a chat is muted, with capitals as WhatsApp has them: `MuteLength` in `MainWindow.Communities.cs`, where it is so in Turkish.
 - [ ] `LinkSite.cs` takes the name and the words out of a post's title as Instagram and X write it, in English and Turkish. Worth adding if they write it in another way.
+
+The groups' notices ("Ada added Bora") are in the table with everything else. The archive keeps them in English and they are translated as they are shown, never in the engine.
 
 ## Emoji and countries
 
-- [ ] `app/Assets/Emoji/de.tsv`, from Unicode CLDR and made as `tr.tsv` is. Emoji are found by it, and the countries of the phone number box are called what their flags are called in it.
+- [ ] `app/Assets/Emoji/it.tsv`, from Unicode CLDR and made as `tr.tsv` is. Emoji are found by it, and the countries of the phone number box are called what their flags are called in it.
 
 ## The installer and the releases
 
 - [ ] `installer/src/i18n.rs`: its words, and the number Windows has for the language in `detect`.
-- [ ] `docs/releases/<version>.de.md` with each release from then on. The build takes it by its name, and WinZap shows it when it offers the update.
-- [ ] The README, where it names the languages: the interface, and the emoji's names in the table of what WinZap uses.
+- [ ] `docs/releases/<version>.it.md` with each release from then on. The build takes it by its name, and WinZap shows it when it offers the update.
+- [ ] The README, where it names the languages.
 
 Turning voice messages into text is another matter: each language there is a model of its own to download (`VoiceTranscriber.cs`), and a new one is the owner's decision.
 

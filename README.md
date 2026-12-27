@@ -79,7 +79,7 @@ WinZap links to your phone as WhatsApp Web does, and then works as a Windows app
 
 ### At home in Windows
 - Notifications you can answer from, the tray, a badge and your chats on the taskbar icon, and Windows' own spell checking in several languages at once.
-- Light and dark, an accent colour of your own, zoom, and the interface in English and Turkish.
+- Light and dark, an accent colour of your own, zoom, and the interface in English, German and Turkish.
 - An encrypted backup of the whole archive, to a file.
 
 <details>
@@ -212,7 +212,7 @@ WinZap stands on the work of these projects. Each keeps its own license.
 | [Kroko-ASR](https://huggingface.co/Banafo/Kroko-ASR), community model | English speech (downloaded) | CC BY-SA |
 | [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) | Most of the icons | MIT |
 | [Noto Emoji](https://github.com/googlefonts/noto-emoji) | The 3D emoji | OFL-1.1 |
-| [Unicode CLDR](https://cldr.unicode.org) | The emoji's names, in English and Turkish | Unicode-3.0 |
+| [Unicode CLDR](https://cldr.unicode.org) | The emoji's names, in every language WinZap is in | Unicode-3.0 |
 | [ZapFast](https://github.com/crmne/zapfast), with [Lucide](https://lucide.dev) icons | The doodles behind a chat | MIT, ISC |
 
 Many smaller Rust crates are in the engine too. All that comes with WinZap, and the words of each license, is in [THIRD-PARTY-NOTICES.txt](app/Assets/THIRD-PARTY-NOTICES.txt), which is installed with it (**Settings › About WinZap › Open source licenses**).
