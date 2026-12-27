@@ -76,6 +76,7 @@ public sealed partial class GifPlayer : DependencyObject
     /// into view again gets another.</summary>
     public static void LetGo()
     {
+        s_unseen?.Stop();
         Waiting.Clear();
         foreach (Playing state in Active.ToList())
         {

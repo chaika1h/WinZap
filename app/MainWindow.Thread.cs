@@ -102,6 +102,20 @@ public sealed partial class MainWindow
         _threadChat = _threadFor = "";
     }
 
+    /// <summary>Out of sight: the thread's rows go, its drafts stay.</summary>
+    private void DropThread()
+    {
+        if (_threadPane is null)
+        {
+            return;
+        }
+        HideThreadPane();
+        Motion.Cancel(_threadPane);
+        _threadPane.Visibility = Visibility.Collapsed;
+        EmptyThread();
+        _threadChat = _threadFor = "";
+    }
+
     private void EmptyThread()
     {
         _threadRows.Children.Clear();

@@ -185,14 +185,26 @@ public sealed partial class MainWindow
             return;
         }
         ItemsPanelTemplate own = MessageList.ItemsPanel;
-        Visibility shown = ConversationView.Visibility;
-        // Hidden, it isn't laid out.
-        ConversationView.Visibility = Visibility.Visible;
-        MessageList.ClearValue(ItemsControl.ItemsPanelProperty);
-        MessageList.UpdateLayout();
-        MessageList.ItemsPanel = own;
-        MessageList.UpdateLayout();
-        ConversationView.Visibility = shown;
+        Visibility chatView = ChatView.Visibility;
+        Visibility chatColumn = ChatColumn.Visibility;
+        Visibility conversation = ConversationView.Visibility;
+        try
+        {
+            // Hidden (or under a hidden pane, as in Calls/Settings or narrow mode), it isn't laid out.
+            ChatView.Visibility = Visibility.Visible;
+            ChatColumn.Visibility = Visibility.Visible;
+            ConversationView.Visibility = Visibility.Visible;
+            MessageList.ClearValue(ItemsControl.ItemsPanelProperty);
+            MessageList.UpdateLayout();
+            MessageList.ItemsPanel = own;
+            MessageList.UpdateLayout();
+        }
+        finally
+        {
+            ConversationView.Visibility = conversation;
+            ChatColumn.Visibility = chatColumn;
+            ChatView.Visibility = chatView;
+        }
         WatchRows();
     }
 

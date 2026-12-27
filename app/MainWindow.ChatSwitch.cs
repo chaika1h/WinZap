@@ -52,6 +52,7 @@ public sealed partial class MainWindow
         ApplyChatTheme();
         SettleTypingRoom();
         StopRowSlide();
+        GifPlayer.LetGo();
         FollowingRows.CatchUp(ShownMessages, Messages);
         InvalidateNearRows();
         RestartSettling();

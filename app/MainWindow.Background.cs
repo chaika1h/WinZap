@@ -159,6 +159,7 @@ public sealed partial class MainWindow
             CloseChat();
         }
         DropStickerCard();
+        DropThread();
         DropKeptChats();
         ClearDetailsCache();
         ClearStripCache();

@@ -1034,6 +1034,8 @@ public sealed partial class MainWindow : Window
         EndSelect();
         HideMessageInfo();
         HideDetails();
+        HideThreadPane();
+        HideMediaPane(backToInfo: false);
         DropStickerCard();
         // What plays in it, or was to once it came, goes with it.
         StopNote();
