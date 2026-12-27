@@ -91,6 +91,7 @@ internal sealed class LinkCard
         _lead.Margin = new Thickness(0, 14, 0, 0);
 
         Grid head = InfoPieces.Columns(14, (Logo.Make(40), false), (_title, true));
+        head.Padding = new Thickness(0);
         foreach (GridLength height in new[] { GridLength.Auto, GridLength.Auto, GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto })
         {
             _left.RowDefinitions.Add(new RowDefinition { Height = height });
@@ -445,13 +446,12 @@ internal sealed class LinkCard
         {
             bool last = place == steps.Length - 1;
             TextBlock number = InfoPieces.Words((place + 1).ToString(CultureInfo.CurrentCulture), 13, strong: true);
-            number.Foreground = Theme.Brush("AccentTextFillColorPrimaryBrush");
             number.HorizontalAlignment = HorizontalAlignment.Center;
             var mark = new Grid
             {
                 Width = 28,
                 RowDefinitions = { new RowDefinition { Height = GridLength.Auto }, new RowDefinition() },
-                Children = { new Border { Width = 28, Height = 28, CornerRadius = new CornerRadius(14), Background = AccentTint.Fill, Child = number } },
+                Children = { new Border { Width = 28, Height = 28, CornerRadius = new CornerRadius(14), Background = Ground, Child = number } },
             };
             if (!last)
             {
@@ -473,9 +473,24 @@ internal sealed class LinkCard
                 under.Margin = new Thickness(0, 2, 0, 0);
                 words.Children.Add(under);
             }
-            all.Children.Add(InfoPieces.Columns(14, (mark, false), (words, true)));
+            all.Children.Add(Beside(mark, words));
+            // Down to the next one's, for the line between the two.
+            mark.VerticalAlignment = VerticalAlignment.Stretch;
         }
         return all;
+    }
+
+    /// <summary>What a number or a sign lies on: a shade of the accent that
+    /// the theme's own text is read on, whatever the accent is.</summary>
+    private static Brush Ground => AccentTint.Heat(AccentTint.HeatLevels);
+
+    /// <summary>A mark and what it is about, both from the top down.</summary>
+    private static Grid Beside(FrameworkElement mark, FrameworkElement words)
+    {
+        Grid line = InfoPieces.Columns(14, (mark, false), (words, true));
+        line.Padding = new Thickness(0);
+        mark.VerticalAlignment = words.VerticalAlignment = VerticalAlignment.Top;
+        return line;
     }
 
     private static TextBlock Told(string words)
@@ -547,7 +562,7 @@ internal sealed class LinkCard
         {
             mark.HorizontalAlignment = HorizontalAlignment.Center;
             mark.VerticalAlignment = VerticalAlignment.Center;
-            var place = new Grid { Width = 24, Height = 24, VerticalAlignment = VerticalAlignment.Top, Children = { mark } };
+            var place = new Grid { Width = 24, Height = 24, Children = { mark } };
             var words = new StackPanel { Children = { InfoPieces.Words(word, 15, second: under.Length > 0) } };
             if (under.Length > 0)
             {
@@ -555,7 +570,7 @@ internal sealed class LinkCard
                 more.TextWrapping = TextWrapping.Wrap;
                 words.Children.Add(more);
             }
-            Grid stage = InfoPieces.Columns(14, (place, false), (words, true));
+            Grid stage = Beside(place, words);
             stage.Padding = new Thickness(0, 9, 0, 9);
             return stage;
         }
@@ -706,7 +721,7 @@ internal sealed class LinkCard
 
     private static Border Round(string icon)
     {
-        FrameworkElement sign = FluentIcons.Make(icon, 28, Theme.Brush("AccentTextFillColorPrimaryBrush"));
+        FrameworkElement sign = FluentIcons.Make(icon, 28);
         sign.HorizontalAlignment = HorizontalAlignment.Center;
         return new Border
         {
@@ -715,7 +730,7 @@ internal sealed class LinkCard
             CornerRadius = new CornerRadius(28),
             Margin = new Thickness(0, 0, 0, 8),
             HorizontalAlignment = HorizontalAlignment.Center,
-            Background = AccentTint.Fill,
+            Background = Ground,
             Child = sign,
         };
     }
