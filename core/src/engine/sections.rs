@@ -1711,7 +1711,7 @@ impl Engine {
     /// id (`@lid`) against the library's LID/PN cache and a live usync lookup,
     /// moving them under their phone number once WhatsApp reveals it.
     pub(super) fn reconcile_lid_chats(&mut self) {
-        if self.lids_reconciled || self.client.is_none() {
+        if self.lids_reconciled || self.client.is_none() || self.store.is_empty() {
             return;
         }
         self.lids_reconciled = true;
@@ -1808,7 +1808,7 @@ impl Engine {
     /// badges (`verified_level="high"`) for recent person chats plus any chats
     /// still known only by their number.
     pub(super) fn name_businesses(&mut self) {
-        if self.businesses_named || self.client.is_none() {
+        if self.businesses_named || self.client.is_none() || self.store.is_empty() {
             return;
         }
         self.businesses_named = true;

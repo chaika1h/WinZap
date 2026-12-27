@@ -185,11 +185,13 @@ impl Engine {
 
     /// One slice of a chunk of the history WhatsApp sends after linking
     /// (see [`split_history`]): `last` for the chunk's last slice, which
-    /// settles the pins seen across all of them. Returns the chats that got
-    /// messages from it.
-    pub(super) fn history(&mut self, history: &wa::HistorySync, last: bool) -> Vec<String> {
+    /// settles the pins seen across all of them. Returns `(chats_filled, saw_group_create)`.
+    pub(super) fn history(&mut self, history: &wa::HistorySync, last: bool) -> (Vec<String>, bool) {
         let mut filled: Vec<String> = Vec::new();
+        let mut saw_group_create = false;
         let mut settled_groups: Vec<(String, String)> = Vec::new();
+        let mut seen_push_names: HashMap<String, String> = HashMap::new();
+        let mut person_names: HashMap<String, String> = HashMap::new();
         let _ = self.store.begin();
         // The newest pin or unpin seen in each chat: (when, what and until),
         // kept from slice to slice of the chunk.
@@ -271,15 +273,14 @@ impl Engine {
                     }
                 }
             }
-            let _ = self.store.touch_chat(
-                &chat,
-                conversation.name.as_deref(),
-                conversation
-                    .conversation_timestamp
-                    .or(conversation.last_msg_timestamp)
-                    .unwrap_or(0) as i64,
-                0,
-            );
+            let conv_ts = conversation
+                .conversation_timestamp
+                .or(conversation.last_msg_timestamp)
+                .unwrap_or(0) as i64;
+            let mut max_ts = conv_ts;
+            let _ = self
+                .store
+                .touch_chat(&chat, conversation.name.as_deref(), conv_ts, 0);
             if let Some(unread) = conversation.unread_count {
                 let _ = self.store.set_unread(&chat, unread);
             }
@@ -411,6 +412,11 @@ impl Engine {
                     // A group notice ("X added Y"): kept as a line of its own.
                     if let Some(text) = self.describe_notice(web, is_group) {
                         let ts = web.message_timestamp.unwrap_or(0) as i64;
+                        if web.message_stub_type
+                            == Some(wa::web_message_info::StubType::GROUP_CREATE)
+                        {
+                            saw_group_create = true;
+                        }
                         let notice = Message {
                             id: id.clone(),
                             chat: chat.clone(),
@@ -420,7 +426,7 @@ impl Engine {
                             ..Message::default()
                         };
                         let _ = self.store.add_message(&notice);
-                        let _ = self.store.touch_chat(&chat, None, ts, 0);
+                        max_ts = max_ts.max(ts);
                         if web.message_stub_type
                             == Some(wa::web_message_info::StubType::CHANGE_EPHEMERAL_SETTING)
                         {
@@ -463,7 +469,7 @@ impl Engine {
                         ..Message::default()
                     };
                     let _ = self.store.add_message(&notice);
-                    let _ = self.store.touch_chat(&chat, None, ts, 0);
+                    max_ts = max_ts.max(ts);
                     let _ = self.store.set_ephemeral_since(&chat, ts);
                     continue;
                 }
@@ -542,7 +548,11 @@ impl Engine {
                 };
                 let push_name = web.push_name.as_deref().unwrap_or("");
                 if !sender.is_empty() && !push_name.is_empty() {
-                    let _ = self.store.set_name(&sender, push_name);
+                    if seen_push_names.get(&sender).map(String::as_str) != Some(push_name) {
+                        let _ = self.store.set_name(&sender, push_name);
+                        seen_push_names.insert(sender.clone(), push_name.to_owned());
+                        person_names.remove(&sender);
+                    }
                 }
                 // A business's message carries its verified name.
                 if let Some(verified) = web
@@ -553,12 +563,19 @@ impl Engine {
                     && !sender.is_empty()
                     && !from_me
                 {
-                    let _ = self.store.set_name(&sender, verified);
+                    if seen_push_names.get(&sender).map(String::as_str) != Some(verified) {
+                        let _ = self.store.set_name(&sender, verified);
+                        seen_push_names.insert(sender.clone(), verified.to_owned());
+                        person_names.remove(&sender);
+                    }
                 }
                 let sender_name = if sender.is_empty() {
                     String::new()
                 } else {
-                    self.store.person_name(&sender)
+                    person_names
+                        .entry(sender.clone())
+                        .or_insert_with(|| self.store.person_name(&sender))
+                        .clone()
                 };
                 let ts = web.message_timestamp.unwrap_or(0) as i64;
                 let mut message = Message {
@@ -665,7 +682,7 @@ impl Engine {
                 if !added && message.starred {
                     let _ = self.store.star_from_history(&chat, id);
                 }
-                let _ = self.store.touch_chat(&chat, None, ts, 0);
+                max_ts = max_ts.max(ts);
                 // Who got and read one of ours, for Message info.
                 if from_me {
                     let mut got_receipt = false;
@@ -697,6 +714,9 @@ impl Engine {
                     }
                 }
             }
+            if max_ts > conv_ts {
+                let _ = self.store.touch_chat(&chat, None, max_ts, 0);
+            }
             // Calls filed before the timer was known go as its messages do,
             // after any CHANGE_EPHEMERAL_SETTING messages above set `since`.
             if time_calls_seconds > 0 {
@@ -710,7 +730,7 @@ impl Engine {
             for (chat, id) in settled_groups {
                 self.settle_group_status(&chat, &id);
             }
-            return filled;
+            return (filled, saw_group_create);
         }
         for (chat, (_, pin)) in pins {
             match pin {
@@ -725,7 +745,7 @@ impl Engine {
         for (chat, id) in settled_groups {
             self.settle_group_status(&chat, &id);
         }
-        filled
+        (filled, saw_group_create)
     }
 }
 
@@ -813,7 +833,7 @@ mod tests {
             conversation.id = chat.to_owned();
             conversation.end_of_history_transfer_type = end;
             history.conversations.push(conversation);
-            let filled = engine.history(&history, true);
+            let (filled, _) = engine.history(&history, true);
             (
                 engine.store.history_whole(chat),
                 engine.nothing_older(chat, &filled),
@@ -931,5 +951,66 @@ mod tests {
             engine.store.alias("100000000000009@lid").as_deref(),
             Some("905551112299@s.whatsapp.net")
         );
+    }
+
+    #[test]
+    fn history_slice_updates_max_ts_and_tracks_group_create() {
+        let mut engine = engine();
+        let chat = "905551112277@s.whatsapp.net";
+        let make_text = |id: &str, ts: u64, body: &str| {
+            let mut key = wa::MessageKey::default();
+            key.remote_jid = Some(chat.to_owned());
+            key.id = Some(id.to_owned());
+            key.from_me = Some(false);
+            let mut msg = wa::Message::default();
+            msg.conversation = Some(body.to_owned());
+            let mut info = wa::WebMessageInfo::default();
+            info.key = whatsapp_rust::waproto::protobuf::MessageField::some(key);
+            info.message = whatsapp_rust::waproto::protobuf::MessageField::some(msg);
+            info.message_timestamp = Some(ts);
+            info.push_name = Some("Deniz".to_owned());
+            let mut wrap = wa::HistorySyncMsg::default();
+            wrap.message = whatsapp_rust::waproto::protobuf::MessageField::some(info);
+            wrap
+        };
+
+        let mut conv = wa::Conversation::default();
+        conv.id = chat.to_owned();
+        conv.conversation_timestamp = Some(100);
+        conv.messages = vec![
+            make_text("m1", 120, "first"),
+            make_text("m2", 250, "latest"),
+            make_text("m3", 180, "middle"),
+        ];
+        let mut history = wa::HistorySync::default();
+        history.conversations.push(conv);
+
+        let (filled, saw_group_create) = engine.history(&history, true);
+        assert_eq!(filled, vec![chat.to_owned()]);
+        assert!(!saw_group_create);
+        let chats = engine.store.chats().unwrap();
+        let stored = chats.iter().find(|c| c.id == chat).unwrap();
+        assert_eq!(stored.last_ts, 250);
+        assert_eq!(engine.store.name(chat).as_deref(), Some("Deniz"));
+
+        // A slice containing a GROUP_CREATE stub reports saw_group_create = true.
+        let group = "120363000000077@g.us";
+        let mut key = wa::MessageKey::default();
+        key.remote_jid = Some(group.to_owned());
+        key.id = Some("g-create".to_owned());
+        let mut info = wa::WebMessageInfo::default();
+        info.key = whatsapp_rust::waproto::protobuf::MessageField::some(key);
+        info.message_timestamp = Some(300);
+        info.message_stub_type = Some(wa::web_message_info::StubType::GROUP_CREATE);
+        let mut wrap = wa::HistorySyncMsg::default();
+        wrap.message = whatsapp_rust::waproto::protobuf::MessageField::some(info);
+        let mut gconv = wa::Conversation::default();
+        gconv.id = group.to_owned();
+        gconv.messages.push(wrap);
+        let mut ghistory = wa::HistorySync::default();
+        ghistory.conversations.push(gconv);
+
+        let (_, saw_create) = engine.history(&ghistory, true);
+        assert!(saw_create);
     }
 }

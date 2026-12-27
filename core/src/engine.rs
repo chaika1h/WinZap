@@ -42,7 +42,7 @@ mod sticker_sound;
 mod sticker_twins;
 mod voice;
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -1316,6 +1316,12 @@ enum Event<'a> {
         id: &'a str,
         percent: u8,
     },
+    /// How much of a photo, video, audio or file has downloaded (0–99).
+    Downloading {
+        chat: &'a str,
+        id: &'a str,
+        percent: u8,
+    },
     /// One of our messages was delivered (2) or read (3).
     Tick {
         chat: &'a str,
@@ -1644,6 +1650,12 @@ enum Input {
         id: String,
         percent: u8,
     },
+    /// How much of a photo, video, audio or file being fetched has downloaded.
+    Downloading {
+        chat: String,
+        id: String,
+        percent: u8,
+    },
     /// An optimistic send failed: drop the pending bubble and show the error.
     SendFailed {
         chat: String,
@@ -1778,13 +1790,6 @@ enum Input {
         chat: String,
         seconds: u32,
         id: Option<String>,
-    },
-    /// A slice of a history chunk to store (see `history::split_history`).
-    HistorySlice {
-        slice: Box<wa::HistorySync>,
-        last: bool,
-        /// The request of ours it answers, if any.
-        request: Option<String>,
     },
     /// A transient `fetch_message_history` error while catching up a chat.
     CatchUpFailed {
@@ -2191,6 +2196,48 @@ struct Engine {
     conn_op_gen: Arc<std::sync::atomic::AtomicU64>,
     /// Queue state for live `<receipt type="read"|"read-self">` retries.
     read_receipt_sync: ReadSync,
+    /// Compressed history sync payloads awaiting off-loop decode (one chunk at a time
+    /// so peak memory stays small and interactive traffic is never starved).
+    history_pending: VecDeque<PendingHistory>,
+    /// Slices of the single currently decoded history chunk, drained at lowest priority.
+    history_slices: VecDeque<HistorySliceItem>,
+    /// True while a single `PendingHistory` chunk is inflating/decoding off-loop.
+    history_decoding: bool,
+    /// Whether any slice in the current chunk inserted a `GROUP_CREATE` notice.
+    history_saw_group_create: bool,
+    /// Bumped on logout so in-flight decodes from a previous account are dropped.
+    history_gen: u64,
+    /// True when WhatsApp reported 100% on a recent/full chunk while more
+    /// local slices or chunks were still queued, so 100% is emitted once idle.
+    history_progress_stage: Option<&'static str>,
+    history_saw_100: bool,
+    history_decoded_tx: mpsc::UnboundedSender<DecodedHistory>,
+    history_decoded_rx: Option<mpsc::UnboundedReceiver<DecodedHistory>>,
+}
+
+/// A compressed history chunk queued for one-at-a-time off-loop decode.
+struct PendingHistory {
+    lazy: wa_events::LazyHistorySync,
+    request: Option<String>,
+    generation: u64,
+}
+
+/// One decoded history chunk already cut into slices off the main loop.
+struct DecodedHistory {
+    slices: Vec<wa::HistorySync>,
+    request: Option<String>,
+    sync_type: Option<wa::history_sync::HistorySyncType>,
+    progress: Option<u32>,
+    generation: u64,
+}
+
+/// One slice of the currently active history chunk, drained at lowest priority.
+struct HistorySliceItem {
+    slice: Box<wa::HistorySync>,
+    last: bool,
+    request: Option<String>,
+    sync_type: Option<wa::history_sync::HistorySyncType>,
+    progress: Option<u32>,
 }
 
 /// Pictures downloaded at the same time.
@@ -2202,9 +2249,9 @@ struct Engine {
 const AROUND_BEFORE: u32 = 60;
 const AROUND_AFTER: u32 = 60;
 const HISTORY_SLICE: usize = 400;
-/// Media downloads at once: few enough that flicking through chats doesn't
-/// fill the line with pictures nobody stays to see.
-const MEDIA_DOWNLOADS: usize = 6;
+/// Media downloads at once: wide enough that an album and surrounding photos
+/// finish together without stalling on slow peers.
+const MEDIA_DOWNLOADS: usize = 8;
 /// Previews are small; they have their own lane, so they never wait
 /// behind whole photos and videos.
 const THUMB_DOWNLOADS: usize = 8;
@@ -2310,6 +2357,7 @@ impl Engine {
         urgent: mpsc::UnboundedSender<Input>,
     ) -> Self {
         let sticker_twins = sticker_twins::kept_twins(&store);
+        let (history_decoded_tx, history_decoded_rx) = mpsc::unbounded_channel();
         Engine {
             urgent,
             saved_first: HashSet::new(),
@@ -2386,6 +2434,15 @@ impl Engine {
             conn_op_lock: Arc::new(tokio::sync::Mutex::new(())),
             conn_op_gen: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             read_receipt_sync: ReadSync::default(),
+            history_pending: VecDeque::new(),
+            history_slices: VecDeque::new(),
+            history_decoding: false,
+            history_saw_group_create: false,
+            history_gen: 0,
+            history_progress_stage: None,
+            history_saw_100: false,
+            history_decoded_tx,
+            history_decoded_rx: Some(history_decoded_rx),
         }
     }
 
@@ -2395,11 +2452,17 @@ impl Engine {
         mut urgent: mpsc::UnboundedReceiver<Input>,
         mut inputs: mpsc::UnboundedReceiver<Input>,
     ) {
+        let Some(mut history_rx) = self.history_decoded_rx.take() else {
+            return;
+        };
         loop {
-            // What the interface asks for comes first, then what WhatsApp
-            // sent: messages are in the archive (and the server told they
-            // arrived) before background work (history slices, downloads
-            // finishing, the minute's checks) has its turn.
+            // Strict priority order:
+            // 1. UI commands (open chat, scroll, send, media/details request)
+            // 2. Live WhatsApp events (messages, calls, receipts)
+            // 3. Interactive task completions (media, avatars, details, calls)
+            // 4. Newly decoded history chunk ready for slicing
+            // 5. One slice of bulk history import (never starves media/UI)
+            let has_history_slice = !self.history_slices.is_empty();
             let input = tokio::select! {
                 biased;
                 command = commands.recv() => match command {
@@ -2409,6 +2472,14 @@ impl Engine {
                 },
                 Some(input) = urgent.recv() => input,
                 Some(input) = inputs.recv() => input,
+                Some(decoded) = history_rx.recv() => {
+                    self.on_history_decoded(decoded);
+                    continue;
+                }
+                _ = std::future::ready(()), if has_history_slice => {
+                    self.process_next_history_slice();
+                    continue;
+                }
             };
             match input {
                 Input::Command(command) => self.command(command).await,
@@ -2456,6 +2527,16 @@ impl Engine {
                         });
                     }
                 }
+                Input::Downloading { chat, id, percent } => {
+                    // Only while the download is still in flight (never after MediaDone).
+                    if self.media_in_flight.contains(&(chat.clone(), id.clone())) {
+                        self.emit.emit(&Event::Downloading {
+                            chat: &chat,
+                            id: &id,
+                            percent,
+                        });
+                    }
+                }
                 Input::SendFailed { chat, id, error } => {
                     // Kept in the log, so a send a friend reports failing
                     // says why: which chat kind (not which chat) and the
@@ -2487,42 +2568,6 @@ impl Engine {
                     options,
                     ts,
                 } => self.poll_voted(&chat, &poll, &voter, &options, ts),
-                Input::HistorySlice {
-                    slice,
-                    last,
-                    request,
-                } => {
-                    let chats = self.history(&slice, last);
-                    for chat in chats {
-                        if !self.history_filled.contains(&chat) {
-                            self.history_filled.push(chat);
-                        }
-                    }
-                    if last {
-                        // A group's creation that wasn't ours, in groups we joined.
-                        let _ = self.store.drop_false_creations();
-                        self.invalidate_stickers();
-                        self.emit_chats();
-                        let chats = std::mem::take(&mut self.history_filled);
-                        let caught = self.caught_up(&chats);
-                        let asked = request
-                            .and_then(|request| self.history_asked.remove(&request))
-                            .unwrap_or_default();
-                        if !chats.is_empty() || !asked.is_empty() {
-                            let start = !asked.is_empty() && self.nothing_older(&asked, &chats);
-                            self.emit.emit(&Event::HistoryArrived {
-                                chats,
-                                asked,
-                                start,
-                            });
-                        }
-                        if !caught.is_empty() {
-                            self.emit.emit(&Event::MissedArrived { chats: &caught });
-                        }
-                        // On a fresh link, Connected ran before history populated chats.
-                        self.fetch_group_details();
-                    }
-                }
                 Input::CatchUpFailed { chat, round } => self.catch_up_failed(&chat, round),
                 Input::DeletionsReplayed(ok) => {
                     self.deletions_replaying = false;
@@ -3957,6 +4002,19 @@ impl Engine {
             }
             E::PairSuccess(_) => {
                 self.pairing = false;
+                // Fresh link: whatsapp-rust runs its own Initial App State Sync
+                // across all collections, so skip one-time legacy upgrade replays.
+                for key in [
+                    CONTACTS_REPLAYED,
+                    SETTINGS_REPLAYED,
+                    SETTINGS_REBUILD_TRIED,
+                    DELETIONS_REPLAYED,
+                    STARS_REPLAYED,
+                    CALLS_REPLAYED,
+                    FAVORITE_STICKERS_REPLAYED,
+                ] {
+                    let _ = self.store.set_meta(key, "1");
+                }
                 self.status("connecting", "Linked. Loading your chats");
             }
             E::Connected(_) => {
@@ -4641,52 +4699,213 @@ impl Engine {
                     self.chats_changed();
                 }
             }
-            E::HistorySync(lazy) => {
-                // Inflating and decoding a history chunk is megabytes of work.
-                let lazy = lazy.clone();
-                let request = lazy.peer_data_request_session_id().map(str::to_owned);
-                let history = tokio::task::spawn_blocking(move || lazy.get().cloned()).await;
-                if let Ok(Some(history)) = history {
-                    log::info!(
-                        "history from the phone: {:?}, {} chats, {} messages",
-                        history.sync_type,
-                        history.conversations.len(),
-                        history
-                            .conversations
-                            .iter()
-                            .map(|chat| chat.messages.len())
-                            .sum::<usize>()
-                    );
-                    // The first sync after linking says how far it is.
-                    use wa::history_sync::HistorySyncType as Sync;
-                    if matches!(
-                        history.sync_type,
-                        Sync::INITIAL_BOOTSTRAP | Sync::RECENT | Sync::FULL
-                    ) && let Some(percent) = history.progress
-                    {
-                        self.emit.emit(&Event::SyncProgress {
-                            percent: percent.min(100),
-                            stage: match history.sync_type {
-                                Sync::INITIAL_BOOTSTRAP => "bootstrap",
-                                Sync::RECENT => "recent",
-                                _ => "full",
-                            },
-                        });
-                    }
-                    // Stored a slice at a time, each its own turn of the loop,
-                    // so what is asked for meanwhile is answered between them.
-                    let slices = history::split_history(history, HISTORY_SLICE);
-                    let count = slices.len();
-                    for (index, slice) in slices.into_iter().enumerate() {
-                        let _ = self.inputs.send(Input::HistorySlice {
-                            slice: Box::new(slice),
-                            last: index + 1 == count,
-                            request: request.clone(),
-                        });
-                    }
-                }
-            }
+            E::HistorySync(lazy) => self.enqueue_history((**lazy).clone()),
             _ => {}
+        }
+    }
+
+    /// Queues a compressed history sync blob for one-at-a-time off-loop decode.
+    /// Initial bootstrap and user-initiated on-demand history jump ahead of
+    /// background bulk chunks.
+    fn enqueue_history(&mut self, lazy: wa_events::LazyHistorySync) {
+        use wa::history_sync::HistorySyncType as Sync;
+        let request = lazy.peer_data_request_session_id().map(str::to_owned);
+        let high_priority = lazy.sync_type() == Sync::INITIAL_BOOTSTRAP as i32
+            || lazy.sync_type() == Sync::ON_DEMAND as i32
+            || request.is_some();
+        let pending = PendingHistory {
+            lazy,
+            request,
+            generation: self.history_gen,
+        };
+        if high_priority {
+            self.history_pending.push_front(pending);
+        } else {
+            self.history_pending.push_back(pending);
+        }
+        self.pump_history_decode();
+    }
+
+    /// Starts decoding the next queued history chunk off the main loop once
+    /// the previous chunk's slices have been drained (at most one decoded chunk
+    /// in RAM at a time).
+    fn pump_history_decode(&mut self) {
+        if self.history_decoding || !self.history_slices.is_empty() {
+            return;
+        }
+        let Some(pending) = self.history_pending.pop_front() else {
+            return;
+        };
+        self.history_decoding = true;
+        let tx = self.history_decoded_tx.clone();
+        tokio::spawn(async move {
+            let decoded = tokio::task::spawn_blocking(move || {
+                let raw = pending.lazy.decompress().ok()?;
+                let history = whatsapp_rust::waproto::codec::history_sync_decode(&raw[..]).ok()?;
+                let sync_type = history.sync_type;
+                let progress = history.progress;
+                let chat_count = history.conversations.len();
+                let msg_count: usize = history
+                    .conversations
+                    .iter()
+                    .map(|chat| chat.messages.len())
+                    .sum();
+                log::info!(
+                    "history from the phone: {:?}, {} chats, {} messages",
+                    sync_type,
+                    chat_count,
+                    msg_count
+                );
+                let slices = history::split_history(history, HISTORY_SLICE);
+                Some(DecodedHistory {
+                    slices,
+                    request: pending.request,
+                    sync_type: Some(sync_type),
+                    progress,
+                    generation: pending.generation,
+                })
+            })
+            .await
+            .ok()
+            .flatten();
+            let result = decoded.unwrap_or(DecodedHistory {
+                slices: Vec::new(),
+                request: None,
+                sync_type: None,
+                progress: None,
+                generation: pending.generation,
+            });
+            let _ = tx.send(result);
+        });
+    }
+
+    fn on_history_decoded(&mut self, decoded: DecodedHistory) {
+        self.history_decoding = false;
+        if decoded.generation != self.history_gen {
+            self.pump_history_decode();
+            return;
+        }
+        let count = decoded.slices.len();
+        if count == 0 {
+            self.pump_history_decode();
+            self.finish_history_progress_if_idle();
+            return;
+        }
+        for (index, slice) in decoded.slices.into_iter().enumerate() {
+            let last = index + 1 == count;
+            self.history_slices.push_back(HistorySliceItem {
+                slice: Box::new(slice),
+                last,
+                request: if last { decoded.request.clone() } else { None },
+                sync_type: decoded.sync_type,
+                progress: decoded.progress,
+            });
+        }
+    }
+
+    fn process_next_history_slice(&mut self) {
+        let Some(item) = self.history_slices.pop_front() else {
+            return;
+        };
+        let (chats, saw_group_create) = self.history(&item.slice, item.last);
+        self.history_saw_group_create |= saw_group_create;
+        for chat in chats {
+            if !self.history_filled.contains(&chat) {
+                self.history_filled.push(chat);
+            }
+        }
+        if !item.last {
+            return;
+        }
+        if self.history_saw_group_create {
+            self.history_saw_group_create = false;
+            // A group's creation that wasn't ours, in groups we joined.
+            let _ = self.store.drop_false_creations();
+        }
+        self.invalidate_stickers();
+        use wa::history_sync::HistorySyncType as Sync;
+        let urgent_list = matches!(
+            item.sync_type,
+            Some(Sync::INITIAL_BOOTSTRAP | Sync::ON_DEMAND)
+        ) || self.history_pending.is_empty();
+        if urgent_list {
+            self.emit_chats();
+        } else {
+            self.chats_changed();
+        }
+        let chats = std::mem::take(&mut self.history_filled);
+        let caught = self.caught_up(&chats);
+        let asked = item
+            .request
+            .and_then(|request| self.history_asked.remove(&request))
+            .unwrap_or_default();
+        if !chats.is_empty() || !asked.is_empty() {
+            let start = !asked.is_empty() && self.nothing_older(&asked, &chats);
+            self.emit.emit(&Event::HistoryArrived {
+                chats,
+                asked,
+                start,
+            });
+        }
+        if !caught.is_empty() {
+            self.emit.emit(&Event::MissedArrived { chats: &caught });
+        }
+        // On a fresh link, Connected ran before history populated chats.
+        self.fetch_group_details();
+        self.reconcile_lid_chats();
+        self.name_businesses();
+
+        // Start decoding the next chunk right away before reporting progress so
+        // `more_pending` accurately reflects whether more chunks remain.
+        self.pump_history_decode();
+        let more_pending = !self.history_pending.is_empty()
+            || self.history_decoding
+            || !self.history_slices.is_empty();
+        if let (Some(sync_type), Some(percent)) = (item.sync_type, item.progress)
+            && matches!(sync_type, Sync::INITIAL_BOOTSTRAP | Sync::RECENT | Sync::FULL)
+        {
+            let stage = match sync_type {
+                Sync::INITIAL_BOOTSTRAP => "bootstrap",
+                Sync::RECENT => "recent",
+                _ => "full",
+            };
+            // Let bootstrap reach 100% right away so the splash closes as soon
+            // as initial chats are stored; cap recent/full at 99% while more
+            // chunks are still queued in SQLite.
+            let shown = if stage != "bootstrap" && percent >= 100 && more_pending {
+                self.history_progress_stage = Some(stage);
+                self.history_saw_100 = true;
+                99
+            } else {
+                if stage != "bootstrap" && percent >= 100 {
+                    self.history_saw_100 = false;
+                    self.history_progress_stage = None;
+                }
+                percent.min(100)
+            };
+            self.emit.emit(&Event::SyncProgress {
+                percent: shown,
+                stage,
+            });
+        }
+        self.finish_history_progress_if_idle();
+    }
+
+    fn finish_history_progress_if_idle(&mut self) {
+        if self.history_decoding
+            || !self.history_pending.is_empty()
+            || !self.history_slices.is_empty()
+        {
+            return;
+        }
+        if self.history_saw_100 {
+            self.history_saw_100 = false;
+            let stage = self.history_progress_stage.take().unwrap_or("full");
+            self.emit.emit(&Event::SyncProgress {
+                percent: 100,
+                stage,
+            });
+            self.emit_chats();
         }
     }
 
@@ -5274,6 +5493,11 @@ impl Engine {
         let inputs = self.inputs.clone();
         let message = message.to_owned();
         tokio::spawn(async move {
+            let progress = Some(media::DownloadProgress {
+                inputs: inputs.clone(),
+                chat: chat.clone(),
+                id: id.clone(),
+            });
             let mut refreshed = None;
             // A dropped connection or a busy server is tried again a few
             // times before the phone is asked to upload it again.
@@ -5286,7 +5510,7 @@ impl Engine {
                 }
                 result = {
                     let _slot = slots.acquire().await;
-                    download_picture(&client, &kind, &media, &data_dir, &chat, &id).await
+                    download_picture(&client, &kind, &media, &data_dir, &chat, &id, progress.clone()).await
                 };
                 match &result {
                     Ok(_) => break,
@@ -5319,7 +5543,7 @@ impl Engine {
                     }
                     result = {
                         let _slot = slots.acquire().await;
-                        download_picture(&client, &kind, &again, &data_dir, &chat, &id).await
+                        download_picture(&client, &kind, &again, &data_dir, &chat, &id, progress.clone()).await
                     };
                     match &result {
                         Ok(_) => {
@@ -5339,7 +5563,7 @@ impl Engine {
                 {
                     result = {
                         let _slot = slots.acquire().await;
-                        download_picture(&client, &kind, &bare, &data_dir, &chat, &id).await
+                        download_picture(&client, &kind, &bare, &data_dir, &chat, &id, progress.clone()).await
                     };
                     if result.is_ok() {
                         log::info!("{kind} {id} downloaded as the phone has it, not as first sent");
@@ -5397,6 +5621,12 @@ impl Engine {
         self.history_pins.clear();
         self.history_filled.clear();
         self.history_asked.clear();
+        self.history_pending.clear();
+        self.history_slices.clear();
+        self.history_saw_group_create = false;
+        self.history_gen = self.history_gen.wrapping_add(1);
+        self.history_progress_stage = None;
+        self.history_saw_100 = false;
         self.common_waiting.clear();
         self.read_elsewhere = ReadElsewhere::default();
         self.played_here.clear();
@@ -6871,6 +7101,121 @@ mod tests {
         text.conversation = Some("hello".into());
         assert_eq!(describe(&text).as_deref(), Some("hello"));
         assert_eq!(describe(&wa::Message::default()), None);
+    }
+
+    #[test]
+    fn history_progress_defers_100_until_local_queue_is_idle() {
+        use std::sync::{Arc, Mutex};
+        use wa::history_sync::HistorySyncType as Sync;
+
+        let events: Arc<Mutex<Vec<serde_json::Value>>> = Arc::new(Mutex::new(Vec::new()));
+        let captured = events.clone();
+        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        let (inputs, _) = mpsc::unbounded_channel();
+        let (urgent, _) = mpsc::unbounded_channel();
+        let key = crate::vault::DbKey::for_tests(17);
+        let emit = Emitter::new(move |json| {
+            if let Ok(value) = serde_json::from_str::<serde_json::Value>(json) {
+                captured.lock().unwrap().push(value);
+            }
+        });
+        let mut engine = Engine::new(std::env::temp_dir(), key, store, emit, inputs, urgent);
+
+        let sync_events = || -> Vec<(u64, String)> {
+            events
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|v| v["type"] == "sync_progress")
+                .map(|v| {
+                    (
+                        v["percent"].as_u64().unwrap(),
+                        v["stage"].as_str().unwrap().to_owned(),
+                    )
+                })
+                .collect()
+        };
+
+        // 1. Bootstrap reports 100% immediately even when another decode is in flight.
+        engine.history_decoding = true;
+        engine.history_slices.push_back(HistorySliceItem {
+            slice: Box::new(wa::HistorySync::default()),
+            last: true,
+            request: None,
+            sync_type: Some(Sync::INITIAL_BOOTSTRAP),
+            progress: Some(100),
+        });
+        engine.process_next_history_slice();
+        assert_eq!(sync_events(), vec![(100, "bootstrap".to_owned())]);
+        assert!(!engine.history_saw_100);
+
+        // 2. FULL reporting 100% while more history work is decoding caps at 99%.
+        engine.history_slices.push_back(HistorySliceItem {
+            slice: Box::new(wa::HistorySync::default()),
+            last: true,
+            request: None,
+            sync_type: Some(Sync::FULL),
+            progress: Some(100),
+        });
+        engine.process_next_history_slice();
+        assert_eq!(
+            sync_events(),
+            vec![(100, "bootstrap".to_owned()), (99, "full".to_owned())]
+        );
+        assert!(engine.history_saw_100);
+
+        // 3. When the trailing chunk finishes with empty slices and queue goes idle, 100% emits.
+        engine.on_history_decoded(DecodedHistory {
+            slices: Vec::new(),
+            request: None,
+            sync_type: None,
+            progress: None,
+            generation: engine.history_gen,
+        });
+        assert_eq!(
+            sync_events(),
+            vec![
+                (100, "bootstrap".to_owned()),
+                (99, "full".to_owned()),
+                (100, "full".to_owned()),
+            ]
+        );
+        assert!(!engine.history_saw_100);
+
+        // 4. Partial progress (<100) going idle does NOT fabricate a 100% event.
+        engine.history_slices.push_back(HistorySliceItem {
+            slice: Box::new(wa::HistorySync::default()),
+            last: true,
+            request: None,
+            sync_type: Some(Sync::RECENT),
+            progress: Some(40),
+        });
+        engine.process_next_history_slice();
+        assert_eq!(
+            sync_events(),
+            vec![
+                (100, "bootstrap".to_owned()),
+                (99, "full".to_owned()),
+                (100, "full".to_owned()),
+                (40, "recent".to_owned()),
+            ]
+        );
+        assert!(!engine.history_saw_100);
+    }
+
+    #[test]
+    fn fresh_link_enrichment_does_not_burn_flags_on_empty_store() {
+        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        let (inputs, _) = mpsc::unbounded_channel();
+        let (urgent, _) = mpsc::unbounded_channel();
+        let key = crate::vault::DbKey::for_tests(19);
+        let emit = Emitter::new(|_| {});
+        let mut engine = Engine::new(std::env::temp_dir(), key, store, emit, inputs, urgent);
+        assert!(engine.store.is_empty());
+        engine.reconcile_lid_chats();
+        engine.name_businesses();
+        assert!(!engine.lids_reconciled);
+        assert!(!engine.businesses_named);
     }
 }
 

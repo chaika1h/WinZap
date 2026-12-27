@@ -1017,6 +1017,8 @@ impl Store {
              WHERE album <> '';
              CREATE INDEX IF NOT EXISTS messages_album_answers ON messages (chat, quote_album)
              WHERE quote_album <> '';
+             CREATE INDEX IF NOT EXISTS calls_by_peer ON calls (peer);
+             CREATE INDEX IF NOT EXISTS group_receipts_by_participant ON group_receipts (participant);
              CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
                  text, caption, file_name,
                  content='messages',
@@ -1126,20 +1128,20 @@ impl Store {
     }
 
     pub fn set_alias(&self, lid: &str, pn: &str) -> Result<()> {
-        self.db.execute(
-            "INSERT INTO aliases (lid, pn) VALUES (?1, ?2)
-             ON CONFLICT (lid) DO UPDATE SET pn = excluded.pn",
-            params![lid, pn],
-        )?;
+        self.db
+            .prepare_cached(
+                "INSERT INTO aliases (lid, pn) VALUES (?1, ?2)
+                 ON CONFLICT (lid) DO UPDATE SET pn = excluded.pn
+                 WHERE pn <> excluded.pn",
+            )?
+            .execute(params![lid, pn])?;
         Ok(())
     }
 
     pub fn alias(&self, lid: &str) -> Option<String> {
         self.db
-            .query_row("SELECT pn FROM aliases WHERE lid = ?1", [lid], |row| {
-                row.get(0)
-            })
-            .optional()
+            .prepare_cached("SELECT pn FROM aliases WHERE lid = ?1")
+            .and_then(|mut stmt| stmt.query_row([lid], |row| row.get(0)).optional())
             .ok()
             .flatten()
     }
@@ -1148,6 +1150,29 @@ impl Store {
     /// id once the two are known to be one person.
     pub fn merge_chat(&self, from: &str, into: &str) -> Result<()> {
         if from == into {
+            return Ok(());
+        }
+        // During initial history sync most PN/LID mappings arrive before any
+        // row exists under `from`; skip the 18+ merge statements when nothing
+        // references `from`.
+        let has_rows: i64 = self
+            .db
+            .prepare_cached(
+                "SELECT EXISTS(SELECT 1 FROM chats WHERE id = ?1)
+                     OR EXISTS(SELECT 1 FROM messages WHERE chat = ?1)
+                     OR EXISTS(SELECT 1 FROM pending_read_receipts WHERE chat = ?1)
+                     OR EXISTS(SELECT 1 FROM reactions WHERE chat = ?1)
+                     OR EXISTS(SELECT 1 FROM star_marks WHERE chat = ?1)
+                     OR EXISTS(SELECT 1 FROM gone_messages WHERE chat = ?1)
+                     OR EXISTS(SELECT 1 FROM edit_ids WHERE chat = ?1)
+                     OR EXISTS(SELECT 1 FROM poll_votes WHERE chat = ?1)
+                     OR EXISTS(SELECT 1 FROM calls WHERE peer = ?1)
+                     OR EXISTS(SELECT 1 FROM chat_details WHERE chat = ?1)
+                     OR EXISTS(SELECT 1 FROM avatars WHERE id = ?1)
+                     OR EXISTS(SELECT 1 FROM group_receipts WHERE chat = ?1)",
+            )?
+            .query_row([from], |row| row.get(0))?;
+        if has_rows == 0 {
             return Ok(());
         }
         self.db.execute(
@@ -1261,11 +1286,13 @@ impl Store {
         if name.is_empty() {
             return Ok(());
         }
-        self.db.execute(
-            "INSERT INTO names (id, name) VALUES (?1, ?2)
-             ON CONFLICT (id) DO UPDATE SET name = excluded.name",
-            params![id, name],
-        )?;
+        self.db
+            .prepare_cached(
+                "INSERT INTO names (id, name) VALUES (?1, ?2)
+                 ON CONFLICT (id) DO UPDATE SET name = excluded.name
+                 WHERE name <> excluded.name",
+            )?
+            .execute(params![id, name])?;
         Ok(())
     }
 
@@ -1745,10 +1772,8 @@ impl Store {
 
     pub fn contact(&self, id: &str) -> Option<String> {
         self.db
-            .query_row("SELECT name FROM contacts WHERE id = ?1", [id], |row| {
-                row.get(0)
-            })
-            .optional()
+            .prepare_cached("SELECT name FROM contacts WHERE id = ?1")
+            .and_then(|mut stmt| stmt.query_row([id], |row| row.get(0)).optional())
             .ok()
             .flatten()
     }
@@ -1764,10 +1789,8 @@ impl Store {
 
     pub fn name(&self, id: &str) -> Option<String> {
         self.db
-            .query_row("SELECT name FROM names WHERE id = ?1", [id], |row| {
-                row.get(0)
-            })
-            .optional()
+            .prepare_cached("SELECT name FROM names WHERE id = ?1")
+            .and_then(|mut stmt| stmt.query_row([id], |row| row.get(0)).optional())
             .ok()
             .flatten()
     }
@@ -1775,14 +1798,15 @@ impl Store {
     /// Creates the chat or moves it forward: a newer time wins, a name is kept
     /// unless a new one comes, and `unread` is added.
     pub fn touch_chat(&self, id: &str, name: Option<&str>, ts: i64, unread: u32) -> Result<()> {
-        self.db.execute(
-            "INSERT INTO chats (id, name, last_ts, unread) VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT (id) DO UPDATE SET
-                 name    = CASE WHEN excluded.name <> '' THEN excluded.name ELSE name END,
-                 last_ts = MAX(last_ts, excluded.last_ts),
-                 unread  = unread + excluded.unread",
-            params![id, name.unwrap_or(""), ts, unread],
-        )?;
+        self.db
+            .prepare_cached(
+                "INSERT INTO chats (id, name, last_ts, unread) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT (id) DO UPDATE SET
+                     name    = CASE WHEN excluded.name <> '' THEN excluded.name ELSE name END,
+                     last_ts = MAX(last_ts, excluded.last_ts),
+                     unread  = unread + excluded.unread",
+            )?
+            .execute(params![id, name.unwrap_or(""), ts, unread])?;
         Ok(())
     }
 
@@ -1984,11 +2008,8 @@ impl Store {
         // the line in its place.
         let gone: Option<Option<String>> = self
             .db
-            .query_row(
-                "SELECT text FROM gone_messages WHERE chat = ?1 AND id = ?2",
-                params![message.chat, message.id],
-                |row| row.get(0),
-            )
+            .prepare_cached("SELECT text FROM gone_messages WHERE chat = ?1 AND id = ?2")?
+            .query_row(params![message.chat, message.id], |row| row.get(0))
             .optional()?;
         if let Some(None) = gone {
             return Ok(false);
@@ -2011,10 +2032,11 @@ impl Store {
         // The message itself, after a "waiting for this message" placeholder:
         // it takes the placeholder's place.
         if message.kind != "waiting" {
-            self.db.execute(
-                "DELETE FROM messages WHERE chat = ?1 AND id = ?2 AND kind = 'waiting'",
-                params![message.chat, message.id],
-            )?;
+            self.db
+                .prepare_cached(
+                    "DELETE FROM messages WHERE chat = ?1 AND id = ?2 AND kind = 'waiting'",
+                )?
+                .execute(params![message.chat, message.id])?;
         }
         let expires_at = expiry(message);
         // Gone already (it disappeared while we weren't here), as WhatsApp
@@ -2022,21 +2044,24 @@ impl Store {
         if expires_at > 0 && expires_at <= now() && !message.kept {
             return Ok(false);
         }
-        let added = self.db.execute(
-            "INSERT OR IGNORE INTO messages
-                 (chat, id, sender, receipt_sender, sender_name, from_me, ts, text,
-                  kind, caption, width, height, thumb, media_path, media, status, mentions,
-                  quote_id, quote_sender, quote_text, quote_kind, quote_thumb, proto, duration,
-                  file_name, file_size, sender_label, forwarded, kept, expires_at, gif, buttons,
-                  edited, heard, starred, album, quote_album)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
-                     ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31,
-                     ?32, ?33, ?34,
-                     -- A star the phone synced before the message came wins
-                     -- over the one the message came with.
-                     COALESCE((SELECT starred FROM star_marks WHERE chat = ?1 AND id = ?2), ?35),
-                     ?36, ?37)",
-            params![
+        let added = self
+            .db
+            .prepare_cached(
+                "INSERT OR IGNORE INTO messages
+                     (chat, id, sender, receipt_sender, sender_name, from_me, ts, text,
+                      kind, caption, width, height, thumb, media_path, media, status, mentions,
+                      quote_id, quote_sender, quote_text, quote_kind, quote_thumb, proto, duration,
+                      file_name, file_size, sender_label, forwarded, kept, expires_at, gif, buttons,
+                      edited, heard, starred, album, quote_album)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
+                         ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31,
+                         ?32, ?33, ?34,
+                         -- A star the phone synced before the message came wins
+                         -- over the one the message came with.
+                         COALESCE((SELECT starred FROM star_marks WHERE chat = ?1 AND id = ?2), ?35),
+                         ?36, ?37)",
+            )?
+            .execute(params![
                 message.chat,
                 message.id,
                 message.sender,
@@ -2079,25 +2104,26 @@ impl Store {
                 message.starred,
                 message.album,
                 message.quote_album
-            ],
-        )?;
+            ])?;
         // What answers its album came first, as in a history, newest first:
         // it answers the first photo here now, which may be this one.
         if added > 0
             && !message.album.is_empty()
             && let Some(first) = self.album_photo(&message.chat, &message.album)
         {
-            self.db.execute(
-                "UPDATE messages SET quote_id = ?3, quote_album = ?2
-                 WHERE chat = ?1 AND quote_id = ?2 AND quote_id <> ''",
-                params![message.chat, message.album, first],
-            )?;
-            self.db.execute(
-                "UPDATE messages SET quote_id = ?3
-                 WHERE chat = ?1 AND quote_album = ?2 AND quote_album <> ''
-                   AND quote_id <> ?3",
-                params![message.chat, message.album, first],
-            )?;
+            self.db
+                .prepare_cached(
+                    "UPDATE messages SET quote_id = ?3, quote_album = ?2
+                     WHERE chat = ?1 AND quote_id = ?2 AND quote_id <> ''",
+                )?
+                .execute(params![message.chat, message.album, first])?;
+            self.db
+                .prepare_cached(
+                    "UPDATE messages SET quote_id = ?3
+                     WHERE chat = ?1 AND quote_album = ?2 AND quote_album <> ''
+                       AND quote_id <> ?3",
+                )?
+                .execute(params![message.chat, message.album, first])?;
         }
         Ok(added > 0)
     }
@@ -2579,26 +2605,28 @@ impl Store {
         at: i64,
     ) -> Result<()> {
         let read_at = if status >= 3 { at } else { 0 };
-        self.db.execute(
-            "INSERT INTO group_receipts (chat, id, participant, status, delivered_at, read_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-             ON CONFLICT (chat, id, participant) DO UPDATE SET
-                 status = MAX(status, excluded.status),
-                 delivered_at = CASE WHEN delivered_at = 0 THEN excluded.delivered_at ELSE delivered_at END,
-                 read_at = CASE WHEN read_at = 0 THEN excluded.read_at ELSE read_at END",
-            params![chat, id, member, status, at, read_at],
-        )?;
+        self.db
+            .prepare_cached(
+                "INSERT INTO group_receipts (chat, id, participant, status, delivered_at, read_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                 ON CONFLICT (chat, id, participant) DO UPDATE SET
+                     status = MAX(status, excluded.status),
+                     delivered_at = CASE WHEN delivered_at = 0 THEN excluded.delivered_at ELSE delivered_at END,
+                     read_at = CASE WHEN read_at = 0 THEN excluded.read_at ELSE read_at END",
+            )?
+            .execute(params![chat, id, member, status, at, read_at])?;
         Ok(())
     }
 
     /// Someone played one of our voice messages (it counts as read too).
     pub fn mark_played(&self, chat: &str, id: &str, member: &str, at: i64) -> Result<()> {
         self.add_group_receipt(chat, id, member, 3, at)?;
-        self.db.execute(
-            "UPDATE group_receipts SET played_at = ?4
-             WHERE chat = ?1 AND id = ?2 AND participant = ?3 AND played_at = 0",
-            params![chat, id, member, at],
-        )?;
+        self.db
+            .prepare_cached(
+                "UPDATE group_receipts SET played_at = ?4
+                 WHERE chat = ?1 AND id = ?2 AND participant = ?3 AND played_at = 0",
+            )?
+            .execute(params![chat, id, member, at])?;
         Ok(())
     }
 
@@ -2607,19 +2635,28 @@ impl Store {
         if from == into {
             return Ok(());
         }
-        self.db.execute(
-            "INSERT INTO group_receipts (chat, id, participant, status, delivered_at, read_at, played_at)
-             SELECT chat, id, ?2, status, delivered_at, read_at, played_at FROM group_receipts
-             WHERE participant = ?1
-             ON CONFLICT (chat, id, participant) DO UPDATE SET
-                 status = MAX(status, excluded.status),
-                 delivered_at = CASE WHEN delivered_at = 0 THEN excluded.delivered_at ELSE delivered_at END,
-                 read_at = CASE WHEN read_at = 0 THEN excluded.read_at ELSE read_at END,
-                 played_at = CASE WHEN played_at = 0 THEN excluded.played_at ELSE played_at END",
-            params![from, into],
-        )?;
+        let has_rows: i64 = self
+            .db
+            .prepare_cached("SELECT EXISTS(SELECT 1 FROM group_receipts WHERE participant = ?1)")?
+            .query_row([from], |row| row.get(0))?;
+        if has_rows == 0 {
+            return Ok(());
+        }
         self.db
-            .execute("DELETE FROM group_receipts WHERE participant = ?1", [from])?;
+            .prepare_cached(
+                "INSERT INTO group_receipts (chat, id, participant, status, delivered_at, read_at, played_at)
+                 SELECT chat, id, ?2, status, delivered_at, read_at, played_at FROM group_receipts
+                 WHERE participant = ?1
+                 ON CONFLICT (chat, id, participant) DO UPDATE SET
+                     status = MAX(status, excluded.status),
+                     delivered_at = CASE WHEN delivered_at = 0 THEN excluded.delivered_at ELSE delivered_at END,
+                     read_at = CASE WHEN read_at = 0 THEN excluded.read_at ELSE read_at END,
+                     played_at = CASE WHEN played_at = 0 THEN excluded.played_at ELSE played_at END",
+            )?
+            .execute(params![from, into])?;
+        self.db
+            .prepare_cached("DELETE FROM group_receipts WHERE participant = ?1")?
+            .execute([from])?;
         Ok(())
     }
 
@@ -3586,11 +3623,12 @@ impl Store {
     ) -> Result<bool> {
         let kept: Option<(String, i64)> = self
             .db
-            .query_row(
+            .prepare_cached(
                 "SELECT emoji, ts FROM reactions WHERE chat = ?1 AND id = ?2 AND sender = ?3",
-                params![chat, id, sender],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
+            )?
+            .query_row(params![chat, id, sender], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
             .optional()?;
         if let Some((old, old_ts)) = &kept
             && (*old_ts > ts || (old == emoji && *old_ts == ts))
@@ -3598,17 +3636,20 @@ impl Store {
             return Ok(false);
         }
         if emoji.is_empty() {
-            let gone = self.db.execute(
-                "DELETE FROM reactions WHERE chat = ?1 AND id = ?2 AND sender = ?3",
-                params![chat, id, sender],
-            )?;
+            let gone = self
+                .db
+                .prepare_cached(
+                    "DELETE FROM reactions WHERE chat = ?1 AND id = ?2 AND sender = ?3",
+                )?
+                .execute(params![chat, id, sender])?;
             return Ok(gone > 0);
         }
-        self.db.execute(
-            "INSERT OR REPLACE INTO reactions (chat, id, sender, emoji, ts)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![chat, id, sender, emoji, ts],
-        )?;
+        self.db
+            .prepare_cached(
+                "INSERT OR REPLACE INTO reactions (chat, id, sender, emoji, ts)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+            )?
+            .execute(params![chat, id, sender, emoji, ts])?;
         Ok(true)
     }
 
@@ -8254,6 +8295,58 @@ mod tests {
         // Self-merge must be a no-op and never delete the chat's messages.
         store.merge_chat(pn, pn).unwrap();
         assert_eq!(store.messages(pn, 10).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn merge_chat_and_receipts_short_circuit_and_migrate() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let lid = "100000000000099@lid";
+        let pn = "905551112233@s.whatsapp.net";
+        let group = "120363000000099@g.us";
+
+        // Empty `from` takes the indexed short-circuit path cleanly.
+        store.merge_chat(lid, pn).unwrap();
+        store.merge_receipts(lid, pn).unwrap();
+        assert!(!store.has_chat(pn));
+
+        // Populate every hot table referencing `lid`, then merge into `pn`.
+        store.touch_chat(lid, Some("Ada"), 100, 1).unwrap();
+        store
+            .add_message(&Message {
+                id: "m1".to_owned(),
+                chat: lid.to_owned(),
+                ts: 100,
+                kind: "text".to_owned(),
+                text: "hi".to_owned(),
+                ..Message::default()
+            })
+            .unwrap();
+        store.add_group_receipt(group, "g1", lid, 2, 120).unwrap();
+        store
+            .add_call(&Call {
+                id: "c1".to_owned(),
+                peer: lid.to_owned(),
+                ts: 130,
+                video: false,
+                from_me: false,
+                result: "missed".to_owned(),
+                duration: 0,
+                ..Call::default()
+            })
+            .unwrap();
+
+        store.merge_chat(lid, pn).unwrap();
+        store.merge_receipts(lid, pn).unwrap();
+
+        assert!(!store.has_chat(lid));
+        assert!(store.has_chat(pn));
+        assert_eq!(store.messages(pn, 10).unwrap().len(), 1);
+        let receipts = store.receipts(group, "g1").unwrap();
+        assert_eq!(receipts.len(), 1);
+        assert_eq!(receipts[0].id, pn);
+        let calls = store.calls(10).unwrap();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].peer, pn);
     }
 }
 

@@ -224,6 +224,195 @@ pub(super) fn ensure_sticker_thumb_from_file(
     ensure_sticker_thumb_from_bytes(data_dir, hex, &bytes)
 }
 
+/// Throttled download progress reporter wired into [`ProgressWriter`].
+#[derive(Clone)]
+pub(super) struct DownloadProgress {
+    pub inputs: mpsc::UnboundedSender<Input>,
+    pub chat: String,
+    pub id: String,
+}
+
+/// Wraps any [`whatsapp_rust::wacore::download::DownloadWriter`] and reports
+/// throttled 0–99% progress back to the engine loop as decrypted bytes arrive.
+struct ProgressWriter<W> {
+    inner: W,
+    written: u64,
+    total: u64,
+    last_percent: Option<u8>,
+    last_sent: Option<Instant>,
+    progress: Option<DownloadProgress>,
+}
+
+impl<W> ProgressWriter<W> {
+    fn new(inner: W, total: Option<u64>, progress: Option<DownloadProgress>) -> Self {
+        Self {
+            inner,
+            written: 0,
+            total: total.unwrap_or(0),
+            last_percent: None,
+            last_sent: None,
+            progress,
+        }
+    }
+
+    fn report(&mut self) {
+        let Some(ref target) = self.progress else {
+            return;
+        };
+        if self.total == 0 {
+            return;
+        }
+        let percent = self
+            .written
+            .saturating_mul(99)
+            .checked_div(self.total)
+            .unwrap_or(0)
+            .min(99) as u8;
+        let now = Instant::now();
+        let should_send = match (self.last_percent, self.last_sent) {
+            (None, _) => true,
+            (Some(prev), Some(at)) => {
+                percent >= prev.saturating_add(4)
+                    || (percent != prev && now.duration_since(at) >= Duration::from_millis(120))
+            }
+            (Some(prev), None) => percent != prev,
+        };
+        if should_send {
+            self.last_percent = Some(percent);
+            self.last_sent = Some(now);
+            let _ = target.inputs.send(Input::Downloading {
+                chat: target.chat.clone(),
+                id: target.id.clone(),
+                percent,
+            });
+        }
+    }
+
+    fn into_inner(self) -> W {
+        self.inner
+    }
+}
+
+impl<W: std::io::Write> std::io::Write for ProgressWriter<W> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let n = self.inner.write(buf)?;
+        self.written = self.written.saturating_add(n as u64);
+        self.report();
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.inner.flush()
+    }
+}
+
+impl<W: std::io::Seek> std::io::Seek for ProgressWriter<W> {
+    fn seek(&mut self, pos: std::io::SeekFrom) -> std::io::Result<u64> {
+        let at = self.inner.seek(pos)?;
+        self.written = at;
+        Ok(at)
+    }
+}
+
+impl<W: whatsapp_rust::wacore::download::DownloadWriter>
+    whatsapp_rust::wacore::download::DownloadWriter for ProgressWriter<W>
+{
+    fn truncate(&mut self, len: u64) -> std::io::Result<()> {
+        self.inner.truncate(len)?;
+        self.written = self.written.min(len);
+        if len == 0 {
+            self.last_percent = None;
+        }
+        Ok(())
+    }
+}
+
+async fn download_to_vec(
+    client: &Client,
+    downloadable: &dyn whatsapp_rust::download::Downloadable,
+    said_len: Option<u64>,
+    progress: Option<DownloadProgress>,
+) -> Result<Vec<u8>, String> {
+    // Untrusted peer metadata: cap initial capacity so a spoofed file_length
+    // cannot force a large upfront allocation before bytes arrive.
+    const MAX_PREALLOC: u64 = 2 * 1024 * 1024;
+    let initial = said_len
+        .filter(|&n| n > 0)
+        .map(|n| n.min(MAX_PREALLOC) as usize)
+        .unwrap_or(0);
+    let writer = ProgressWriter::new(
+        std::io::Cursor::new(Vec::with_capacity(initial)),
+        said_len,
+        progress,
+    );
+    let finished = client
+        .download_to_writer(downloadable, writer, limits(said_len))
+        .await
+        .map_err(|error| download_failed(&error))?;
+    Ok(finished.into_inner().into_inner())
+}
+
+async fn download_to_file(
+    client: &Client,
+    downloadable: &dyn whatsapp_rust::download::Downloadable,
+    said_len: Option<u64>,
+    target: &std::path::Path,
+    progress: Option<DownloadProgress>,
+) -> Result<String, String> {
+    use std::io::Write as _;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    fn failed(error: impl std::fmt::Display) -> String {
+        error.to_string()
+    }
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent).map_err(failed)?;
+    }
+    let n = SEQ.fetch_add(1, Ordering::Relaxed);
+    let mut tmp_os = target.as_os_str().to_owned();
+    tmp_os.push(format!(".tmp.{}.{n}", std::process::id()));
+    let tmp = std::path::PathBuf::from(tmp_os);
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(true)
+        .read(true)
+        .write(true)
+        .open(&tmp)
+        .map_err(failed)?;
+    let writer = ProgressWriter::new(
+        std::io::BufWriter::with_capacity(64 * 1024, file),
+        said_len,
+        progress,
+    );
+    match client
+        .download_to_writer(downloadable, writer, limits(said_len))
+        .await
+    {
+        Ok(mut finished) => {
+            let flushed = finished.flush();
+            // Close the file handle before removing or renaming (required on Windows).
+            drop(finished);
+            if let Err(error) = flushed {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(error.to_string());
+            }
+            if let Err(error) = std::fs::rename(&tmp, target) {
+                let _ = std::fs::remove_file(target);
+                if let Err(retry_err) = std::fs::rename(&tmp, target) {
+                    let _ = std::fs::remove_file(&tmp);
+                    return Err(format!("{error}; {retry_err}"));
+                }
+            }
+            mark_from_internet(target);
+            Ok(target.to_string_lossy().into_owned())
+        }
+        Err(error) => {
+            let _ = std::fs::remove_file(&tmp);
+            Err(download_failed(&error))
+        }
+    }
+}
+
 /// Downloads and decrypts media into `data_dir` (`stickers/` by hash for
 /// stickers, `media/` for everything else), returning the file's path.
 pub(super) async fn download_picture(
@@ -233,6 +422,7 @@ pub(super) async fn download_picture(
     data_dir: &std::path::Path,
     chat: &str,
     id: &str,
+    progress: Option<DownloadProgress>,
 ) -> Result<String, String> {
     fn failed(error: impl std::fmt::Display) -> String {
         error.to_string()
@@ -246,20 +436,14 @@ pub(super) async fn download_picture(
                 let _ = ensure_sticker_thumb_from_file(data_dir, &target, &hex);
                 return Ok(target.to_string_lossy().into_owned());
             }
-            let bytes = client
-                .download(&sticker, limits(sticker.file_length))
-                .await
-                .map_err(|error| download_failed(&error))?;
+            let bytes = download_to_vec(client, &sticker, sticker.file_length, progress).await?;
             check_shape(&bytes)?;
             write_atomic(&target, &bytes).map_err(failed)?;
             mark_from_internet(&target);
             let _ = ensure_sticker_thumb_from_bytes(data_dir, &hex, &bytes);
             return Ok(target.to_string_lossy().into_owned());
         }
-        let bytes = client
-            .download(&sticker, limits(sticker.file_length))
-            .await
-            .map_err(|error| download_failed(&error))?;
+        let bytes = download_to_vec(client, &sticker, sticker.file_length, progress).await?;
         check_shape(&bytes)?;
         let folder = data_dir.join("media");
         std::fs::create_dir_all(&folder).map_err(failed)?;
@@ -269,7 +453,7 @@ pub(super) async fn download_picture(
         return Ok(path.to_string_lossy().into_owned());
     }
     let folder = data_dir.join("media");
-    let (bytes, name) = match kind {
+    match kind {
         "image" => {
             let image = wa::message::ImageMessage::decode_from_slice(media).map_err(failed)?;
             check_size(image.file_length, MEDIA_MAX_BYTES)?;
@@ -279,12 +463,13 @@ pub(super) async fn download_picture(
                 Some("image/gif") => "gif",
                 _ => "jpg",
             };
-            let bytes = client
-                .download(&image, limits(image.file_length))
-                .await
-                .map_err(|error| download_failed(&error))?;
+            let bytes = download_to_vec(client, &image, image.file_length, progress).await?;
             check_shape(&bytes)?;
-            (bytes, format!("{}.{extension}", file_stem(chat, id)))
+            std::fs::create_dir_all(&folder).map_err(failed)?;
+            let path = folder.join(format!("{}.{extension}", file_stem(chat, id)));
+            write_atomic(&path, &bytes).map_err(failed)?;
+            mark_from_internet(&path);
+            Ok(path.to_string_lossy().into_owned())
         }
         "video" | "ptv" => {
             let video = wa::message::VideoMessage::decode_from_slice(media).map_err(failed)?;
@@ -295,30 +480,20 @@ pub(super) async fn download_picture(
                 Some("video/webm") => "webm",
                 _ => "mp4",
             };
-            let bytes = client
-                .download(&video, limits(video.file_length))
-                .await
-                .map_err(|error| download_failed(&error))?;
-            (bytes, format!("{}.{extension}", file_stem(chat, id)))
+            let path = folder.join(format!("{}.{extension}", file_stem(chat, id)));
+            download_to_file(client, &video, video.file_length, &path, progress).await
         }
         "audio" => {
             let audio = wa::message::AudioMessage::decode_from_slice(media).map_err(failed)?;
             check_size(audio.file_length, FILE_MAX_BYTES)?;
             let extension = audio_extension(audio.mimetype.as_deref());
-            let bytes = client
-                .download(&audio, limits(audio.file_length))
-                .await
-                .map_err(|error| download_failed(&error))?;
-            (bytes, format!("{}.{extension}", file_stem(chat, id)))
+            let path = folder.join(format!("{}.{extension}", file_stem(chat, id)));
+            download_to_file(client, &audio, audio.file_length, &path, progress).await
         }
         "document" => {
             let document =
                 wa::message::DocumentMessage::decode_from_slice(media).map_err(failed)?;
             check_size(document.file_length, FILE_MAX_BYTES)?;
-            let bytes = client
-                .download(&document, limits(document.file_length))
-                .await
-                .map_err(|error| download_failed(&error))?;
             // The name it was sent with, after the message's own prefix so
             // two files of the same name do not overwrite each other.
             let name = document
@@ -326,18 +501,11 @@ pub(super) async fn download_picture(
                 .as_deref()
                 .or(document.title.as_deref())
                 .unwrap_or("document");
-            (
-                bytes,
-                format!("{}_{}", file_stem(chat, id), safe_file_name(name)),
-            )
+            let path = folder.join(format!("{}_{}", file_stem(chat, id), safe_file_name(name)));
+            download_to_file(client, &document, document.file_length, &path, progress).await
         }
-        other => return Err(format!("nothing to download in a {other} message")),
-    };
-    std::fs::create_dir_all(&folder).map_err(failed)?;
-    let path = folder.join(name);
-    std::fs::write(&path, bytes).map_err(failed)?;
-    mark_from_internet(&path);
-    Ok(path.to_string_lossy().into_owned())
+        other => Err(format!("nothing to download in a {other} message")),
+    }
 }
 
 /// Marks a file as come from the internet (Windows' Mark of the Web), as
@@ -701,5 +869,60 @@ mod tests {
             why_not("5000000000 bytes is too large", PhoneAnswer::NotAsked, ""),
             "too_large"
         );
+    }
+
+    #[test]
+    fn progress_writer_throttles_and_resets_on_failover() {
+        use std::io::{Cursor, Seek, SeekFrom, Write};
+        use whatsapp_rust::wacore::download::DownloadWriter;
+
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let progress = Some(DownloadProgress {
+            inputs: tx,
+            chat: "905551112233@s.whatsapp.net".to_owned(),
+            id: "m1".to_owned(),
+        });
+        let mut writer = ProgressWriter::new(Cursor::new(Vec::<u8>::new()), Some(1000), progress);
+
+        // First write always reports immediately; small increments under 4% are throttled.
+        writer.write_all(&[0u8; 10]).unwrap(); // 0%
+        writer.write_all(&[0u8; 20]).unwrap(); // 2% (throttled)
+        writer.write_all(&[0u8; 30]).unwrap(); // 5% (emits)
+        writer.write_all(&[0u8; 940]).unwrap(); // capped at 99%
+
+        let mut percents = Vec::new();
+        while let Ok(Input::Downloading { chat, id, percent }) = rx.try_recv() {
+            assert_eq!(chat, "905551112233@s.whatsapp.net");
+            assert_eq!(id, "m1");
+            percents.push(percent);
+        }
+        assert_eq!(percents, vec![0, 5, 99]);
+
+        // Host failover truncates to 0 and seeks to start: progress restarts cleanly.
+        writer.truncate(0).unwrap();
+        writer.seek(SeekFrom::Start(0)).unwrap();
+        writer.write_all(&[1u8; 500]).unwrap();
+        let restarted = match rx.try_recv().unwrap() {
+            Input::Downloading { percent, .. } => percent,
+            other => panic!(
+                "expected Downloading, got {:?}",
+                std::mem::discriminant(&other)
+            ),
+        };
+        assert_eq!(restarted, 49);
+
+        // Unknown file length emits no progress events instead of dividing by zero.
+        let (tx2, mut rx2) = mpsc::unbounded_channel();
+        let mut unknown = ProgressWriter::new(
+            Cursor::new(Vec::<u8>::new()),
+            None,
+            Some(DownloadProgress {
+                inputs: tx2,
+                chat: "905551112233@s.whatsapp.net".to_owned(),
+                id: "m2".to_owned(),
+            }),
+        );
+        unknown.write_all(&[2u8; 128]).unwrap();
+        assert!(rx2.try_recv().is_err());
     }
 }
