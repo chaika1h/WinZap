@@ -1936,6 +1936,8 @@ enum Input {
         path: String,
         wav: String,
     },
+    /// Fires after bulk history queues stay idle to rebuild FTS5 and finalize progress.
+    HistoryIdleCheck(u64),
 }
 
 struct Forward(mpsc::UnboundedSender<Input>);
@@ -2196,26 +2198,35 @@ struct Engine {
     conn_op_gen: Arc<std::sync::atomic::AtomicU64>,
     /// Queue state for live `<receipt type="read"|"read-self">` retries.
     read_receipt_sync: ReadSync,
-    /// Compressed history sync payloads awaiting off-loop decode (one chunk at a time
-    /// so peak memory stays small and interactive traffic is never starved).
+    /// Compressed history sync payloads awaiting off-loop decode.
     history_pending: VecDeque<PendingHistory>,
-    /// Slices of the single currently decoded history chunk, drained at lowest priority.
+    /// Slices of the single currently active history chunk, drained at lowest priority.
     history_slices: VecDeque<HistorySliceItem>,
+    /// At most one prefetched decoded chunk ready to load as soon as `history_slices` empties.
+    history_next_decoded: Option<DecodedHistory>,
     /// True while a single `PendingHistory` chunk is inflating/decoding off-loop.
     history_decoding: bool,
-    /// Whether any slice in the current chunk inserted a `GROUP_CREATE` notice.
+    /// Whether any slice since the last bulk sync idle inserted a `GROUP_CREATE` notice.
     history_saw_group_create: bool,
     /// Bumped on logout so in-flight decodes from a previous account are dropped.
     history_gen: u64,
-    /// True when WhatsApp reported 100% on a recent/full chunk while more
-    /// local slices or chunks were still queued, so 100% is emitted once idle.
-    history_progress_stage: Option<&'static str>,
-    history_saw_100: bool,
+    /// Monotonic unified background sync percentage (0..=99) across RECENT and FULL.
+    history_last_percent: u32,
+    /// Progress percentage at the start of the active chunk, for per-slice interpolation.
+    history_chunk_start_percent: u32,
+    /// Timing and message count of the active chunk for performance logs (zero PII).
+    history_chunk_started: Option<Instant>,
+    history_chunk_msgs: usize,
+    history_saw_recent: bool,
+    history_saw_recent_100: bool,
+    history_saw_full_100: bool,
+    /// Monotonic token invalidating stale `HistoryIdleCheck` timers whenever new history arrives.
+    history_idle_gen: u64,
     history_decoded_tx: mpsc::UnboundedSender<DecodedHistory>,
     history_decoded_rx: Option<mpsc::UnboundedReceiver<DecodedHistory>>,
 }
 
-/// A compressed history chunk queued for one-at-a-time off-loop decode.
+/// A compressed history chunk queued for off-loop decode.
 struct PendingHistory {
     lazy: wa_events::LazyHistorySync,
     request: Option<String>,
@@ -2225,6 +2236,7 @@ struct PendingHistory {
 /// One decoded history chunk already cut into slices off the main loop.
 struct DecodedHistory {
     slices: Vec<wa::HistorySync>,
+    msg_count: usize,
     request: Option<String>,
     sync_type: Option<wa::history_sync::HistorySyncType>,
     progress: Option<u32>,
@@ -2234,6 +2246,8 @@ struct DecodedHistory {
 /// One slice of the currently active history chunk, drained at lowest priority.
 struct HistorySliceItem {
     slice: Box<wa::HistorySync>,
+    index: usize,
+    total: usize,
     last: bool,
     request: Option<String>,
     sync_type: Option<wa::history_sync::HistorySyncType>,
@@ -2243,12 +2257,16 @@ struct HistorySliceItem {
 /// Pictures downloaded at the same time.
 /// Several at once, as WhatsApp fetches a chat's photos: a gallery comes
 /// in together instead of a few at a time.
-/// Messages stored in one turn of the loop while history comes in: small
-/// enough that what is asked for meanwhile waits a moment, not seconds.
+/// Messages stored in one turn of the loop while history comes in: large
+/// enough to amortize SQLite transactions, small enough that interactive UI
+/// commands never wait noticeably.
 /// How many messages a jump loads before and after the one it goes to.
 const AROUND_BEFORE: u32 = 60;
 const AROUND_AFTER: u32 = 60;
-const HISTORY_SLICE: usize = 400;
+const HISTORY_SLICE: usize = 1000;
+/// Quiet wait after local history queues drain before leaving bulk FTS mode
+/// and finalizing a RECENT-only sync.
+const HISTORY_IDLE_SECS: u64 = 8;
 /// Media downloads at once: wide enough that an album and surrounding photos
 /// finish together without stalling on slow peers.
 const MEDIA_DOWNLOADS: usize = 8;
@@ -2436,11 +2454,18 @@ impl Engine {
             read_receipt_sync: ReadSync::default(),
             history_pending: VecDeque::new(),
             history_slices: VecDeque::new(),
+            history_next_decoded: None,
             history_decoding: false,
             history_saw_group_create: false,
             history_gen: 0,
-            history_progress_stage: None,
-            history_saw_100: false,
+            history_last_percent: 0,
+            history_chunk_start_percent: 0,
+            history_chunk_started: None,
+            history_chunk_msgs: 0,
+            history_saw_recent: false,
+            history_saw_recent_100: false,
+            history_saw_full_100: false,
+            history_idle_gen: 0,
             history_decoded_tx,
             history_decoded_rx: Some(history_decoded_rx),
         }
@@ -2951,8 +2976,10 @@ impl Engine {
                         wav: &wav,
                     });
                 }
+                Input::HistoryIdleCheck(idle_gen) => self.on_history_idle_check(idle_gen),
             }
         }
+        self.finish_history_bulk_mode();
         self.stop_bot().await;
     }
 
@@ -4704,11 +4731,12 @@ impl Engine {
         }
     }
 
-    /// Queues a compressed history sync blob for one-at-a-time off-loop decode.
+    /// Queues a compressed history sync blob for off-loop decode.
     /// Initial bootstrap and user-initiated on-demand history jump ahead of
     /// background bulk chunks.
     fn enqueue_history(&mut self, lazy: wa_events::LazyHistorySync) {
         use wa::history_sync::HistorySyncType as Sync;
+        self.history_idle_gen = self.history_idle_gen.wrapping_add(1);
         let request = lazy.peer_data_request_session_id().map(str::to_owned);
         let high_priority = lazy.sync_type() == Sync::INITIAL_BOOTSTRAP as i32
             || lazy.sync_type() == Sync::ON_DEMAND as i32
@@ -4726,11 +4754,16 @@ impl Engine {
         self.pump_history_decode();
     }
 
-    /// Starts decoding the next queued history chunk off the main loop once
-    /// the previous chunk's slices have been drained (at most one decoded chunk
-    /// in RAM at a time).
+    /// Starts decoding the next queued history chunk off the main loop while
+    /// keeping at most one active chunk and one prefetched chunk in memory so
+    /// inflate/protobuf decode overlaps SQLite writes without RAM spikes.
     fn pump_history_decode(&mut self) {
-        if self.history_decoding || !self.history_slices.is_empty() {
+        if self.history_slices.is_empty()
+            && let Some(next) = self.history_next_decoded.take()
+        {
+            self.load_decoded_history(next);
+        }
+        if self.history_decoding || self.history_next_decoded.is_some() {
             return;
         }
         let Some(pending) = self.history_pending.pop_front() else {
@@ -4743,7 +4776,7 @@ impl Engine {
                 let raw = pending.lazy.decompress().ok()?;
                 let history = whatsapp_rust::waproto::codec::history_sync_decode(&raw[..]).ok()?;
                 let sync_type = history.sync_type;
-                let progress = history.progress;
+                let progress = history.progress.or_else(|| pending.lazy.progress());
                 let chat_count = history.conversations.len();
                 let msg_count: usize = history
                     .conversations
@@ -4751,14 +4784,16 @@ impl Engine {
                     .map(|chat| chat.messages.len())
                     .sum();
                 log::info!(
-                    "history from the phone: {:?}, {} chats, {} messages",
+                    "history from the phone: {:?}, {} chats, {} messages, progress={:?}",
                     sync_type,
                     chat_count,
-                    msg_count
+                    msg_count,
+                    progress
                 );
                 let slices = history::split_history(history, HISTORY_SLICE);
                 Some(DecodedHistory {
                     slices,
+                    msg_count,
                     request: pending.request,
                     sync_type: Some(sync_type),
                     progress,
@@ -4770,6 +4805,7 @@ impl Engine {
             .flatten();
             let result = decoded.unwrap_or(DecodedHistory {
                 slices: Vec::new(),
+                msg_count: 0,
                 request: None,
                 sync_type: None,
                 progress: None,
@@ -4785,20 +4821,97 @@ impl Engine {
             self.pump_history_decode();
             return;
         }
-        let count = decoded.slices.len();
-        if count == 0 {
+        if decoded.slices.is_empty() {
             self.pump_history_decode();
-            self.finish_history_progress_if_idle();
+            self.maybe_finish_history();
             return;
         }
+        if self.history_slices.is_empty() {
+            self.load_decoded_history(decoded);
+            self.pump_history_decode();
+        } else {
+            self.history_next_decoded = Some(decoded);
+        }
+    }
+
+    fn load_decoded_history(&mut self, decoded: DecodedHistory) {
+        use wa::history_sync::HistorySyncType as Sync;
+        self.history_idle_gen = self.history_idle_gen.wrapping_add(1);
+        if matches!(decoded.sync_type, Some(Sync::RECENT | Sync::FULL))
+            && let Err(error) = self.store.set_bulk_import(true)
+        {
+            log::warn!("could not enter bulk history import mode: {error}");
+        }
+        self.history_chunk_started = Some(Instant::now());
+        self.history_chunk_msgs = decoded.msg_count;
+        self.history_chunk_start_percent = self.history_last_percent;
+        let total = decoded.slices.len();
         for (index, slice) in decoded.slices.into_iter().enumerate() {
-            let last = index + 1 == count;
+            let last = index + 1 == total;
             self.history_slices.push_back(HistorySliceItem {
                 slice: Box::new(slice),
+                index,
+                total,
                 last,
                 request: if last { decoded.request.clone() } else { None },
                 sync_type: decoded.sync_type,
                 progress: decoded.progress,
+            });
+        }
+    }
+
+    /// Maps WhatsApp's per-phase `progress` (0..100 for RECENT, then 0..100
+    /// again for FULL) onto one continuous monotonic 1..=99 background bar.
+    fn history_target_percent(
+        &self,
+        sync_type: wa::history_sync::HistorySyncType,
+        raw: Option<u32>,
+    ) -> Option<(&'static str, u32)> {
+        use wa::history_sync::HistorySyncType as Sync;
+        match sync_type {
+            Sync::RECENT => {
+                let raw = raw.unwrap_or(50).min(100);
+                let mapped = (1 + (raw * 34) / 100).clamp(1, 35);
+                Some(("recent", mapped))
+            }
+            Sync::FULL => {
+                let raw = raw.unwrap_or(0).min(100);
+                let mapped = if self.history_saw_recent {
+                    (35 + (raw * 64) / 100).clamp(35, 99)
+                } else {
+                    (1 + (raw * 98) / 100).clamp(1, 99)
+                };
+                Some(("full", mapped))
+            }
+            _ => None,
+        }
+    }
+
+    fn emit_history_slice_progress(&mut self, item: &HistorySliceItem) {
+        use wa::history_sync::HistorySyncType as Sync;
+        let Some(sync_type) = item.sync_type else {
+            return;
+        };
+        if sync_type == Sync::RECENT {
+            self.history_saw_recent = true;
+        }
+        let Some((stage, target)) = self.history_target_percent(sync_type, item.progress) else {
+            return;
+        };
+        let start = self.history_chunk_start_percent;
+        let total = item.total.max(1) as u32;
+        let done = (item.index + 1).min(item.total.max(1)) as u32;
+        let interp = if target > start {
+            start + ((target - start) * done) / total
+        } else {
+            target
+        };
+        let shown = interp.max(self.history_last_percent).clamp(1, 99);
+        if shown > self.history_last_percent || item.last {
+            self.history_last_percent = shown;
+            self.emit.emit(&Event::SyncProgress {
+                percent: shown,
+                stage,
             });
         }
     }
@@ -4814,20 +4927,31 @@ impl Engine {
                 self.history_filled.push(chat);
             }
         }
+        use wa::history_sync::HistorySyncType as Sync;
         if !item.last {
+            self.emit_history_slice_progress(&item);
             return;
         }
-        if self.history_saw_group_create {
+        if let Some(started) = self.history_chunk_started.take() {
+            log::info!(
+                "history chunk stored: {:?}, {} messages in {}ms",
+                item.sync_type,
+                self.history_chunk_msgs,
+                started.elapsed().as_millis()
+            );
+        }
+        // Defer false-creation cleanup to bulk mode exit so we scan once at
+        // the end of bulk sync instead of after every chunk.
+        if self.history_saw_group_create && !self.store.is_bulk_import() {
             self.history_saw_group_create = false;
             // A group's creation that wasn't ours, in groups we joined.
             let _ = self.store.drop_false_creations();
         }
         self.invalidate_stickers();
-        use wa::history_sync::HistorySyncType as Sync;
         let urgent_list = matches!(
             item.sync_type,
             Some(Sync::INITIAL_BOOTSTRAP | Sync::ON_DEMAND)
-        ) || self.history_pending.is_empty();
+        ) || (self.history_pending.is_empty() && self.history_next_decoded.is_none());
         if urgent_list {
             self.emit_chats();
         } else {
@@ -4837,7 +4961,8 @@ impl Engine {
         let caught = self.caught_up(&chats);
         let asked = item
             .request
-            .and_then(|request| self.history_asked.remove(&request))
+            .as_deref()
+            .and_then(|request| self.history_asked.remove(request))
             .unwrap_or_default();
         if !chats.is_empty() || !asked.is_empty() {
             let start = !asked.is_empty() && self.nothing_older(&asked, &chats);
@@ -4855,57 +4980,111 @@ impl Engine {
         self.reconcile_lid_chats();
         self.name_businesses();
 
-        // Start decoding the next chunk right away before reporting progress so
-        // `more_pending` accurately reflects whether more chunks remain.
+        // Advance the prefetched chunk and start decoding the following one
+        // before deciding whether local history queues are idle.
         self.pump_history_decode();
-        let more_pending = !self.history_pending.is_empty()
-            || self.history_decoding
-            || !self.history_slices.is_empty();
-        if let (Some(sync_type), Some(percent)) = (item.sync_type, item.progress)
-            && matches!(sync_type, Sync::INITIAL_BOOTSTRAP | Sync::RECENT | Sync::FULL)
-        {
-            let stage = match sync_type {
-                Sync::INITIAL_BOOTSTRAP => "bootstrap",
-                Sync::RECENT => "recent",
-                _ => "full",
-            };
-            // Let bootstrap reach 100% right away so the splash closes as soon
-            // as initial chats are stored; cap recent/full at 99% while more
-            // chunks are still queued in SQLite.
-            let shown = if stage != "bootstrap" && percent >= 100 && more_pending {
-                self.history_progress_stage = Some(stage);
-                self.history_saw_100 = true;
-                99
-            } else {
-                if stage != "bootstrap" && percent >= 100 {
-                    self.history_saw_100 = false;
-                    self.history_progress_stage = None;
+
+        match item.sync_type {
+            Some(Sync::INITIAL_BOOTSTRAP) => {
+                // Initial chats and previews are stored and emitted: close the
+                // splash immediately even when WhatsApp reported 99% or omitted
+                // progress on the bootstrap chunk.
+                self.emit.emit(&Event::SyncProgress {
+                    percent: 100,
+                    stage: "bootstrap",
+                });
+            }
+            Some(Sync::RECENT) => {
+                self.emit_history_slice_progress(&item);
+                if item.progress.unwrap_or(0) >= 100 {
+                    self.history_saw_recent_100 = true;
                 }
-                percent.min(100)
-            };
-            self.emit.emit(&Event::SyncProgress {
-                percent: shown,
-                stage,
-            });
+            }
+            Some(Sync::FULL) => {
+                self.emit_history_slice_progress(&item);
+                if item.progress.unwrap_or(0) >= 100 {
+                    self.history_saw_full_100 = true;
+                }
+            }
+            _ => {}
         }
-        self.finish_history_progress_if_idle();
+        self.maybe_finish_history();
     }
 
-    fn finish_history_progress_if_idle(&mut self) {
-        if self.history_decoding
+    fn history_busy(&self) -> bool {
+        self.history_decoding
             || !self.history_pending.is_empty()
             || !self.history_slices.is_empty()
-        {
+            || self.history_next_decoded.is_some()
+    }
+
+    fn finish_history_bulk_mode(&mut self) {
+        if self.history_saw_group_create {
+            self.history_saw_group_create = false;
+            let _ = self.store.drop_false_creations();
+        }
+        if self.store.is_bulk_import() {
+            let started = Instant::now();
+            match self.store.set_bulk_import(false) {
+                Ok(()) => log::info!(
+                    "history bulk import finished; FTS5 rebuilt in {}ms",
+                    started.elapsed().as_millis()
+                ),
+                Err(error) => log::warn!("history FTS5 rebuild failed: {error}"),
+            }
+        }
+    }
+
+    fn maybe_finish_history(&mut self) {
+        if self.history_busy() {
             return;
         }
-        if self.history_saw_100 {
-            self.history_saw_100 = false;
-            let stage = self.history_progress_stage.take().unwrap_or("full");
+        if self.history_saw_full_100 {
+            self.finish_history_bulk_mode();
+            self.history_saw_recent = false;
+            self.history_saw_recent_100 = false;
+            self.history_saw_full_100 = false;
+            self.history_last_percent = 0;
+            self.history_chunk_start_percent = 0;
+            self.emit_chats();
             self.emit.emit(&Event::SyncProgress {
                 percent: 100,
-                stage,
+                stage: "full",
             });
+            return;
+        }
+        if self.store.is_bulk_import() || self.history_saw_recent_100 {
+            self.history_idle_gen = self.history_idle_gen.wrapping_add(1);
+            let idle_gen = self.history_idle_gen;
+            let inputs = self.inputs.clone();
+            if let Ok(handle) = tokio::runtime::Handle::try_current() {
+                handle.spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_secs(HISTORY_IDLE_SECS)).await;
+                    let _ = inputs.send(Input::HistoryIdleCheck(idle_gen));
+                });
+            }
+        }
+    }
+
+    fn on_history_idle_check(&mut self, idle_gen: u64) {
+        if idle_gen != self.history_idle_gen || self.history_busy() {
+            return;
+        }
+        let was_bulk = self.store.is_bulk_import();
+        self.finish_history_bulk_mode();
+        if was_bulk {
             self.emit_chats();
+        }
+        if self.history_saw_recent_100 {
+            self.history_saw_recent = false;
+            self.history_saw_recent_100 = false;
+            self.history_saw_full_100 = false;
+            self.history_last_percent = 0;
+            self.history_chunk_start_percent = 0;
+            self.emit.emit(&Event::SyncProgress {
+                percent: 100,
+                stage: "recent",
+            });
         }
     }
 
@@ -5623,10 +5802,17 @@ impl Engine {
         self.history_asked.clear();
         self.history_pending.clear();
         self.history_slices.clear();
+        self.history_next_decoded = None;
         self.history_saw_group_create = false;
         self.history_gen = self.history_gen.wrapping_add(1);
-        self.history_progress_stage = None;
-        self.history_saw_100 = false;
+        self.history_last_percent = 0;
+        self.history_chunk_start_percent = 0;
+        self.history_chunk_started = None;
+        self.history_chunk_msgs = 0;
+        self.history_saw_recent = false;
+        self.history_saw_recent_100 = false;
+        self.history_saw_full_100 = false;
+        self.history_idle_gen = self.history_idle_gen.wrapping_add(1);
         self.common_waiting.clear();
         self.read_elsewhere = ReadElsewhere::default();
         self.played_here.clear();
@@ -7136,37 +7322,78 @@ mod tests {
                 .collect()
         };
 
-        // 1. Bootstrap reports 100% immediately even when another decode is in flight.
+        // 1. Bootstrap reports 100% immediately even when WhatsApp sent 99% and another decode is in flight.
         engine.history_decoding = true;
-        engine.history_slices.push_back(HistorySliceItem {
-            slice: Box::new(wa::HistorySync::default()),
-            last: true,
+        engine.load_decoded_history(DecodedHistory {
+            slices: vec![wa::HistorySync::default()],
+            msg_count: 1,
             request: None,
             sync_type: Some(Sync::INITIAL_BOOTSTRAP),
-            progress: Some(100),
+            progress: Some(99),
+            generation: engine.history_gen,
         });
+        assert!(!engine.store.is_bulk_import());
         engine.process_next_history_slice();
         assert_eq!(sync_events(), vec![(100, "bootstrap".to_owned())]);
-        assert!(!engine.history_saw_100);
 
-        // 2. FULL reporting 100% while more history work is decoding caps at 99%.
-        engine.history_slices.push_back(HistorySliceItem {
-            slice: Box::new(wa::HistorySync::default()),
-            last: true,
+        // 2. Multi-slice RECENT chunk enables bulk import and interpolates smoothly up to 35%.
+        engine.load_decoded_history(DecodedHistory {
+            slices: vec![wa::HistorySync::default(), wa::HistorySync::default()],
+            msg_count: 2,
+            request: None,
+            sync_type: Some(Sync::RECENT),
+            progress: Some(100),
+            generation: engine.history_gen,
+        });
+        assert!(engine.store.is_bulk_import());
+        engine.process_next_history_slice();
+        engine.process_next_history_slice();
+        assert_eq!(
+            sync_events(),
+            vec![
+                (100, "bootstrap".to_owned()),
+                (17, "recent".to_owned()),
+                (35, "recent".to_owned()),
+            ]
+        );
+        assert!(engine.history_saw_recent);
+        assert!(engine.history_saw_recent_100);
+
+        // 3. FULL starting at 18% never drops backwards below RECENT's 35%; FULL 100% caps at 99% while decoding.
+        engine.load_decoded_history(DecodedHistory {
+            slices: vec![wa::HistorySync::default()],
+            msg_count: 1,
+            request: None,
+            sync_type: Some(Sync::FULL),
+            progress: Some(18),
+            generation: engine.history_gen,
+        });
+        engine.process_next_history_slice();
+        engine.load_decoded_history(DecodedHistory {
+            slices: vec![wa::HistorySync::default()],
+            msg_count: 1,
             request: None,
             sync_type: Some(Sync::FULL),
             progress: Some(100),
+            generation: engine.history_gen,
         });
         engine.process_next_history_slice();
         assert_eq!(
             sync_events(),
-            vec![(100, "bootstrap".to_owned()), (99, "full".to_owned())]
+            vec![
+                (100, "bootstrap".to_owned()),
+                (17, "recent".to_owned()),
+                (35, "recent".to_owned()),
+                (46, "full".to_owned()),
+                (99, "full".to_owned()),
+            ]
         );
-        assert!(engine.history_saw_100);
+        assert!(engine.history_saw_full_100);
 
-        // 3. When the trailing chunk finishes with empty slices and queue goes idle, 100% emits.
+        // 4. When the trailing decode finishes empty and queue goes idle, bulk mode ends and 100% emits.
         engine.on_history_decoded(DecodedHistory {
             slices: Vec::new(),
+            msg_count: 0,
             request: None,
             sync_type: None,
             progress: None,
@@ -7176,31 +7403,31 @@ mod tests {
             sync_events(),
             vec![
                 (100, "bootstrap".to_owned()),
+                (17, "recent".to_owned()),
+                (35, "recent".to_owned()),
+                (46, "full".to_owned()),
                 (99, "full".to_owned()),
                 (100, "full".to_owned()),
             ]
         );
-        assert!(!engine.history_saw_100);
+        assert!(!engine.store.is_bulk_import());
+        assert!(!engine.history_saw_full_100);
 
-        // 4. Partial progress (<100) going idle does NOT fabricate a 100% event.
-        engine.history_slices.push_back(HistorySliceItem {
-            slice: Box::new(wa::HistorySync::default()),
-            last: true,
+        // 5. A RECENT-only sync finishes cleanly once the idle timer fires.
+        engine.load_decoded_history(DecodedHistory {
+            slices: vec![wa::HistorySync::default()],
+            msg_count: 1,
             request: None,
             sync_type: Some(Sync::RECENT),
-            progress: Some(40),
+            progress: Some(100),
+            generation: engine.history_gen,
         });
         engine.process_next_history_slice();
-        assert_eq!(
-            sync_events(),
-            vec![
-                (100, "bootstrap".to_owned()),
-                (99, "full".to_owned()),
-                (100, "full".to_owned()),
-                (40, "recent".to_owned()),
-            ]
-        );
-        assert!(!engine.history_saw_100);
+        assert!(engine.store.is_bulk_import());
+        let idle_gen = engine.history_idle_gen;
+        engine.on_history_idle_check(idle_gen);
+        assert!(!engine.store.is_bulk_import());
+        assert_eq!(sync_events().last(), Some(&(100, "recent".to_owned())));
     }
 
     #[test]

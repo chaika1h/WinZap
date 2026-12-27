@@ -13,8 +13,6 @@ public sealed partial class MainWindow
     private bool _justPaired;
     private bool _warming;
     private bool _warmedUp;
-    /// <summary>The phone's first batch (the chats) has reported progress.</summary>
-    private bool _sawBootstrap;
     private DispatcherTimer? _warmQuiet;
     private DispatcherTimer? _warmCap;
 
@@ -36,23 +34,21 @@ public sealed partial class MainWindow
         LoadingBar.IsIndeterminate = true;
         LoadingBar.Visibility = Visibility.Visible;
         Show(LoadingView);
-        // The phone may say nothing (an account with no chats, or it went
-        // offline): the chats show after a quiet half minute either way, and
-        // after a few minutes at most.
-        _warmQuiet ??= new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+        // Show the chat screen quickly once initial chats arrive (background
+        // sync continues under the chat search box).
+        _warmQuiet ??= new DispatcherTimer { Interval = TimeSpan.FromSeconds(12) };
         _warmQuiet.Tick -= WarmUpTimedOut;
         _warmQuiet.Tick += WarmUpTimedOut;
         _warmQuiet.Start();
-        _warmCap ??= new DispatcherTimer { Interval = TimeSpan.FromMinutes(4) };
+        _warmCap ??= new DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };
         _warmCap.Tick -= WarmUpTimedOut;
         _warmCap.Tick += WarmUpTimedOut;
         _warmCap.Start();
         return true;
     }
 
-    /// <summary>The history's progress: the bar and the percentage follow the
-    /// first batch; when it is complete (or the next one starts), the chats
-    /// show.</summary>
+    /// <summary>The history's progress: the splash stays only for the initial
+    /// bootstrap batch, then hands off to the chat list and its sync card.</summary>
     private void WarmUpProgress(int percent, string stage)
     {
         if (!_warming)
@@ -61,12 +57,11 @@ public sealed partial class MainWindow
         }
         _warmQuiet?.Stop();
         _warmQuiet?.Start();
-        if (stage != "bootstrap" && _sawBootstrap)
+        if (stage.Length > 0 && stage != "bootstrap")
         {
             FinishWarmUpSoon();
             return;
         }
-        _sawBootstrap |= stage == "bootstrap";
         percent = Math.Clamp(percent, 0, 100);
         LoadingBar.IsIndeterminate = false;
         // Never backwards, though batches may come out of order.
@@ -90,7 +85,7 @@ public sealed partial class MainWindow
         _finishingWarmUp = true;
         DispatcherQueue.TryEnqueue(async () =>
         {
-            await Task.Delay(150);
+            await Task.Delay(50);
             FinishWarmUp();
         });
     }

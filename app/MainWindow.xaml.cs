@@ -207,7 +207,6 @@ public sealed partial class MainWindow : Window
                 // Linking now: once it is done, the chats are waited for.
                 _justPaired = true;
                 _warmedUp = false;
-                _sawBootstrap = false;
                 break;
             case "chats":
                 SyncLists(json.GetProperty("lists"));

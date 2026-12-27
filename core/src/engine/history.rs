@@ -139,6 +139,7 @@ impl Engine {
         id: &str,
         web: &wa::WebMessageInfo,
         is_group: bool,
+        hints: &mut crate::store::AddMessageHints,
     ) {
         let from_me = web
             .key
@@ -151,6 +152,7 @@ impl Engine {
             "This message was deleted"
         };
         let _ = self.store.mark_gone(chat, id, Some(text));
+        hints.has_gone = true;
         if self.store.revoke(chat, id, text).unwrap_or(false) {
             return;
         }
@@ -171,16 +173,19 @@ impl Engine {
             chat.to_owned()
         };
         let ts = web.message_timestamp.unwrap_or(0) as i64;
-        let _ = self.store.add_message(&Message {
-            id: id.to_owned(),
-            chat: chat.to_owned(),
-            sender,
-            from_me,
-            ts,
-            kind: "revoked".to_owned(),
-            text: text.to_owned(),
-            ..Message::default()
-        });
+        let _ = self.store.add_message_with_hints(
+            &Message {
+                id: id.to_owned(),
+                chat: chat.to_owned(),
+                sender,
+                from_me,
+                ts,
+                kind: "revoked".to_owned(),
+                text: text.to_owned(),
+                ..Message::default()
+            },
+            *hints,
+        );
     }
 
     /// One slice of a chunk of the history WhatsApp sends after linking
@@ -193,6 +198,7 @@ impl Engine {
         let mut seen_push_names: HashMap<String, String> = HashMap::new();
         let mut person_names: HashMap<String, String> = HashMap::new();
         let _ = self.store.begin();
+        let mut hints = self.store.add_message_hints();
         // The newest pin or unpin seen in each chat: (when, what and until),
         // kept from slice to slice of the chunk.
         let mut pins = std::mem::take(&mut self.history_pins);
@@ -405,7 +411,7 @@ impl Engine {
                 // Deleted for everyone before (or after) it came here: the
                 // phone keeps the line in its place.
                 if web.message_stub_type == Some(wa::web_message_info::StubType::REVOKE) {
-                    self.revoked_in_history(&chat, id, web, is_group);
+                    self.revoked_in_history(&chat, id, web, is_group, &mut hints);
                     continue;
                 }
                 let Some(body) = web.message.as_option() else {
@@ -425,7 +431,7 @@ impl Engine {
                             text,
                             ..Message::default()
                         };
-                        let _ = self.store.add_message(&notice);
+                        let _ = self.store.add_message_with_hints(&notice, hints);
                         max_ts = max_ts.max(ts);
                         if web.message_stub_type
                             == Some(wa::web_message_info::StubType::CHANGE_EPHEMERAL_SETTING)
@@ -468,7 +474,7 @@ impl Engine {
                         text: sections::disappearing_words(&who, seconds),
                         ..Message::default()
                     };
-                    let _ = self.store.add_message(&notice);
+                    let _ = self.store.add_message_with_hints(&notice, hints);
                     max_ts = max_ts.max(ts);
                     let _ = self.store.set_ephemeral_since(&chat, ts);
                     continue;
@@ -664,7 +670,13 @@ impl Engine {
                 {
                     message.expires_at = start + i64::from(message.expiration);
                 }
-                let added = self.store.add_message(&message).unwrap_or(false);
+                let added = self
+                    .store
+                    .add_message_with_hints(&message, hints)
+                    .unwrap_or(false);
+                if added && message.kind == "waiting" {
+                    hints.has_waiting = true;
+                }
                 self.catch_up_saw(&chat, id, from_me, ts, &message.kind);
                 if added && !filled.contains(&chat) {
                     filled.push(chat.clone());
@@ -726,24 +738,55 @@ impl Engine {
         }
         if !last {
             self.history_pins = pins;
-            let _ = self.store.commit();
-            for (chat, id) in settled_groups {
-                self.settle_group_status(&chat, &id);
-            }
-            return (filled, saw_group_create);
-        }
-        for (chat, (_, pin)) in pins {
-            match pin {
-                Some((id, until)) if until > now() => {
-                    let _ = self.store.set_pinned_message(&chat, &id, until);
+        } else {
+            for (chat, (_, pin)) in pins {
+                match pin {
+                    Some((id, until)) if until > now() => {
+                        let _ = self.store.set_pinned_message(&chat, &id, until);
+                    }
+                    // Unpinned, or the pin ran out; a newer one seen live stays.
+                    _ => {}
                 }
-                // Unpinned, or the pin ran out; a newer one seen live stays.
-                _ => {}
+            }
+        }
+        // Settle outgoing group statuses inside the slice's transaction so each
+        // group message doesn't flush its own autocommit WAL transaction.
+        let mut ticks: Vec<(String, String, u8)> = Vec::new();
+        let mut need_group_sizes: Vec<String> = Vec::new();
+        for (chat, id) in settled_groups {
+            match self.group_sizes.get(&chat) {
+                Some(Some(size)) => {
+                    if let Ok((got, read)) = self.store.group_receipt_counts(&chat, &id) {
+                        let status = if read >= *size {
+                            READ
+                        } else if got >= *size {
+                            DELIVERED
+                        } else {
+                            continue;
+                        };
+                        if self.store.set_status(&chat, &id, status).unwrap_or(false) {
+                            ticks.push((chat, id, status));
+                        }
+                    }
+                }
+                Some(None) => {}
+                None => {
+                    if !need_group_sizes.contains(&chat) {
+                        need_group_sizes.push(chat);
+                    }
+                }
             }
         }
         let _ = self.store.commit();
-        for (chat, id) in settled_groups {
-            self.settle_group_status(&chat, &id);
+        for (chat, id, status) in ticks {
+            self.emit.emit(&Event::Tick {
+                chat: &chat,
+                id: &id,
+                status,
+            });
+        }
+        for chat in need_group_sizes {
+            self.fetch_group_size(&chat);
         }
         (filled, saw_group_create)
     }
@@ -776,6 +819,8 @@ pub(super) fn split_history(mut history: wa::HistorySync, size: usize) -> Vec<wa
         loop {
             let room = size.saturating_sub(count).max(1);
             let mut part = conversation.clone();
+            // Participant lists only need to be processed on the conversation's first slice.
+            conversation.participant.clear();
             part.messages = messages.by_ref().take(room).collect();
             count += part.messages.len();
             current.conversations.push(part);

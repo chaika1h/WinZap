@@ -569,8 +569,18 @@ fn base64_bytes<S: serde::Serializer>(bytes: &[u8], serializer: S) -> Result<S::
     serializer.serialize_str(&base64::engine::general_purpose::STANDARD.encode(bytes))
 }
 
+/// Cached knowledge of whether auxiliary tables have rows that `add_message`
+/// must reconcile for each inserted message.
+#[derive(Debug, Clone, Copy)]
+pub struct AddMessageHints {
+    pub has_gone: bool,
+    pub has_waiting: bool,
+    pub has_stars: bool,
+}
+
 pub struct Store {
     db: Connection,
+    bulk_import: std::cell::Cell<bool>,
 }
 
 /// A message as a chat shows it, read by `shown_message`: the columns of
@@ -1045,13 +1055,80 @@ impl Store {
                 row.get(0)
             })
             .optional()?;
-        if fts_ready.as_deref() != Some("1") {
+        let fts_dirty: Option<String> = db
+            .query_row(
+                "SELECT value FROM meta WHERE key = 'fts_dirty'",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if fts_ready.as_deref() != Some("1") || fts_dirty.as_deref() == Some("1") {
             db.execute_batch(
-                "INSERT INTO messages_fts(messages_fts) VALUES('rebuild');
-                 INSERT OR REPLACE INTO meta (key, value) VALUES ('fts5_v1', '1');",
+                "BEGIN IMMEDIATE;
+                 INSERT INTO messages_fts(messages_fts) VALUES('rebuild');
+                 INSERT OR REPLACE INTO meta (key, value) VALUES ('fts5_v1', '1');
+                 DELETE FROM meta WHERE key = 'fts_dirty';
+                 COMMIT;",
             )?;
         }
-        Ok(Self { db })
+        Ok(Self {
+            db,
+            bulk_import: std::cell::Cell::new(false),
+        })
+    }
+
+    /// Whether bulk history import mode is currently active (FTS5 triggers
+    /// paused for a single deferred rebuild).
+    pub fn is_bulk_import(&self) -> bool {
+        self.bulk_import.get()
+    }
+
+    /// Toggles bulk history import mode. While active, the `messages_fts`
+    /// trigram triggers are disabled, a persistent `fts_dirty` marker is set
+    /// so any crash rebuilds the index on next startup, and the SQLite page
+    /// cache and WAL autocheckpoint thresholds are raised. Leaving bulk mode
+    /// re-enables triggers, rebuilds `messages_fts` in a single sequential
+    /// pass, clears `fts_dirty`, and restores normal memory/WAL settings.
+    pub fn set_bulk_import(&self, active: bool) -> Result<()> {
+        if active == self.bulk_import.get() {
+            return Ok(());
+        }
+        use rusqlite::config::DbConfig;
+        if active {
+            self.db.execute(
+                "INSERT OR REPLACE INTO meta (key, value) VALUES ('fts_dirty', '1')",
+                [],
+            )?;
+            self.db
+                .set_db_config(DbConfig::SQLITE_DBCONFIG_ENABLE_TRIGGER, false)?;
+            let _ = self
+                .db
+                .execute_batch("PRAGMA cache_size = -64000; PRAGMA wal_autocheckpoint = 10000;");
+            self.bulk_import.set(true);
+            return Ok(());
+        }
+        self.db
+            .set_db_config(DbConfig::SQLITE_DBCONFIG_ENABLE_TRIGGER, true)?;
+        let rebuilt = (|| -> Result<()> {
+            self.db.execute_batch(
+                "BEGIN IMMEDIATE;
+                 INSERT INTO messages_fts(messages_fts) VALUES('rebuild');
+                 DELETE FROM meta WHERE key = 'fts_dirty';
+                 COMMIT;",
+            )?;
+            Ok(())
+        })();
+        if rebuilt.is_err() {
+            let _ = self.db.execute_batch("ROLLBACK;");
+        }
+        let _ = self.db.execute_batch(
+            "PRAGMA wal_autocheckpoint = 1000;
+             PRAGMA cache_size = -16000;
+             PRAGMA wal_checkpoint(PASSIVE);
+             PRAGMA shrink_memory;",
+        );
+        self.bulk_import.set(false);
+        rebuilt
     }
 
     /// "You created group" in a group we joined later: the phone's history
@@ -1076,6 +1153,16 @@ impl Store {
     }
 
     pub fn clear(&self) -> Result<()> {
+        if self.bulk_import.get() {
+            use rusqlite::config::DbConfig;
+            let _ = self
+                .db
+                .set_db_config(DbConfig::SQLITE_DBCONFIG_ENABLE_TRIGGER, true);
+            let _ = self
+                .db
+                .execute_batch("PRAGMA wal_autocheckpoint = 1000; PRAGMA cache_size = -16000;");
+            self.bulk_import.set(false);
+        }
         self.db.execute_batch(
             "DELETE FROM chats; DELETE FROM messages; DELETE FROM names; DELETE FROM aliases;
              DELETE FROM contacts; DELETE FROM meta WHERE key NOT IN ('history_days', 'fts5_v1'); DELETE FROM group_receipts;
@@ -1811,10 +1898,9 @@ impl Store {
     }
 
     pub fn set_unread(&self, id: &str, unread: u32) -> Result<()> {
-        self.db.execute(
-            "UPDATE chats SET unread = ?2 WHERE id = ?1",
-            params![id, unread],
-        )?;
+        self.db
+            .prepare_cached("UPDATE chats SET unread = ?2 WHERE id = ?1 AND unread <> ?2")?
+            .execute(params![id, unread])?;
         Ok(())
     }
 
@@ -2002,36 +2088,75 @@ impl Store {
         Ok(())
     }
 
+    /// Snapshot of whether auxiliary tables hold rows that `add_message` must
+    /// reconcile per message. Checking once per history slice skips hundreds
+    /// of thousands of redundant probes on empty tables during initial sync.
+    pub fn add_message_hints(&self) -> AddMessageHints {
+        let has = |sql: &str| -> bool {
+            self.db
+                .prepare_cached(sql)
+                .and_then(|mut stmt| stmt.query_row([], |row| row.get::<_, i64>(0)))
+                .unwrap_or(1)
+                != 0
+        };
+        AddMessageHints {
+            has_gone: has("SELECT EXISTS(SELECT 1 FROM gone_messages)"),
+            has_waiting: has("SELECT EXISTS(SELECT 1 FROM messages WHERE kind = 'waiting')"),
+            has_stars: has("SELECT EXISTS(SELECT 1 FROM star_marks)"),
+        }
+    }
+
     /// Returns whether the message was new.
     pub fn add_message(&self, message: &Message) -> Result<bool> {
+        self.add_message_with_hints(
+            message,
+            AddMessageHints {
+                has_gone: true,
+                has_waiting: true,
+                has_stars: true,
+            },
+        )
+    }
+
+    /// Inserts a message while skipping empty-table lookups known from `hints`.
+    pub fn add_message_with_hints(
+        &self,
+        message: &Message,
+        hints: AddMessageHints,
+    ) -> Result<bool> {
         // Deleted before it came: for us, not kept; for everyone, kept as
         // the line in its place.
-        let gone: Option<Option<String>> = self
-            .db
-            .prepare_cached("SELECT text FROM gone_messages WHERE chat = ?1 AND id = ?2")?
-            .query_row(params![message.chat, message.id], |row| row.get(0))
-            .optional()?;
-        if let Some(None) = gone {
-            return Ok(false);
-        }
-        if let Some(Some(text)) = gone
-            && message.kind != "revoked"
-        {
-            return self.add_message(&Message {
-                id: message.id.clone(),
-                chat: message.chat.clone(),
-                sender: message.sender.clone(),
-                sender_name: message.sender_name.clone(),
-                from_me: message.from_me,
-                ts: message.ts,
-                kind: "revoked".to_owned(),
-                text,
-                ..Message::default()
-            });
+        if hints.has_gone {
+            let gone: Option<Option<String>> = self
+                .db
+                .prepare_cached("SELECT text FROM gone_messages WHERE chat = ?1 AND id = ?2")?
+                .query_row(params![message.chat, message.id], |row| row.get(0))
+                .optional()?;
+            if let Some(None) = gone {
+                return Ok(false);
+            }
+            if let Some(Some(text)) = gone
+                && message.kind != "revoked"
+            {
+                return self.add_message_with_hints(
+                    &Message {
+                        id: message.id.clone(),
+                        chat: message.chat.clone(),
+                        sender: message.sender.clone(),
+                        sender_name: message.sender_name.clone(),
+                        from_me: message.from_me,
+                        ts: message.ts,
+                        kind: "revoked".to_owned(),
+                        text,
+                        ..Message::default()
+                    },
+                    hints,
+                );
+            }
         }
         // The message itself, after a "waiting for this message" placeholder:
         // it takes the placeholder's place.
-        if message.kind != "waiting" {
+        if hints.has_waiting && message.kind != "waiting" {
             self.db
                 .prepare_cached(
                     "DELETE FROM messages WHERE chat = ?1 AND id = ?2 AND kind = 'waiting'",
@@ -2044,67 +2169,75 @@ impl Store {
         if expires_at > 0 && expires_at <= now() && !message.kept {
             return Ok(false);
         }
-        let added = self
-            .db
-            .prepare_cached(
-                "INSERT OR IGNORE INTO messages
-                     (chat, id, sender, receipt_sender, sender_name, from_me, ts, text,
-                      kind, caption, width, height, thumb, media_path, media, status, mentions,
-                      quote_id, quote_sender, quote_text, quote_kind, quote_thumb, proto, duration,
-                      file_name, file_size, sender_label, forwarded, kept, expires_at, gif, buttons,
-                      edited, heard, starred, album, quote_album)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
-                         ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31,
-                         ?32, ?33, ?34,
-                         -- A star the phone synced before the message came wins
-                         -- over the one the message came with.
-                         COALESCE((SELECT starred FROM star_marks WHERE chat = ?1 AND id = ?2), ?35),
-                         ?36, ?37)",
-            )?
-            .execute(params![
-                message.chat,
-                message.id,
-                message.sender,
-                message.receipt_sender,
-                message.sender_name,
-                message.from_me,
-                message.ts,
-                message.text,
-                if message.kind.is_empty() {
-                    "text"
-                } else {
-                    &message.kind
-                },
-                message.caption,
-                message.width,
-                message.height,
-                message.thumb,
-                message.media_path,
-                // Only a picture has one.
-                (!message.media.is_empty()).then_some(&message.media),
-                message.status,
-                message.mentions.join(" "),
-                message.quote_id,
-                message.quote_sender,
-                message.quote_text,
-                message.quote_kind,
-                (!message.quote_thumb.is_empty()).then_some(&message.quote_thumb),
-                (!message.proto.is_empty()).then_some(&message.proto),
-                message.duration,
-                message.file_name,
-                message.file_size as i64,
-                message.sender_label,
-                message.forwarded,
-                message.kept,
-                expires_at,
-                message.gif,
-                message.buttons,
-                message.edited,
-                message.heard,
-                message.starred,
-                message.album,
-                message.quote_album
-            ])?;
+        let insert_sql = if hints.has_stars {
+            "INSERT OR IGNORE INTO messages
+                 (chat, id, sender, receipt_sender, sender_name, from_me, ts, text,
+                  kind, caption, width, height, thumb, media_path, media, status, mentions,
+                  quote_id, quote_sender, quote_text, quote_kind, quote_thumb, proto, duration,
+                  file_name, file_size, sender_label, forwarded, kept, expires_at, gif, buttons,
+                  edited, heard, starred, album, quote_album)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
+                     ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31,
+                     ?32, ?33, ?34,
+                     -- A star the phone synced before the message came wins
+                     -- over the one the message came with.
+                     COALESCE((SELECT starred FROM star_marks WHERE chat = ?1 AND id = ?2), ?35),
+                     ?36, ?37)"
+        } else {
+            "INSERT OR IGNORE INTO messages
+                 (chat, id, sender, receipt_sender, sender_name, from_me, ts, text,
+                  kind, caption, width, height, thumb, media_path, media, status, mentions,
+                  quote_id, quote_sender, quote_text, quote_kind, quote_thumb, proto, duration,
+                  file_name, file_size, sender_label, forwarded, kept, expires_at, gif, buttons,
+                  edited, heard, starred, album, quote_album)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
+                     ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31,
+                     ?32, ?33, ?34, ?35, ?36, ?37)"
+        };
+        let added = self.db.prepare_cached(insert_sql)?.execute(params![
+            message.chat,
+            message.id,
+            message.sender,
+            message.receipt_sender,
+            message.sender_name,
+            message.from_me,
+            message.ts,
+            message.text,
+            if message.kind.is_empty() {
+                "text"
+            } else {
+                &message.kind
+            },
+            message.caption,
+            message.width,
+            message.height,
+            message.thumb,
+            message.media_path,
+            // Only a picture has one.
+            (!message.media.is_empty()).then_some(&message.media),
+            message.status,
+            message.mentions.join(" "),
+            message.quote_id,
+            message.quote_sender,
+            message.quote_text,
+            message.quote_kind,
+            (!message.quote_thumb.is_empty()).then_some(&message.quote_thumb),
+            (!message.proto.is_empty()).then_some(&message.proto),
+            message.duration,
+            message.file_name,
+            message.file_size as i64,
+            message.sender_label,
+            message.forwarded,
+            message.kept,
+            expires_at,
+            message.gif,
+            message.buttons,
+            message.edited,
+            message.heard,
+            message.starred,
+            message.album,
+            message.quote_album
+        ])?;
         // What answers its album came first, as in a history, newest first:
         // it answers the first photo here now, which may be this one.
         if added > 0
@@ -2425,7 +2558,7 @@ impl Store {
     /// message being replied to (never leaking audio waveforms or view-once).
     pub fn quote_preview(&self, chat: &str, id: &str) -> Option<(String, Vec<u8>, String)> {
         self.db
-            .query_row(
+            .prepare_cached(
                 "SELECT
                     CASE
                         WHEN kind = 'video' AND gif = 1 THEN 'gif'
@@ -2443,10 +2576,13 @@ impl Store {
                     END
                  FROM messages
                  WHERE chat = ?1 AND id = ?2 AND kind NOT IN ('revoked', 'waiting')",
-                params![chat, id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
-            .optional()
+            .and_then(|mut stmt| {
+                stmt.query_row(params![chat, id], |row| {
+                    Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+                })
+                .optional()
+            })
             .ok()
             .flatten()
     }
@@ -2561,11 +2697,14 @@ impl Store {
 
     /// Sets one of our messages' status; returns whether it moved forward.
     pub fn set_status(&self, chat: &str, id: &str, status: u8) -> Result<bool> {
-        Ok(self.db.execute(
-            "UPDATE messages SET status = ?3
-             WHERE chat = ?1 AND id = ?2 AND from_me = 1 AND status < ?3",
-            params![chat, id, status],
-        )? > 0)
+        Ok(self
+            .db
+            .prepare_cached(
+                "UPDATE messages SET status = ?3
+                 WHERE chat = ?1 AND id = ?2 AND from_me = 1 AND status < ?3",
+            )?
+            .execute(params![chat, id, status])?
+            > 0)
     }
 
     pub fn is_mine(&self, chat: &str, id: &str) -> bool {
@@ -2681,12 +2820,13 @@ impl Store {
 
     /// How many members got, and how many read, one of our group messages.
     pub fn group_receipt_counts(&self, chat: &str, id: &str) -> Result<(usize, usize)> {
-        let (got, read): (i64, i64) = self.db.query_row(
-            "SELECT COUNT(*), COALESCE(SUM(status >= 3), 0) FROM group_receipts
-             WHERE chat = ?1 AND id = ?2 AND status >= 2",
-            params![chat, id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )?;
+        let (got, read): (i64, i64) = self
+            .db
+            .prepare_cached(
+                "SELECT COUNT(*), COALESCE(SUM(status >= 3), 0) FROM group_receipts
+                 WHERE chat = ?1 AND id = ?2 AND status >= 2",
+            )?
+            .query_row(params![chat, id], |row| Ok((row.get(0)?, row.get(1)?)))?;
         Ok((got as usize, read as usize))
     }
 
@@ -2700,42 +2840,50 @@ impl Store {
     }
 
     pub fn set_archived(&self, id: &str, archived: bool) -> Result<()> {
-        self.db.execute(
-            "INSERT INTO chats (id, archived) VALUES (?1, ?2)
-             ON CONFLICT (id) DO UPDATE SET archived = excluded.archived",
-            params![id, archived],
-        )?;
+        self.db
+            .prepare_cached(
+                "INSERT INTO chats (id, archived) VALUES (?1, ?2)
+                 ON CONFLICT (id) DO UPDATE SET archived = excluded.archived
+                 WHERE archived <> excluded.archived",
+            )?
+            .execute(params![id, archived])?;
         Ok(())
     }
 
     pub fn set_locked(&self, id: &str, locked: bool) -> Result<()> {
-        self.db.execute(
-            "INSERT INTO chats (id, locked) VALUES (?1, ?2)
-             ON CONFLICT (id) DO UPDATE SET locked = excluded.locked",
-            params![id, locked],
-        )?;
+        self.db
+            .prepare_cached(
+                "INSERT INTO chats (id, locked) VALUES (?1, ?2)
+                 ON CONFLICT (id) DO UPDATE SET locked = excluded.locked
+                 WHERE locked <> excluded.locked",
+            )?
+            .execute(params![id, locked])?;
         Ok(())
     }
 
     /// Disappearing messages in a chat: seconds each lasts, 0 for off.
     pub fn set_ephemeral(&self, id: &str, seconds: u32) -> Result<()> {
-        self.db.execute(
-            "INSERT INTO chats (id, ephemeral) VALUES (?1, ?2)
-             ON CONFLICT (id) DO UPDATE SET ephemeral = excluded.ephemeral",
-            params![id, seconds],
-        )?;
+        self.db
+            .prepare_cached(
+                "INSERT INTO chats (id, ephemeral) VALUES (?1, ?2)
+                 ON CONFLICT (id) DO UPDATE SET ephemeral = excluded.ephemeral
+                 WHERE ephemeral <> excluded.ephemeral",
+            )?
+            .execute(params![id, seconds])?;
         Ok(())
     }
 
     /// When a chat's disappearing messages were set as they are (from the
     /// change itself, or the phone's history); the latest wins.
     pub fn set_ephemeral_since(&self, id: &str, at: i64) -> Result<()> {
-        self.db.execute(
-            "INSERT INTO chats (id, ephemeral_since) VALUES (?1, ?2)
-             ON CONFLICT (id) DO UPDATE SET
-                 ephemeral_since = MAX(ephemeral_since, excluded.ephemeral_since)",
-            params![id, at],
-        )?;
+        self.db
+            .prepare_cached(
+                "INSERT INTO chats (id, ephemeral_since) VALUES (?1, ?2)
+                 ON CONFLICT (id) DO UPDATE SET
+                     ephemeral_since = MAX(ephemeral_since, excluded.ephemeral_since)
+                 WHERE excluded.ephemeral_since > ephemeral_since",
+            )?
+            .execute(params![id, at])?;
         Ok(())
     }
 
@@ -2797,20 +2945,23 @@ impl Store {
     }
 
     pub fn set_history_whole(&self, id: &str) -> Result<()> {
-        self.db.execute(
-            "UPDATE chats SET history_whole = 1 WHERE id = ?1 AND history_whole = 0",
-            [id],
-        )?;
+        self.db
+            .prepare_cached(
+                "UPDATE chats SET history_whole = 1 WHERE id = ?1 AND history_whole = 0",
+            )?
+            .execute([id])?;
         Ok(())
     }
 
     /// `until` in seconds since 1970; -1 for ever, 0 to unmute.
     pub fn set_muted_until(&self, id: &str, until: i64) -> Result<()> {
-        self.db.execute(
-            "INSERT INTO chats (id, muted_until) VALUES (?1, ?2)
-             ON CONFLICT (id) DO UPDATE SET muted_until = excluded.muted_until",
-            params![id, until],
-        )?;
+        self.db
+            .prepare_cached(
+                "INSERT INTO chats (id, muted_until) VALUES (?1, ?2)
+                 ON CONFLICT (id) DO UPDATE SET muted_until = excluded.muted_until
+                 WHERE muted_until <> excluded.muted_until",
+            )?
+            .execute(params![id, until])?;
         Ok(())
     }
 
@@ -2849,11 +3000,13 @@ impl Store {
 
     /// `at`: when it was pinned (seconds since 1970); 0 unpins it.
     pub fn set_pinned(&self, id: &str, at: i64) -> Result<()> {
-        self.db.execute(
-            "INSERT INTO chats (id, pinned) VALUES (?1, ?2)
-             ON CONFLICT (id) DO UPDATE SET pinned = excluded.pinned",
-            params![id, at.max(0)],
-        )?;
+        self.db
+            .prepare_cached(
+                "INSERT INTO chats (id, pinned) VALUES (?1, ?2)
+                 ON CONFLICT (id) DO UPDATE SET pinned = excluded.pinned
+                 WHERE pinned <> excluded.pinned",
+            )?
+            .execute(params![id, at.max(0)])?;
         Ok(())
     }
 
@@ -4431,7 +4584,9 @@ impl Store {
         let short = needle.chars().count() < 3;
         // A query with a combining dot of its own is looked for in each
         // message too: the index has it as a letter, `needle` doesn't.
-        let use_fts = !short && !query.contains('\u{0307}');
+        // While bulk history sync defers FTS5 trigram indexing, fall back to
+        // direct scanning so search stays accurate without forcing a rebuild.
+        let use_fts = !self.bulk_import.get() && !short && !query.contains('\u{0307}');
         let mut asked = String::new();
         let mut mentioning = "[]".to_owned();
         let found_by_words = if use_fts {
@@ -8348,6 +8503,103 @@ mod tests {
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0].peer, pn);
     }
+
+    #[test]
+    fn bulk_import_defers_fts_and_recovers_on_reopen() {
+        let dir = std::env::temp_dir().join(format!(
+            "winzap-bulk-fts-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db_path = dir.join("archive.db");
+        let chat = "905551112233@s.whatsapp.net";
+
+        // 1. Insert during bulk mode; search still works via direct fallback; simulate crash before exit.
+        {
+            let store = Store::open(&db_path).unwrap();
+            store.touch_chat(chat, Some("Alice"), 100, 0).unwrap();
+            store.set_bulk_import(true).unwrap();
+            assert!(store.is_bulk_import());
+            let hints = store.add_message_hints();
+            assert!(!hints.has_gone && !hints.has_waiting && !hints.has_stars);
+            store.begin().unwrap();
+            store
+                .add_message_with_hints(
+                    &Message {
+                        id: "m1".to_owned(),
+                        chat: chat.to_owned(),
+                        ts: 100,
+                        kind: "text".to_owned(),
+                        text: "quarterly budget report".to_owned(),
+                        ..Message::default()
+                    },
+                    hints,
+                )
+                .unwrap();
+            store.commit().unwrap();
+            // Even while FTS5 triggers are paused, search falls back cleanly.
+            let found = store
+                .search("budget", Some(chat), 10, |t, _| t.to_owned())
+                .unwrap();
+            assert_eq!(found.len(), 1);
+            assert_eq!(found[0].1, "m1");
+            // Drop without leaving bulk mode to simulate a hard crash mid-sync.
+        }
+
+        // 2. Reopening sees `fts_dirty = '1'` and rebuilds FTS5 automatically.
+        {
+            let store = Store::open(&db_path).unwrap();
+            assert!(!store.is_bulk_import());
+            assert_eq!(store.meta("fts_dirty"), None);
+            let found = store
+                .search("budget", Some(chat), 10, |t, _| t.to_owned())
+                .unwrap();
+            assert_eq!(found.len(), 1);
+            assert_eq!(found[0].1, "m1");
+
+            // 3. Normal bulk exit rebuilds FTS5 and re-enables triggers for subsequent live writes.
+            store.set_bulk_import(true).unwrap();
+            let hints = store.add_message_hints();
+            store
+                .add_message_with_hints(
+                    &Message {
+                        id: "m2".to_owned(),
+                        chat: chat.to_owned(),
+                        ts: 200,
+                        kind: "text".to_owned(),
+                        text: "shipping confirmation".to_owned(),
+                        ..Message::default()
+                    },
+                    hints,
+                )
+                .unwrap();
+            store.set_bulk_import(false).unwrap();
+            assert!(!store.is_bulk_import());
+            assert_eq!(store.meta("fts_dirty"), None);
+            store
+                .add_message(&Message {
+                    id: "m3".to_owned(),
+                    chat: chat.to_owned(),
+                    ts: 300,
+                    kind: "text".to_owned(),
+                    text: "live delivery update".to_owned(),
+                    ..Message::default()
+                })
+                .unwrap();
+            for (needle, expected) in [("shipping", "m2"), ("delivery", "m3")] {
+                let hits = store
+                    .search(needle, Some(chat), 10, |t, _| t.to_owned())
+                    .unwrap();
+                assert_eq!(hits.len(), 1);
+                assert_eq!(hits[0].1, expected);
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 #[cfg(test)]
@@ -8383,5 +8635,73 @@ mod timing {
         }
         let _ = store.member_labels("1@g.us");
         println!("300 lookups and the whole list: {:?}", start.elapsed());
+    }
+
+    #[test]
+    #[ignore]
+    fn bulk_history_sqlcipher_benchmark() {
+        let dir = std::env::temp_dir().join(format!("winzap-bench-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let key = crate::vault::DbKey::for_tests(42);
+        let total = 20_000i64;
+        let make_msg = |i: i64| Message {
+            id: format!("m{i}"),
+            chat: format!("90555000{:04}@s.whatsapp.net", i % 100),
+            sender: format!("90555000{:04}@s.whatsapp.net", i % 100),
+            ts: 1_700_000_000 + i,
+            kind: "text".to_owned(),
+            text: format!(
+                "Sample conversation message number {i} discussing schedule updates and project notes"
+            ),
+            ..Message::default()
+        };
+
+        // Baseline: 400-row slices with live FTS5 triggers.
+        let base_path = dir.join("baseline.db");
+        let base_start = std::time::Instant::now();
+        {
+            let store = Store::open_encrypted(&base_path, &key).unwrap();
+            for chunk in (0..total).step_by(400) {
+                store.begin().unwrap();
+                for i in chunk..(chunk + 400).min(total) {
+                    let msg = make_msg(i);
+                    let _ = store.touch_chat(&msg.chat, None, msg.ts, 0);
+                    store.add_message(&msg).unwrap();
+                }
+                store.commit().unwrap();
+            }
+        }
+        let base_elapsed = base_start.elapsed();
+
+        // Optimized: 1000-row slices with bulk FTS mode + hints + single rebuild.
+        let opt_path = dir.join("optimized.db");
+        let opt_start = std::time::Instant::now();
+        {
+            let store = Store::open_encrypted(&opt_path, &key).unwrap();
+            store.set_bulk_import(true).unwrap();
+            let hints = store.add_message_hints();
+            for chunk in (0..total).step_by(1000) {
+                store.begin().unwrap();
+                for i in chunk..(chunk + 1000).min(total) {
+                    let msg = make_msg(i);
+                    let _ = store.touch_chat(&msg.chat, None, msg.ts, 0);
+                    store.add_message_with_hints(&msg, hints).unwrap();
+                }
+                store.commit().unwrap();
+            }
+            let rebuild_start = std::time::Instant::now();
+            store.set_bulk_import(false).unwrap();
+            println!(
+                "FTS5 rebuild for {total} msgs: {:?}",
+                rebuild_start.elapsed()
+            );
+        }
+        let opt_elapsed = opt_start.elapsed();
+        println!(
+            "{total} encrypted msgs: baseline={base_elapsed:?}, bulk+rebuild={opt_elapsed:?} ({:.2}x faster)",
+            base_elapsed.as_secs_f64() / opt_elapsed.as_secs_f64()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

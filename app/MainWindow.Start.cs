@@ -68,7 +68,6 @@ public sealed partial class MainWindow
     private ProgressBar _syncProgress = null!;
     private DispatcherTimer? _syncQuiet;
     private int _syncHigh = -1;
-    private string _syncStage = "";
 
     /// <summary>Fluent 2 progress card under the chat list search box while
     /// the phone sends chat history after linking.</summary>
@@ -139,16 +138,13 @@ public sealed partial class MainWindow
 
     private void SyncProgress(int percent, string stage = "")
     {
+        // Initial bootstrap belongs to the splash screen; the chat-list card
+        // tracks background history (recent -> full) monotonically from 1% to 100%.
+        if (stage == "bootstrap")
+        {
+            return;
+        }
         percent = Math.Clamp(percent, 0, 100);
-        if (stage.Length > 0 && _syncStage == "bootstrap" && stage != "bootstrap")
-        {
-            // Moving from initial bootstrap into full/recent history restarts the bar cleanly.
-            _syncHigh = -1;
-        }
-        if (stage.Length > 0)
-        {
-            _syncStage = stage;
-        }
         if (percent >= 100)
         {
             ResetSyncProgress();
@@ -162,9 +158,9 @@ public sealed partial class MainWindow
         _syncProgress.IsIndeterminate = percent <= 0;
         _syncProgress.Value = percent;
         _syncBar.Visibility = Visibility.Visible;
-        // The phone stops sending when it is done or goes offline: the card
-        // hides after a quiet minute either way.
-        _syncQuiet ??= new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
+        // The phone stops sending when it is done or goes offline: hide the
+        // card cleanly if no progress arrives for 35 seconds.
+        _syncQuiet ??= new DispatcherTimer { Interval = TimeSpan.FromSeconds(35) };
         _syncQuiet.Tick -= SyncWentQuiet;
         _syncQuiet.Tick += SyncWentQuiet;
         _syncQuiet.Stop();
@@ -175,7 +171,6 @@ public sealed partial class MainWindow
     {
         _syncQuiet?.Stop();
         _syncHigh = -1;
-        _syncStage = "";
         _syncProgress.IsIndeterminate = false;
         _syncProgress.Value = 0;
         _syncBar.Visibility = Visibility.Collapsed;
