@@ -308,8 +308,15 @@ internal sealed class InfoTile
         FrameworkElement picture = FluentIcons.Make(icon, 20, 20, null, out _icon);
         _words = InfoPieces.Words(text, 12.5);
         _words.HorizontalAlignment = HorizontalAlignment.Center;
-        // Never up to the tile's edges: a long word is cut before them.
-        _words.Margin = new Thickness(6, 0, 6, 0);
+        // Never up to the tile's edges, and a word that is long in some
+        // language smaller rather than cut.
+        var fit = new Viewbox
+        {
+            Child = _words,
+            StretchDirection = StretchDirection.DownOnly,
+            MinHeight = 17,
+            Margin = new Thickness(6, 0, 6, 0),
+        };
         _soft = new Border { Background = accent, CornerRadius = new CornerRadius(7), Opacity = 0, IsHitTestVisible = false };
         View = new Button
         {
@@ -325,7 +332,7 @@ internal sealed class InfoTile
                 Children =
                 {
                     _soft,
-                    new StackPanel { Spacing = 5, VerticalAlignment = VerticalAlignment.Center, Children = { picture, _words } },
+                    new StackPanel { Spacing = 5, VerticalAlignment = VerticalAlignment.Center, Children = { picture, fit } },
                 },
             },
         };
