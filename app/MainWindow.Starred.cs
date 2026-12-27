@@ -643,6 +643,7 @@ public sealed partial class MainWindow
         if (!message.MediaRequested && AutoDownloads(message))
         {
             message.MediaRequested = true;
+            message.IsDownloading = true;
             Engine.GetMedia(message.Chat, message.Id, auto: true);
         }
     }

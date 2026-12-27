@@ -78,12 +78,19 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>A moment for the last batch to be stored, then the chats.</summary>
+    private bool _finishingWarmUp;
+
+    /// <summary>A brief settle once the bootstrap batch is stored, then the chats.</summary>
     private void FinishWarmUpSoon()
     {
+        if (_finishingWarmUp)
+        {
+            return;
+        }
+        _finishingWarmUp = true;
         DispatcherQueue.TryEnqueue(async () =>
         {
-            await Task.Delay(800);
+            await Task.Delay(150);
             FinishWarmUp();
         });
     }
@@ -104,6 +111,7 @@ public sealed partial class MainWindow
     private void StopWarmUp()
     {
         _warming = false;
+        _finishingWarmUp = false;
         _warmQuiet?.Stop();
         _warmCap?.Stop();
         LoadingBar.IsIndeterminate = false;

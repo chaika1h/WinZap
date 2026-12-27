@@ -311,6 +311,22 @@ public sealed partial class MainWindow : Window
                     uploading.UploadPercent = json.GetProperty("percent").GetInt32();
                 }
                 break;
+            case "downloading":
+            {
+                string dlChat = json.GetProperty("chat").GetString() ?? "";
+                string dlId = json.GetProperty("id").GetString() ?? "";
+                int dlPercent = json.GetProperty("percent").GetInt32();
+                foreach (MessageItem downloading in AllChatMessages()
+                    .Where(item => item.Chat == dlChat && item.Id == dlId)
+                    .Concat(ThreadCopies(dlChat, dlId))
+                    .Concat(StarredItems(dlChat, dlId))
+                    .Concat(KeptChatItems(dlChat, dlId)))
+                {
+                    downloading.DownloadPercent = dlPercent;
+                }
+                ViewerDownloading(dlChat, dlId, dlPercent);
+                break;
+            }
             case "tick":
                 if (FindMessage(json) is MessageItem sent)
                 {
@@ -593,6 +609,7 @@ public sealed partial class MainWindow : Window
                 LinkOnline(false);
                 UpdateTrayStatus();
                 StopWarmUp();
+                ResetSyncProgress();
                 ClearAllTyping();
                 CloseChat();
                 DropKeptChats();
@@ -611,6 +628,7 @@ public sealed partial class MainWindow : Window
                 break;
             case "failed":
                 StopWarmUp();
+                ResetSyncProgress();
                 ShowLoading(Strings.Said(detail), busy: false);
                 break;
         }
@@ -1263,7 +1281,7 @@ public sealed partial class MainWindow : Window
         }
         if (_downloadTimer is null)
         {
-            _downloadTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) };
+            _downloadTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
             _downloadTimer.Tick += (_, _) =>
             {
                 _downloadTimer.Stop();
@@ -1283,6 +1301,7 @@ public sealed partial class MainWindow : Window
                         continue;
                     }
                     waiting.MediaRequested = true;
+                    waiting.IsDownloading = true;
                     Engine.GetMedia(waiting.Chat, waiting.Id, auto: true);
                 }
                 _downloadSoon.Clear();

@@ -142,6 +142,7 @@ public sealed partial class MainWindow
                 if (!item.MediaRequested)
                 {
                     item.MediaRequested = true;
+                    item.IsDownloading = true;
                     Engine.GetMedia(item.Chat, item.Id, auto: true);
                 }
             }

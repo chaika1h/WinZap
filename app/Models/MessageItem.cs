@@ -342,12 +342,39 @@ public sealed partial class MessageItem : INotifyPropertyChanged
     public string AlbumTile1UnavailableGlyph => TileUnavailable(1)?.UnavailableGlyph ?? "";
     public string AlbumTile2UnavailableGlyph => TileUnavailable(2)?.UnavailableGlyph ?? "";
     public string AlbumTile3UnavailableGlyph => TileUnavailable(3)?.UnavailableGlyph ?? "";
+    public bool AlbumTile0Downloading => TileDownloading(0) is not null;
+    public bool AlbumTile1Downloading => TileDownloading(1) is not null;
+    public bool AlbumTile2Downloading => TileDownloading(2) is not null;
+    public bool AlbumTile3Downloading => TileDownloading(3) is not null;
+    public Visibility AlbumTile0DownloadingVisibility => TileDownloading(0) is null ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility AlbumTile1DownloadingVisibility => TileDownloading(1) is null ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility AlbumTile2DownloadingVisibility => TileDownloading(2) is null ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility AlbumTile3DownloadingVisibility => TileDownloading(3) is null ? Visibility.Collapsed : Visibility.Visible;
+    public bool AlbumTile0DownloadIndeterminate => TileDownloading(0)?.DownloadIndeterminate ?? true;
+    public bool AlbumTile1DownloadIndeterminate => TileDownloading(1)?.DownloadIndeterminate ?? true;
+    public bool AlbumTile2DownloadIndeterminate => TileDownloading(2)?.DownloadIndeterminate ?? true;
+    public bool AlbumTile3DownloadIndeterminate => TileDownloading(3)?.DownloadIndeterminate ?? true;
+    public double AlbumTile0DownloadValue => TileDownloading(0)?.DownloadValue ?? 0;
+    public double AlbumTile1DownloadValue => TileDownloading(1)?.DownloadValue ?? 0;
+    public double AlbumTile2DownloadValue => TileDownloading(2)?.DownloadValue ?? 0;
+    public double AlbumTile3DownloadValue => TileDownloading(3)?.DownloadValue ?? 0;
 
     /// <summary>An album's photo that couldn't be downloaded, by its tile.</summary>
     private MessageItem? TileUnavailable(int slot)
     {
         MessageItem? tile = slot == 0 ? this : _albumItems.Count > slot ? _albumItems[slot] : null;
         return tile is { Unavailable.Length: > 0 } ? tile : null;
+    }
+
+    /// <summary>An album's photo currently downloading, by its tile.</summary>
+    private MessageItem? TileDownloading(int slot)
+    {
+        if (slot == 3 && _albumItems.Count > 4)
+        {
+            return null;
+        }
+        MessageItem? tile = slot == 0 ? this : _albumItems.Count > slot ? _albumItems[slot] : null;
+        return tile is { IsDownloading: true, IsUploading: false, Unavailable.Length: 0 } ? tile : null;
     }
 
     private string _unavailable = "";
@@ -365,6 +392,11 @@ public sealed partial class MessageItem : INotifyPropertyChanged
                 return;
             }
             _unavailable = value;
+            if (value.Length > 0)
+            {
+                _downloading = false;
+                _downloadPercent = -1;
+            }
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Unavailable)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(UnavailableVisibility)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(UnavailableGlyph)));
@@ -374,6 +406,7 @@ public sealed partial class MessageItem : INotifyPropertyChanged
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PlayGlyphVisibility)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(AlbumTile0UnavailableVisibility)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(AlbumTile0UnavailableGlyph)));
+            NotifyDownload();
         }
     }
 
@@ -604,6 +637,17 @@ public sealed partial class MessageItem : INotifyPropertyChanged
             {
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(prop + "UnavailableVisibility"));
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(prop + "UnavailableGlyph"));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(prop + "Downloading"));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(prop + "DownloadingVisibility"));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(prop + "DownloadIndeterminate"));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(prop + "DownloadValue"));
+            }
+            else if (args.PropertyName is nameof(IsDownloading) or nameof(DownloadPercent) or nameof(IsUploading))
+            {
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(prop + "Downloading"));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(prop + "DownloadingVisibility"));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(prop + "DownloadIndeterminate"));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(prop + "DownloadValue"));
             }
         };
         child.PropertyChanged += handler;
@@ -635,7 +679,12 @@ public sealed partial class MessageItem : INotifyPropertyChanged
         {
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs($"AlbumTile{slot}UnavailableVisibility"));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs($"AlbumTile{slot}UnavailableGlyph"));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs($"AlbumTile{slot}Downloading"));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs($"AlbumTile{slot}DownloadingVisibility"));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs($"AlbumTile{slot}DownloadIndeterminate"));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs($"AlbumTile{slot}DownloadValue"));
         }
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DownloadVisibility)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(UnavailableVisibility)));
         PlaceAlbum();
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(AlbumTile2Visibility)));
@@ -696,12 +745,16 @@ public sealed partial class MessageItem : INotifyPropertyChanged
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(FileDetail)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DocDetail)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DocBusy)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DocBusyIndeterminate)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DocIdleVisibility)));
         }
     }
 
     /// <summary>The file is on its way: the card's button turns while it comes.</summary>
-    public bool DocBusy => _fileState.Length > 0 && _fileState == Strings.T("Downloading…");
+    public bool DocBusy => IsDownloading || (_fileState.Length > 0 && _fileState == Strings.T("Downloading…"));
+
+    /// <summary>Spins until byte progress arrives; stays indeterminate while idle so WinUI hides the arc.</summary>
+    public bool DocBusyIndeterminate => !IsDownloading || _downloadPercent < 0;
 
     /// <summary>The card's Save as icon, but for while the file comes.</summary>
     public Visibility DocIdleVisibility => DocBusy ? Visibility.Collapsed : Visibility.Visible;
@@ -894,8 +947,8 @@ public sealed partial class MessageItem : INotifyPropertyChanged
     public Visibility NoteSpeedVisibility => _noteOpen ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>The play button over a video; hidden while our own uploads
-    /// (its progress ring is there).</summary>
-    public Visibility PlayGlyphVisibility => IsVideo && !IsGif && !IsUploading && _unavailable.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+    /// or while downloading (its progress ring is there).</summary>
+    public Visibility PlayGlyphVisibility => IsVideo && !IsGif && !IsUploading && !IsDownloading && _unavailable.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
 
     private int _uploadPercent = -1;
 
@@ -945,7 +998,85 @@ public sealed partial class MessageItem : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(UploadIndeterminate)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(UploadValue)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PlayGlyphVisibility)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DownloadVisibility)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DocDetail)));
+    }
+
+    private bool _downloading;
+    private int _downloadPercent = -1;
+
+    /// <summary>The media file is currently being downloaded from WhatsApp.</summary>
+    public bool IsDownloading
+    {
+        get => _downloading;
+        set
+        {
+            if (_downloading == value)
+            {
+                return;
+            }
+            _downloading = value;
+            if (!value)
+            {
+                _downloadPercent = -1;
+            }
+            NotifyDownload();
+        }
+    }
+
+    /// <summary>How much of the media file has downloaded (0–99); -1 while connecting.</summary>
+    public int DownloadPercent
+    {
+        get => _downloadPercent;
+        set
+        {
+            int clamped = Math.Clamp(value, -1, 99);
+            if (_downloadPercent == clamped && (_downloading || clamped < 0))
+            {
+                return;
+            }
+            _downloadPercent = clamped;
+            if (clamped >= 0 && MediaPath.Length == 0 && !IsUploading)
+            {
+                _downloading = true;
+            }
+            NotifyDownload();
+        }
+    }
+
+    /// <summary>The ring over a photo, video or GIF while it downloads.</summary>
+    public Visibility DownloadVisibility => (IsPicture || IsVideo) && !IsSticker && !IsAlbum && !IsRound && IsDownloading && !IsUploading && _unavailable.Length == 0
+        ? Visibility.Visible
+        : Visibility.Collapsed;
+
+    /// <summary>Spinning until the first byte-progress report arrives.</summary>
+    public bool DownloadIndeterminate => _downloadPercent < 0;
+
+    public double DownloadValue => Math.Max(0, _downloadPercent);
+
+    /// <summary>Subtle surface and ring holding a sticker's place while its file downloads.</summary>
+    public Visibility StickerDownloadingVisibility => IsSticker && IsDownloading && !_hasFullPicture && _unavailable.Length == 0
+        ? Visibility.Visible
+        : Visibility.Collapsed;
+
+    private void NotifyDownload()
+    {
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsDownloading)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DownloadPercent)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DownloadVisibility)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DownloadIndeterminate)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DownloadValue)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(StickerDownloadingVisibility)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PlayGlyphVisibility)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DocBusy)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DocBusyIndeterminate)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DocIdleVisibility)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DocDetail)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(FileDetail)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(AlbumTile0Downloading)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(AlbumTile0DownloadingVisibility)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(AlbumTile0DownloadIndeterminate)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(AlbumTile0DownloadValue)));
     }
 
     private bool _voicePlaying;
@@ -1390,6 +1521,11 @@ public sealed partial class MessageItem : INotifyPropertyChanged
     {
         get
         {
+            if (IsDownloading)
+            {
+                string size = FileSize > 0 ? " · " + Format.Size(FileSize) : "";
+                return (_downloadPercent < 0 ? Strings.T("Downloading…") : Strings.F($"Downloading… {_downloadPercent}%")) + size;
+            }
             if (_fileState.Length > 0)
             {
                 return _fileState;
@@ -1479,6 +1615,10 @@ public sealed partial class MessageItem : INotifyPropertyChanged
     {
         get
         {
+            if (IsDownloading)
+            {
+                return _downloadPercent < 0 ? Strings.T("Downloading…") : Strings.F($"Downloading… {_downloadPercent}%");
+            }
             if (_fileState.Length > 0)
             {
                 return _fileState;
@@ -1661,6 +1801,7 @@ public sealed partial class MessageItem : INotifyPropertyChanged
         LoadVisuals();
         _sourcePath = path;
         Unavailable = "";
+        IsDownloading = false;
         if (IsPicture)
         {
             ShowPicture(path);
@@ -2926,7 +3067,27 @@ public sealed partial class MessageItem : INotifyPropertyChanged
         {
             Repliers = ReadRepliers(repliers);
         }
+        if (json.TryGetProperty("media_path", out JsonElement mediaPath) && mediaPath.GetString() is { Length: > 0 } arrivedPath && _sourcePath != arrivedPath)
+        {
+            MediaReadyInCache(arrivedPath);
+        }
         return true;
+    }
+
+    /// <summary>Records a finished download for a cached message without eagerly
+    /// decoding bitmaps while its chat is off-screen.</summary>
+    public void MediaReadyInCache(string path)
+    {
+        if (_visualsLoaded)
+        {
+            MediaArrived(path);
+            return;
+        }
+        _sourcePath = path;
+        Unavailable = "";
+        IsDownloading = false;
+        FileState = "";
+        MediaPath = path;
     }
 
     /// <summary>Screen pixels per layout point (display scaling times the
@@ -3194,7 +3355,13 @@ public sealed partial class MessageItem : INotifyPropertyChanged
     public void ShowPicture(string path)
     {
         LoadVisuals();
+        bool wasFull = _hasFullPicture;
         _hasFullPicture = true;
+        IsDownloading = false;
+        if (!wasFull && IsSticker)
+        {
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(StickerDownloadingVisibility)));
+        }
         MediaPath = path;
         if (IsSticker && AnimatedSticker(path))
         {

@@ -205,6 +205,26 @@
                                                 Text="{x:Bind UnavailableText, Mode=OneWay}" />
                                         </StackPanel>
                                     </Border>
+                                    <!--  Photo, video or GIF downloading, as WhatsApp's: a ring filling on a dark disc.  -->
+                                    <Border
+                                        Width="52"
+                                        Height="52"
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center"
+                                        Background="#99000000"
+                                        CornerRadius="26"
+                                        IsHitTestVisible="False"
+                                        Visibility="{x:Bind DownloadVisibility, Mode=OneWay}">
+                                        <ProgressRing
+                                            Width="40"
+                                            Height="40"
+                                            AutomationProperties.Name="Downloading"
+                                            Foreground="White"
+                                            IsActive="{x:Bind IsDownloading, Mode=OneWay}"
+                                            IsIndeterminate="{x:Bind DownloadIndeterminate, Mode=OneWay}"
+                                            Maximum="100"
+                                            Value="{x:Bind DownloadValue, Mode=OneWay}" />
+                                    </Border>
                                     <!--  Along its foot, on the shade: a video's length; with no caption, what was given to it and the time too (BubbleChips.cs).  -->
                                     <local:FootRow
                                         Margin="8,0,8,6"
@@ -275,6 +295,27 @@
                                                             Visibility="{x:Bind AlbumTile0UnavailableVisibility, Mode=OneWay}">
                                                             <FontIcon FontSize="16" Foreground="White" Glyph="{x:Bind AlbumTile0UnavailableGlyph, Mode=OneWay}" />
                                                         </Border>
+                                                        <Border
+                                                            Width="36"
+                                                            Height="36"
+                                                            HorizontalAlignment="Center"
+                                                            VerticalAlignment="Center"
+                                                            Background="#99000000"
+                                                            CornerRadius="18"
+                                                            IsHitTestVisible="False"
+                                                            Visibility="{x:Bind AlbumTile0DownloadingVisibility, Mode=OneWay}">
+                                                            <ProgressRing
+                                                                Width="22"
+                                                                Height="22"
+                                                                MinWidth="22"
+                                                                MinHeight="22"
+                                                                AutomationProperties.Name="Downloading"
+                                                                Foreground="White"
+                                                                IsActive="{x:Bind AlbumTile0Downloading, Mode=OneWay}"
+                                                                IsIndeterminate="{x:Bind AlbumTile0DownloadIndeterminate, Mode=OneWay}"
+                                                                Maximum="100"
+                                                                Value="{x:Bind AlbumTile0DownloadValue, Mode=OneWay}" />
+                                                        </Border>
                                                     </Grid>
                                                 </Border>
                                             </Grid>
@@ -303,6 +344,27 @@
                                                             IsHitTestVisible="False"
                                                             Visibility="{x:Bind AlbumTile1UnavailableVisibility, Mode=OneWay}">
                                                             <FontIcon FontSize="16" Foreground="White" Glyph="{x:Bind AlbumTile1UnavailableGlyph, Mode=OneWay}" />
+                                                        </Border>
+                                                        <Border
+                                                            Width="36"
+                                                            Height="36"
+                                                            HorizontalAlignment="Center"
+                                                            VerticalAlignment="Center"
+                                                            Background="#99000000"
+                                                            CornerRadius="18"
+                                                            IsHitTestVisible="False"
+                                                            Visibility="{x:Bind AlbumTile1DownloadingVisibility, Mode=OneWay}">
+                                                            <ProgressRing
+                                                                Width="22"
+                                                                Height="22"
+                                                                MinWidth="22"
+                                                                MinHeight="22"
+                                                                AutomationProperties.Name="Downloading"
+                                                                Foreground="White"
+                                                                IsActive="{x:Bind AlbumTile1Downloading, Mode=OneWay}"
+                                                                IsIndeterminate="{x:Bind AlbumTile1DownloadIndeterminate, Mode=OneWay}"
+                                                                Maximum="100"
+                                                                Value="{x:Bind AlbumTile1DownloadValue, Mode=OneWay}" />
                                                         </Border>
                                                     </Grid>
                                                 </Border>
@@ -334,6 +396,27 @@
                                                             Visibility="{x:Bind AlbumTile2UnavailableVisibility, Mode=OneWay}">
                                                             <FontIcon FontSize="16" Foreground="White" Glyph="{x:Bind AlbumTile2UnavailableGlyph, Mode=OneWay}" />
                                                         </Border>
+                                                        <Border
+                                                            Width="36"
+                                                            Height="36"
+                                                            HorizontalAlignment="Center"
+                                                            VerticalAlignment="Center"
+                                                            Background="#99000000"
+                                                            CornerRadius="18"
+                                                            IsHitTestVisible="False"
+                                                            Visibility="{x:Bind AlbumTile2DownloadingVisibility, Mode=OneWay}">
+                                                            <ProgressRing
+                                                                Width="22"
+                                                                Height="22"
+                                                                MinWidth="22"
+                                                                MinHeight="22"
+                                                                AutomationProperties.Name="Downloading"
+                                                                Foreground="White"
+                                                                IsActive="{x:Bind AlbumTile2Downloading, Mode=OneWay}"
+                                                                IsIndeterminate="{x:Bind AlbumTile2DownloadIndeterminate, Mode=OneWay}"
+                                                                Maximum="100"
+                                                                Value="{x:Bind AlbumTile2DownloadValue, Mode=OneWay}" />
+                                                        </Border>
                                                     </Grid>
                                                 </Border>
                                             </Grid>
@@ -363,6 +446,27 @@
                                                             IsHitTestVisible="False"
                                                             Visibility="{x:Bind AlbumTile3UnavailableVisibility, Mode=OneWay}">
                                                             <FontIcon FontSize="16" Foreground="White" Glyph="{x:Bind AlbumTile3UnavailableGlyph, Mode=OneWay}" />
+                                                        </Border>
+                                                        <Border
+                                                            Width="36"
+                                                            Height="36"
+                                                            HorizontalAlignment="Center"
+                                                            VerticalAlignment="Center"
+                                                            Background="#99000000"
+                                                            CornerRadius="18"
+                                                            IsHitTestVisible="False"
+                                                            Visibility="{x:Bind AlbumTile3DownloadingVisibility, Mode=OneWay}">
+                                                            <ProgressRing
+                                                                Width="22"
+                                                                Height="22"
+                                                                MinWidth="22"
+                                                                MinHeight="22"
+                                                                AutomationProperties.Name="Downloading"
+                                                                Foreground="White"
+                                                                IsActive="{x:Bind AlbumTile3Downloading, Mode=OneWay}"
+                                                                IsIndeterminate="{x:Bind AlbumTile3DownloadIndeterminate, Mode=OneWay}"
+                                                                Maximum="100"
+                                                                Value="{x:Bind AlbumTile3DownloadValue, Mode=OneWay}" />
                                                         </Border>
                                                         <Border Background="#88000000" IsHitTestVisible="False" Visibility="{x:Bind AlbumExtraVisibility, Mode=OneWay}">
                                                             <TextBlock
@@ -514,7 +618,10 @@
                                                         MinWidth="16"
                                                         MinHeight="16"
                                                         Foreground="{x:Bind DocButtonBrush, Mode=OneWay}"
-                                                        IsActive="{x:Bind DocBusy, Mode=OneWay}" />
+                                                        IsActive="{x:Bind DocBusy, Mode=OneWay}"
+                                                        IsIndeterminate="{x:Bind DocBusyIndeterminate, Mode=OneWay}"
+                                                        Maximum="100"
+                                                        Value="{x:Bind DownloadValue, Mode=OneWay}" />
                                                 </Grid>
                                             </Border>
                                             <TextBlock
@@ -1044,6 +1151,26 @@
                                         Maximum="100"
                                         Value="{x:Bind UploadValue, Mode=OneWay}" />
                                 </Border>
+                                <!--  Photo, video or GIF downloading, as WhatsApp's: a ring filling on a dark disc.  -->
+                                <Border
+                                    Width="52"
+                                    Height="52"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center"
+                                    Background="#99000000"
+                                    CornerRadius="26"
+                                    IsHitTestVisible="False"
+                                    Visibility="{x:Bind DownloadVisibility, Mode=OneWay}">
+                                    <ProgressRing
+                                        Width="40"
+                                        Height="40"
+                                        AutomationProperties.Name="Downloading"
+                                        Foreground="White"
+                                        IsActive="{x:Bind IsDownloading, Mode=OneWay}"
+                                        IsIndeterminate="{x:Bind DownloadIndeterminate, Mode=OneWay}"
+                                        Maximum="100"
+                                        Value="{x:Bind DownloadValue, Mode=OneWay}" />
+                                </Border>
                                 <!--  Along its foot, on the shade: a video's length; with no caption, what was given to it and the time too (BubbleChips.cs).  -->
                                 <local:FootRow
                                     Margin="8,0,8,6"
@@ -1114,6 +1241,27 @@
                                                         Visibility="{x:Bind AlbumTile0UnavailableVisibility, Mode=OneWay}">
                                                         <FontIcon FontSize="16" Foreground="White" Glyph="{x:Bind AlbumTile0UnavailableGlyph, Mode=OneWay}" />
                                                     </Border>
+                                                    <Border
+                                                        Width="36"
+                                                        Height="36"
+                                                        HorizontalAlignment="Center"
+                                                        VerticalAlignment="Center"
+                                                        Background="#99000000"
+                                                        CornerRadius="18"
+                                                        IsHitTestVisible="False"
+                                                        Visibility="{x:Bind AlbumTile0DownloadingVisibility, Mode=OneWay}">
+                                                        <ProgressRing
+                                                            Width="22"
+                                                            Height="22"
+                                                            MinWidth="22"
+                                                            MinHeight="22"
+                                                            AutomationProperties.Name="Downloading"
+                                                            Foreground="White"
+                                                            IsActive="{x:Bind AlbumTile0Downloading, Mode=OneWay}"
+                                                            IsIndeterminate="{x:Bind AlbumTile0DownloadIndeterminate, Mode=OneWay}"
+                                                            Maximum="100"
+                                                            Value="{x:Bind AlbumTile0DownloadValue, Mode=OneWay}" />
+                                                    </Border>
                                                 </Grid>
                                             </Border>
                                         </Grid>
@@ -1142,6 +1290,27 @@
                                                         IsHitTestVisible="False"
                                                         Visibility="{x:Bind AlbumTile1UnavailableVisibility, Mode=OneWay}">
                                                         <FontIcon FontSize="16" Foreground="White" Glyph="{x:Bind AlbumTile1UnavailableGlyph, Mode=OneWay}" />
+                                                    </Border>
+                                                    <Border
+                                                        Width="36"
+                                                        Height="36"
+                                                        HorizontalAlignment="Center"
+                                                        VerticalAlignment="Center"
+                                                        Background="#99000000"
+                                                        CornerRadius="18"
+                                                        IsHitTestVisible="False"
+                                                        Visibility="{x:Bind AlbumTile1DownloadingVisibility, Mode=OneWay}">
+                                                        <ProgressRing
+                                                            Width="22"
+                                                            Height="22"
+                                                            MinWidth="22"
+                                                            MinHeight="22"
+                                                            AutomationProperties.Name="Downloading"
+                                                            Foreground="White"
+                                                            IsActive="{x:Bind AlbumTile1Downloading, Mode=OneWay}"
+                                                            IsIndeterminate="{x:Bind AlbumTile1DownloadIndeterminate, Mode=OneWay}"
+                                                            Maximum="100"
+                                                            Value="{x:Bind AlbumTile1DownloadValue, Mode=OneWay}" />
                                                     </Border>
                                                 </Grid>
                                             </Border>
@@ -1173,6 +1342,27 @@
                                                         Visibility="{x:Bind AlbumTile2UnavailableVisibility, Mode=OneWay}">
                                                         <FontIcon FontSize="16" Foreground="White" Glyph="{x:Bind AlbumTile2UnavailableGlyph, Mode=OneWay}" />
                                                     </Border>
+                                                    <Border
+                                                        Width="36"
+                                                        Height="36"
+                                                        HorizontalAlignment="Center"
+                                                        VerticalAlignment="Center"
+                                                        Background="#99000000"
+                                                        CornerRadius="18"
+                                                        IsHitTestVisible="False"
+                                                        Visibility="{x:Bind AlbumTile2DownloadingVisibility, Mode=OneWay}">
+                                                        <ProgressRing
+                                                            Width="22"
+                                                            Height="22"
+                                                            MinWidth="22"
+                                                            MinHeight="22"
+                                                            AutomationProperties.Name="Downloading"
+                                                            Foreground="White"
+                                                            IsActive="{x:Bind AlbumTile2Downloading, Mode=OneWay}"
+                                                            IsIndeterminate="{x:Bind AlbumTile2DownloadIndeterminate, Mode=OneWay}"
+                                                            Maximum="100"
+                                                            Value="{x:Bind AlbumTile2DownloadValue, Mode=OneWay}" />
+                                                    </Border>
                                                 </Grid>
                                             </Border>
                                         </Grid>
@@ -1202,6 +1392,27 @@
                                                         IsHitTestVisible="False"
                                                         Visibility="{x:Bind AlbumTile3UnavailableVisibility, Mode=OneWay}">
                                                         <FontIcon FontSize="16" Foreground="White" Glyph="{x:Bind AlbumTile3UnavailableGlyph, Mode=OneWay}" />
+                                                    </Border>
+                                                    <Border
+                                                        Width="36"
+                                                        Height="36"
+                                                        HorizontalAlignment="Center"
+                                                        VerticalAlignment="Center"
+                                                        Background="#99000000"
+                                                        CornerRadius="18"
+                                                        IsHitTestVisible="False"
+                                                        Visibility="{x:Bind AlbumTile3DownloadingVisibility, Mode=OneWay}">
+                                                        <ProgressRing
+                                                            Width="22"
+                                                            Height="22"
+                                                            MinWidth="22"
+                                                            MinHeight="22"
+                                                            AutomationProperties.Name="Downloading"
+                                                            Foreground="White"
+                                                            IsActive="{x:Bind AlbumTile3Downloading, Mode=OneWay}"
+                                                            IsIndeterminate="{x:Bind AlbumTile3DownloadIndeterminate, Mode=OneWay}"
+                                                            Maximum="100"
+                                                            Value="{x:Bind AlbumTile3DownloadValue, Mode=OneWay}" />
                                                     </Border>
                                                     <Border Background="#88000000" IsHitTestVisible="False" Visibility="{x:Bind AlbumExtraVisibility, Mode=OneWay}">
                                                         <TextBlock
@@ -1354,7 +1565,10 @@
                                                     MinWidth="16"
                                                     MinHeight="16"
                                                     Foreground="{x:Bind DocButtonBrush, Mode=OneWay}"
-                                                    IsActive="{x:Bind DocBusy, Mode=OneWay}" />
+                                                    IsActive="{x:Bind DocBusy, Mode=OneWay}"
+                                                    IsIndeterminate="{x:Bind DocBusyIndeterminate, Mode=OneWay}"
+                                                    Maximum="100"
+                                                    Value="{x:Bind DownloadValue, Mode=OneWay}" />
                                             </Grid>
                                         </Border>
                                         <TextBlock
@@ -1839,6 +2053,28 @@
                             AutomationProperties.Name="Sticker"
                             Source="{x:Bind Picture, Mode=OneWay}"
                             Stretch="Uniform" />
+                        <!--  While a sticker downloads, a soft rounded surface and ring hold its place.  -->
+                        <Border
+                            Width="{x:Bind PictureWidth}"
+                            Height="{x:Bind PictureHeight}"
+                            Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="12"
+                            IsHitTestVisible="False"
+                            Visibility="{x:Bind StickerDownloadingVisibility, Mode=OneWay}">
+                            <ProgressRing
+                                Width="28"
+                                Height="28"
+                                MinWidth="28"
+                                MinHeight="28"
+                                AutomationProperties.Name="Downloading"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                IsActive="{x:Bind IsDownloading, Mode=OneWay}"
+                                IsIndeterminate="{x:Bind DownloadIndeterminate, Mode=OneWay}"
+                                Maximum="100"
+                                Value="{x:Bind DownloadValue, Mode=OneWay}" />
+                        </Border>
                         <!--  A sound sticker's mark, on what is pressed for its sound (SoundMark.cs); pressed again, it stops (MainWindow.StickerSound.cs). At the top: most stickers have their words at the bottom.  -->
                         <Grid
                             Width="44"

@@ -35,6 +35,7 @@ public sealed partial class MainWindow
             _whenDownloaded[key] = waiting = new List<Func<string, Task>>();
         }
         waiting.Add(action);
+        message.IsDownloading = true;
         Toast(Strings.T("Downloading…"), ToastKind.Info);
         Engine.GetMedia(message.Chat, message.Id);
     }

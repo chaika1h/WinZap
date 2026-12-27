@@ -299,6 +299,7 @@ public sealed partial class GifPlayer : DependencyObject
             }
             if (AutoDownloadEnabled && Asked.Add((message.Chat, message.Id)))
             {
+                message.IsDownloading = true;
                 Engine.GetMedia(message.Chat, message.Id);
             }
             return;

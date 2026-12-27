@@ -136,4 +136,30 @@ public sealed partial class MainWindow
             _keptChats[chat] = kept with { MoreOlder = true };
         }
     }
+
+    /// <summary>Cached messages matching a media event in a chat kept in memory.</summary>
+    private IEnumerable<MessageItem> KeptChatItems(string chat, string id)
+    {
+        if (!_keptChats.TryGetValue(chat, out KeptChat? kept))
+        {
+            yield break;
+        }
+        foreach (MessageItem message in kept.Messages)
+        {
+            if (message.Id == id)
+            {
+                yield return message;
+            }
+            else if (message.IsAlbum)
+            {
+                foreach (MessageItem child in message.AlbumItems)
+                {
+                    if (child.Id == id)
+                    {
+                        yield return child;
+                    }
+                }
+            }
+        }
+    }
 }

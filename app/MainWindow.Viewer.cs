@@ -557,11 +557,16 @@ public sealed partial class MainWindow
             item.Message?.LoadVisuals();
             ShowPhoto(item, ready: false);
             HideVideoHost();
-            _viewerStatus.Text = Strings.T("Downloading…");
+            int known = item.Message is { IsDownloading: true, DownloadPercent: >= 0 } ? item.Message.DownloadPercent : -1;
+            _viewerRing.Maximum = 100;
+            _viewerRing.IsIndeterminate = known < 0;
+            _viewerRing.Value = Math.Max(0, known);
+            _viewerStatus.Text = known < 0 ? Strings.T("Downloading…") : Strings.F($"Downloading… {known}%");
             if (item.Message is not null)
             {
                 item.Message.FileState = Strings.T("Downloading…");
                 item.Message.Unavailable = "";
+                item.Message.IsDownloading = true;
             }
             Engine.GetMedia(item.Chat, item.Id);
             return;
@@ -819,6 +824,25 @@ public sealed partial class MainWindow
         {
             _videoTickTimer?.Stop();
         }
+    }
+
+    /// <summary>Updates the viewer's progress ring and caption while its file downloads.</summary>
+    private void ViewerDownloading(string chat, string id, int percent)
+    {
+        if (_viewer.Visibility != Visibility.Visible || _viewerItems.Count == 0)
+        {
+            return;
+        }
+        ViewerItem item = _viewerItems[_viewerIndex];
+        if (item.Chat != chat || item.Id != id || !_viewerRing.IsActive)
+        {
+            return;
+        }
+        int clamped = Math.Clamp(percent, 0, 99);
+        _viewerRing.Maximum = 100;
+        _viewerRing.IsIndeterminate = false;
+        _viewerRing.Value = clamped;
+        _viewerStatus.Text = Strings.F($"Downloading… {clamped}%");
     }
 
     /// <summary>A file arrived: the viewer shows it if it waits for it.</summary>
@@ -1354,6 +1378,7 @@ public sealed partial class MainWindow
             return;
         }
         message.FileState = Strings.T("Downloading…");
+        message.IsDownloading = true;
         _openWhenReady.Add((message.Chat, message.Id));
         Engine.GetMedia(message.Chat, message.Id);
     }
@@ -1376,6 +1401,10 @@ public sealed partial class MainWindow
         foreach (MessageItem copy in ThreadCopies(chat, id))
         {
             copy.MediaArrived(path);
+        }
+        foreach (MessageItem cached in KeptChatItems(chat, id))
+        {
+            cached.MediaReadyInCache(path);
         }
         ShopPicture.Arrived(chat, id, path);
         MessageItem? inGallery = GalleryFileArrived(chat, id, path);
@@ -1409,7 +1438,10 @@ public sealed partial class MainWindow
         AutoTranscribeMedia(chat, id, "", why);
         NoteMediaFailed(chat, id);
         NotifyMediaFailed(chat, id);
-        foreach (MessageItem message in AllChatMessages().Where(item => item.Chat == chat && item.Id == id).Concat(ThreadCopies(chat, id)))
+        foreach (MessageItem message in AllChatMessages()
+            .Where(item => item.Chat == chat && item.Id == id)
+            .Concat(ThreadCopies(chat, id))
+            .Concat(KeptChatItems(chat, id)))
         {
             MarkUnavailable(message, why);
         }
@@ -1426,6 +1458,7 @@ public sealed partial class MainWindow
     /// its name.</summary>
     private static void MarkUnavailable(MessageItem message, string why)
     {
+        message.IsDownloading = false;
         if ((message.IsPicture && !message.IsSticker) || (message.IsVideo && !message.IsRound))
         {
             message.Unavailable = why;

@@ -521,6 +521,7 @@ public sealed partial class MainWindow
             return;
         }
         message.FileState = Strings.T("Downloading…");
+        message.IsDownloading = true;
         _openWhenReady.Add((message.Chat, message.Id));
         Engine.GetMedia(message.Chat, message.Id);
     }

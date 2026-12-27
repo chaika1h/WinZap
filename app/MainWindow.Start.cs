@@ -62,43 +62,108 @@ public sealed partial class MainWindow
     private TextBlock _chatSelectCount = null!;
     private bool _selectingChats;
 
-    private Grid _syncBar = null!;
+    private Border _syncBar = null!;
     private TextBlock _syncText = null!;
+    private TextBlock _syncPercentText = null!;
+    private ProgressBar _syncProgress = null!;
     private DispatcherTimer? _syncQuiet;
+    private int _syncHigh = -1;
+    private string _syncStage = "";
 
-    /// <summary>"Loading chat history… 93%" while the phone sends the
-    /// history after linking, as WhatsApp shows it.</summary>
+    /// <summary>Fluent 2 progress card under the chat list search box while
+    /// the phone sends chat history after linking.</summary>
     private void BuildSyncBar()
     {
-        _syncBar = new Grid { ColumnSpacing = 10, Padding = new Thickness(16, 6, 16, 8), Visibility = Visibility.Collapsed };
-        _syncBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        _syncBar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        _syncBar.Children.Add(new FontIcon
+        var head = new Grid { ColumnSpacing = 8 };
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        head.Children.Add(new FontIcon
         {
             Glyph = "\uE895",
-            FontSize = 14,
-            Foreground = Res<Brush>("AccentTextFillColorPrimaryBrush"),
+            FontSize = 13,
+            Foreground = Theme.Brush("AccentTextFillColorPrimaryBrush"),
             VerticalAlignment = VerticalAlignment.Center,
         });
-        _syncText = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Style = Res<Style>("CaptionTextBlockStyle") };
+        _syncText = new TextBlock
+        {
+            Text = Strings.T("Loading chat history…"),
+            Style = Res<Style>("CaptionTextBlockStyle"),
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            Foreground = Theme.Brush("TextFillColorPrimaryBrush"),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
         Grid.SetColumn(_syncText, 1);
-        _syncBar.Children.Add(_syncText);
+        head.Children.Add(_syncText);
+        _syncPercentText = new TextBlock
+        {
+            Style = Res<Style>("CaptionTextBlockStyle"),
+            Foreground = Theme.Brush("TextFillColorSecondaryBrush"),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        Microsoft.UI.Xaml.Documents.Typography.SetNumeralAlignment(_syncPercentText, FontNumeralAlignment.Tabular);
+        Grid.SetColumn(_syncPercentText, 2);
+        head.Children.Add(_syncPercentText);
+
+        _syncProgress = new ProgressBar
+        {
+            Minimum = 0,
+            Maximum = 100,
+            Height = 3,
+            MinHeight = 3,
+            CornerRadius = new CornerRadius(1.5),
+            Foreground = Theme.Brush("AccentFillColorDefaultBrush"),
+        };
+
+        var body = new StackPanel { Spacing = 7 };
+        body.Children.Add(head);
+        body.Children.Add(_syncProgress);
+
+        _syncBar = new Border
+        {
+            Margin = new Thickness(16, 6, 16, 2),
+            Padding = new Thickness(12, 8, 12, 9),
+            CornerRadius = new CornerRadius(8),
+            Background = Theme.Brush("CardBackgroundFillColorDefaultBrush"),
+            BorderBrush = Theme.Brush("CardStrokeColorDefaultBrush"),
+            BorderThickness = new Thickness(1),
+            Visibility = Visibility.Collapsed,
+            Child = body,
+        };
+        Cursors.Clickable(_syncBar);
+        _syncBar.Tapped += (_, _) => _ = SyncInfoAsync();
         // Under the search box.
         InsertListRow(Grid.GetRow(_searchField) + 1, _syncBar);
     }
 
-    private void SyncProgress(int percent)
+    private void SyncProgress(int percent, string stage = "")
     {
-        SyncRowProgress(percent);
+        percent = Math.Clamp(percent, 0, 100);
+        if (stage.Length > 0 && _syncStage == "bootstrap" && stage != "bootstrap")
+        {
+            // Moving from initial bootstrap into full/recent history restarts the bar cleanly.
+            _syncHigh = -1;
+        }
+        if (stage.Length > 0)
+        {
+            _syncStage = stage;
+        }
         if (percent >= 100)
         {
-            _syncBar.Visibility = Visibility.Collapsed;
+            ResetSyncProgress();
             return;
         }
-        _syncText.Text = Strings.F($"Loading chat history… {percent}%");
+        percent = Math.Max(_syncHigh, percent);
+        _syncHigh = percent;
+        SyncRowProgress(percent);
+        _syncText.Text = Strings.T("Loading chat history…");
+        _syncPercentText.Text = Strings.F($"{percent}%");
+        _syncProgress.IsIndeterminate = percent <= 0;
+        _syncProgress.Value = percent;
         _syncBar.Visibility = Visibility.Visible;
-        // The phone stops sending when it is done or goes offline: the line
-        // goes after a quiet minute either way.
+        // The phone stops sending when it is done or goes offline: the card
+        // hides after a quiet minute either way.
         _syncQuiet ??= new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
         _syncQuiet.Tick -= SyncWentQuiet;
         _syncQuiet.Tick += SyncWentQuiet;
@@ -106,12 +171,18 @@ public sealed partial class MainWindow
         _syncQuiet.Start();
     }
 
-    private void SyncWentQuiet(object? sender, object args)
+    private void ResetSyncProgress()
     {
         _syncQuiet?.Stop();
+        _syncHigh = -1;
+        _syncStage = "";
+        _syncProgress.IsIndeterminate = false;
+        _syncProgress.Value = 0;
         _syncBar.Visibility = Visibility.Collapsed;
         SyncRowProgress(-1);
     }
+
+    private void SyncWentQuiet(object? sender, object args) => ResetSyncProgress();
 
     private void BuildStart()
     {
@@ -210,10 +281,13 @@ public sealed partial class MainWindow
                 }
                 break;
             case "sync_progress":
-                SyncProgress(json.GetProperty("percent").GetInt32());
-                WarmUpProgress(json.GetProperty("percent").GetInt32(),
-                    json.TryGetProperty("stage", out JsonElement stage) ? stage.GetString() ?? "" : "");
+            {
+                int pct = json.GetProperty("percent").GetInt32();
+                string stageName = json.TryGetProperty("stage", out JsonElement stage) ? stage.GetString() ?? "" : "";
+                SyncProgress(pct, stageName);
+                WarmUpProgress(pct, stageName);
                 break;
+            }
             case "starred_messages":
                 StarredArrived(json);
                 break;
