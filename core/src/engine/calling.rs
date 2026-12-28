@@ -213,6 +213,8 @@ pub(super) struct Current {
     sharing: HashSet<String>,
     /// Why it ended, when the other side said (declined, say).
     reason: Option<&'static str>,
+    /// The other side hung up.
+    hung_up: bool,
     /// The microphone and speaker, once open; other ones asked for before.
     devices: Option<Arc<Mutex<Devices>>>,
     switch_to: Option<(Wanted, Wanted)>,
@@ -259,6 +261,7 @@ impl Current {
             silent: HashSet::new(),
             sharing: HashSet::new(),
             reason: None,
+            hung_up: false,
             devices: None,
             switch_to: None,
             link: false,
@@ -658,6 +661,13 @@ impl Engine {
                 Some("rejected_elsewhere") => self.finish_ringing_elsewhere(call_id, false),
                 _ => self.stop_ringing(call_id, "missed"),
             },
+            CallAction::Terminate { call_id, .. } => {
+                if let Some(current) = &mut self.calls.current
+                    && current.id == *call_id
+                {
+                    current.hung_up = true;
+                }
+            }
             _ => {}
         }
     }
@@ -1877,6 +1887,15 @@ impl Engine {
                         self.emit_call("", "");
                     }
                     CallInput::Ended { trouble, .. } => {
+                        // The library ends every call with its connection and
+                        // says no more of it than of one that was hung up.
+                        let cut = !current.hung_up
+                            && self
+                                .client
+                                .as_ref()
+                                .is_some_and(|client| !client.is_socket_connected());
+                        let trouble =
+                            trouble.or_else(|| cut.then(|| "the connection was lost".to_owned()));
                         let reason = match (current.reason, current.answered, current.from_me) {
                             (Some(reason), _, _) => reason,
                             (None, Some(_), _) if trouble.is_some() => "lost",
