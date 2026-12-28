@@ -408,6 +408,13 @@ public sealed partial class MainWindow
         {
             return;
         }
+        // Nor is another call of theirs, that rang without a window, the end of
+        // the one we made them: that went on with none, the microphone on.
+        if (state == "ended" && id.Length > 0 && id != window.Id
+            && (window.Id.Length > 0 || !json.GetProperty("from_me").GetBoolean()))
+        {
+            return;
+        }
         if (id.Length > 0)
         {
             window.Id = id;
