@@ -8,7 +8,8 @@ namespace WinZap;
 
 /// <summary>
 /// The window something is made in to be sent: a photo, a place, a poll, an
-/// event. Its title, the chat it goes to and a cross are in one line; under
+/// event, a message for later; or to be reminded of one. Its title, the chat
+/// it is for and a cross are in one line; under
 /// what is made, what is still missing stands beside the buttons, so that one
 /// that can't be pressed says why.
 /// </summary>
@@ -16,7 +17,7 @@ internal sealed class SendDialog
 {
     /// <summary>What a ContentDialog keeps clear round its content.</summary>
     private const double Padding = 24;
-    private const double HeadHigh = 58, FootHigh = 66;
+    private const double FootHigh = 66;
     /// <summary>What is left of the window round it, at the least, and how
     /// high it gets.</summary>
     private const double Round = 32, Highest = 720;
@@ -26,7 +27,7 @@ internal sealed class SendDialog
     private readonly ContentDialog _dialog;
     private readonly StackPanel _all;
     private readonly ScrollViewer _scroll;
-    private readonly Border _foot;
+    private readonly Fold _foot;
     private readonly TextBlock _missing;
     private readonly Button _send;
     private readonly Func<string> _lacks;
@@ -36,28 +37,14 @@ internal sealed class SendDialog
     /// <param name="lacks">What is missing before it can be sent, in a few
     /// words; empty, nothing is.</param>
     /// <param name="footed">With the buttons under it from the start.</param>
+    /// <param name="does">What its button does, when that isn't to send.</param>
     public SendDialog(XamlRoot root, string title, FrameworkElement body, (FrameworkElement Face, string Name)? to, Func<string> lacks,
-        double wide = 440, bool footed = true)
+        double wide = 440, bool footed = true, string? does = null)
     {
         _root = root;
         _wide = wide;
         _lacks = lacks;
-        TextBlock words = InfoPieces.Words(title, 20, strong: true);
-        AutomationProperties.SetHeadingLevel(words, AutomationHeadingLevel.Level1);
-        var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-        if (to is { } chat)
-        {
-            TextBlock name = InfoPieces.Words(chat.Name, 13, second: true);
-            name.MaxWidth = 130;
-            var whose = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, VerticalAlignment = VerticalAlignment.Center, Children = { chat.Face, name } };
-            ToolTipService.SetToolTip(whose, chat.Name);
-            right.Children.Add(whose);
-        }
-        right.Children.Add(InfoPieces.Tool(FluentIcons.Dismiss, Strings.T("Close"), Hide, width: 32, height: 32, size: 16, second: true));
-        Grid head = InfoPieces.TwoEnds(12, words, right);
-        head.Height = HeadHigh;
-        head.Padding = new Thickness(HeadedDialog.Side, 0, 12, 0);
-
+        Grid head = HeadedDialog.Head(title, to, Hide);
         body.Margin = new Thickness(HeadedDialog.Side, 4, HeadedDialog.Side, 16);
         _scroll = new ScrollViewer
         {
@@ -70,9 +57,9 @@ internal sealed class SendDialog
         _missing.TextWrapping = TextWrapping.Wrap;
         AutomationProperties.SetLiveSetting(_missing, AutomationLiveSetting.Polite);
         Button cancel = Pressed(Strings.T("Cancel"), Hide);
-        _send = Pressed(Strings.T("Send"), Send);
+        _send = Pressed(does ?? Strings.T("Send"), Send);
         _send.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
-        _foot = new Border
+        _foot = new Fold(new Border
         {
             Height = FootHigh,
             Padding = new Thickness(HeadedDialog.Side, 0, HeadedDialog.Side, 0),
@@ -82,10 +69,13 @@ internal sealed class SendDialog
             Background = Theme.Brush("SolidBackgroundFillColorBaseBrush"),
             CornerRadius = new CornerRadius(0, 0, 7, 7),
             Child = InfoPieces.TwoEnds(12, _missing, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { cancel, _send } }),
-            Visibility = footed ? Visibility.Visible : Visibility.Collapsed,
-        };
+        });
+        if (footed)
+        {
+            _foot.Open(atOnce: true);
+        }
 
-        _all = new StackPanel { Margin = new Thickness(-Padding), Children = { head, _scroll, _foot } };
+        _all = new StackPanel { Margin = new Thickness(-Padding), Children = { head, _scroll, _foot.Room } };
         _all.KeyDown += (_, args) =>
         {
             if (args.Key == VirtualKey.Enter && Footed && args.OriginalSource is TextBox { AcceptsReturn: false })
@@ -108,10 +98,17 @@ internal sealed class SendDialog
     /// <summary>Whether its buttons are there: there is something to send.</summary>
     public bool Footed
     {
-        get => _foot.Visibility == Visibility.Visible;
+        get => _foot.IsOpen;
         set
         {
-            _foot.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
+            if (value)
+            {
+                _foot.Open();
+            }
+            else
+            {
+                _foot.Close();
+            }
             Fit();
         }
     }
@@ -125,6 +122,14 @@ internal sealed class SendDialog
     }
 
     public void Hide() => _dialog.Hide();
+
+    /// <summary>It is all said already, by what was pressed in it: as if its
+    /// button had been.</summary>
+    public void Done()
+    {
+        _sent = true;
+        Hide();
+    }
 
     /// <summary>Shows it. True once it is to be sent.</summary>
     public async Task<bool> AskAsync()
@@ -167,6 +172,6 @@ internal sealed class SendDialog
     private void Fit()
     {
         _all.Width = Math.Clamp(_root.Size.Width - Round, 320, _wide);
-        _scroll.MaxHeight = Math.Max(120, Math.Min(Highest, _root.Size.Height - Round) - HeadHigh - (Footed ? FootHigh : 0));
+        _scroll.MaxHeight = Math.Max(120, Math.Min(Highest, _root.Size.Height - Round) - HeadedDialog.HeadHigh - (Footed ? FootHigh : 0));
     }
 }

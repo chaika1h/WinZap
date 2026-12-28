@@ -374,6 +374,8 @@ public sealed class ReminderItem
     public string ChatId { get; set; } = "";
     public string ChatName { get; set; } = "";
     public string MessageId { get; set; } = "";
+    /// <summary>Who wrote it, as they were called then.</summary>
+    public string Sender { get; set; } = "";
     public string Preview { get; set; } = "";
     public long DueAtUnix { get; set; }
 }

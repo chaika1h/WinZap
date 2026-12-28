@@ -2,7 +2,8 @@ namespace WinZap;
 
 internal static class Format
 {
-    private static DateTime Local(long seconds) =>
+    /// <summary>A moment by this computer's clock.</summary>
+    public static DateTime Local(long seconds) =>
         DateTimeOffset.FromUnixTimeSeconds(seconds).LocalDateTime;
 
     public static string Clock(long seconds) =>

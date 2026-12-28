@@ -1,5 +1,5 @@
-using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
@@ -15,62 +15,44 @@ namespace WinZap;
 public sealed partial class MainWindow
 {
     private DispatcherTimer? _scheduledTimer;
-    private Border? _scheduledBar;
+    private Fold? _scheduledBar;
     private TextBlock? _scheduledBarText;
+    private Button? _scheduledChip;
+    /// <summary>Whose the bar was last told of.</summary>
+    private string _scheduledBarChat = "";
 
+    /// <summary>What is planned for the open chat, over the message box: in a
+    /// row of its own, under the pill that says who types.</summary>
     private void BuildScheduledBar()
     {
-        var row = new Grid { ColumnSpacing = 10 };
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-        row.Children.Add(new FontIcon
-        {
-            Glyph = "\uE823",
-            FontSize = 14,
-            Foreground = Res<Brush>("AccentTextFillColorPrimaryBrush"),
-            VerticalAlignment = VerticalAlignment.Center,
-        });
-        _scheduledBarText = new TextBlock
-        {
-            Style = Res<Style>("CaptionTextBlockStyle"),
-            VerticalAlignment = VerticalAlignment.Center,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-        };
-        Grid.SetColumn(_scheduledBarText, 1);
-        row.Children.Add(_scheduledBarText);
-
-        var manage = new Button
-        {
-            Content = Strings.T("Manage"),
-            Padding = new Thickness(10, 3, 10, 4),
-            FontSize = 12,
-            CornerRadius = new CornerRadius(12),
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        manage.Click += (_, _) =>
+        _scheduledBarText = InfoPieces.Words("", 13);
+        FrameworkElement sign = FluentIcons.Make(FluentIcons.SendClock, 17, Res<Brush>("AccentTextFillColorPrimaryBrush"));
+        Grid inside = InfoPieces.Columns(10, (sign, false), (_scheduledBarText, true),
+            (FluentIcons.MakeSmall(FluentIcons.Small.ChevronRight, 12, Res<Brush>("TextFillColorSecondaryBrush")), false));
+        inside.Padding = new Thickness(12, 0, 12, 0);
+        Button chip = _scheduledChip = InfoPieces.Quiet(inside, 32, null, () =>
         {
             if (_open is { } chat)
             {
                 _ = ShowScheduledMessagesDialogAsync(chat.Id);
             }
-        };
-        Grid.SetColumn(manage, 2);
-        row.Children.Add(manage);
-
-        _scheduledBar = new Border
+        });
+        chip.CornerRadius = new CornerRadius(16);
+        chip.VerticalContentAlignment = VerticalAlignment.Stretch;
+        var ground = new Border
         {
-            Margin = new Thickness(20, 4, 20, 0),
-            Padding = new Thickness(12, 6, 8, 6),
-            CornerRadius = new CornerRadius(8),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            // As far in as the message box and that pill.
+            Margin = new Thickness(16, 4, 16, 0),
+            CornerRadius = new CornerRadius(17),
             Background = Res<Brush>("AcrylicInAppFillColorDefaultBrush") ?? Res<Brush>("CardBackgroundFillColorDefaultBrush"),
             BorderBrush = Res<Brush>("CardStrokeColorDefaultBrush"),
             BorderThickness = new Thickness(1),
-            Visibility = Visibility.Collapsed,
-            Child = row,
+            Child = chip,
         };
-        InsertConversationRow(_scheduledBar, Grid.GetRow(ComposerArea));
+        Theme.Changed += () => ground.Background = Res<Brush>("AcrylicInAppFillColorDefaultBrush") ?? Res<Brush>("CardBackgroundFillColorDefaultBrush");
+        _scheduledBar = new Fold(ground);
+        InsertConversationRow(_scheduledBar.Room, Grid.GetRow(ComposerArea));
 
         // Right-clicking SendButton offers "Schedule message…" right where the user sends.
         SendButton.AddHandler(UIElement.ContextRequestedEvent,
@@ -152,25 +134,36 @@ public sealed partial class MainWindow
         {
             return;
         }
-        if (_open is null)
+        string chat = _open?.Id ?? "";
+        // With another chat it is there from the start, or isn't.
+        bool atOnce = chat != _scheduledBarChat;
+        _scheduledBarChat = chat;
+        List<ScheduledMessage> planned = _settings.ScheduledMessages.Where(m => m.ChatId == chat).ToList();
+        if (chat.Length == 0 || planned.Count == 0)
         {
-            _scheduledBar.Visibility = Visibility.Collapsed;
+            _scheduledBar.Close(atOnce);
             return;
         }
-        List<ScheduledMessage> forChat = _settings.ScheduledMessages
-            .Where(m => m.ChatId == _open.Id)
-            .OrderBy(m => m.SendAtUnix)
-            .ToList();
-        if (forChat.Count == 0)
+        long first = planned.Min(m => m.SendAtUnix);
+        string when = WhenNext(first, within: true);
+        string told = planned.Count == 1 ? Strings.F($"1 message scheduled, {when}") : Strings.F($"{planned.Count} messages scheduled, the first {when}");
+        if (_scheduledBarText.Text != told)
         {
-            _scheduledBar.Visibility = Visibility.Collapsed;
-            return;
+            _scheduledBarText.Text = told;
+            AutomationProperties.SetName(_scheduledChip!, told);
+            if (!atOnce && _scheduledBar.IsOpen)
+            {
+                Motion.FadeIn(_scheduledBarText, 0.35);
+            }
         }
-        DateTimeOffset next = DateTimeOffset.FromUnixTimeSeconds(forChat[0].SendAtUnix).ToLocalTime();
-        _scheduledBarText.Text = forChat.Count == 1
-            ? Strings.F($"1 scheduled message · next at {next:g}")
-            : Strings.F($"{forChat.Count} scheduled messages · next at {next:g}");
-        _scheduledBar.Visibility = Visibility.Visible;
+        _scheduledBar.Open(atOnce);
+    }
+
+    private void ScheduledChanged()
+    {
+        _settings.Save();
+        SyncScheduledTimerInterval();
+        UpdateScheduledBanner();
     }
 
     private void CheckDueScheduledMessages()
@@ -192,9 +185,8 @@ public sealed partial class MainWindow
         {
             _settings.ScheduledMessages.Remove(item);
         }
-        _settings.Save();
-        SyncScheduledTimerInterval();
-        UpdateScheduledBanner();
+        ScheduledChanged();
+        SyncAgenda(due[0].Id);
 
         foreach (ScheduledMessage item in due)
         {
@@ -220,297 +212,232 @@ public sealed partial class MainWindow
     private void ScheduledMessages_Click(object sender, RoutedEventArgs e) =>
         _ = ShowScheduledMessagesDialogAsync(null);
 
-    /// <summary>Dialog to schedule the current composer text (or a new message) for a chosen date/time.</summary>
-    private async Task ShowScheduleMessageDialogAsync(ChatItem chat)
+    /// <summary>What is in the box, or something else, to be sent to a chat
+    /// later.</summary>
+    private Task ShowScheduleMessageDialogAsync(ChatItem chat)
     {
-        string rawComposer = _open?.Id == chat.Id
-            ? Composer.Text.Replace("\r\n", "\n").Replace('\r', '\n').Trim()
-            : "";
-        bool tookFromComposer = rawComposer.Length > 0;
-        string replyId = _open?.Id == chat.Id && _replyTo is not null ? _replyTo.Id : "";
-        string replyQuoteChat = _open?.Id == chat.Id && _replyTo is not null && _replyTo.Chat != chat.Id ? _replyTo.Chat : "";
-        string replyPreview = _open?.Id == chat.Id && _replyTo is not null ? ReminderSnippet(_replyTo) : "";
-
-        DateTimeOffset now = DateTimeOffset.Now;
-        DateTimeOffset tomorrowNine = new(now.Date.AddDays(1).AddHours(9), now.Offset);
-        DateTimeOffset defaultCustom = now.AddHours(1);
-
-        var textBox = new TextBox
+        bool here = _open?.Id == chat.Id;
+        MessageItem? answers = here ? _replyTo : null;
+        return AskScheduleAsync(new ScheduledMessage
         {
-            Header = Strings.T("Message"),
-            PlaceholderText = Strings.T("Type a message"),
-            Text = rawComposer,
-            AcceptsReturn = true,
-            TextWrapping = TextWrapping.Wrap,
-            MinHeight = 68,
-            MaxHeight = 140,
+            ChatId = chat.Id,
+            ChatName = chat.Name,
+            Text = here ? Composer.Text.Replace("\r\n", "\n").Replace('\r', '\n').Trim() : "",
+            ReplyToId = answers?.Id ?? "",
+            ReplyQuoteChat = answers is not null && answers.Chat != chat.Id ? answers.Chat : "",
+            ReplyPreview = answers is null ? "" : ReminderSnippet(answers),
+        }, existing: null);
+    }
+
+    /// <param name="existing">One planned already: its words and its time are
+    /// changed, or it isn't sent after all.</param>
+    private async Task AskScheduleAsync(ScheduledMessage planned, ScheduledMessage? existing)
+    {
+        // What was typed in the box, with whom "@" names in it.
+        bool fromBox = existing is null && planned.Text.Length > 0;
+        (string typed, List<(string Label, string Id)> names) = existing is null ? (planned.Text, []) : AsTyped(existing);
+        SendDialog? dialog = null;
+        WhenPick when = null!;
+        DateTime? taken = null;
+        bool drop = false;
+
+        var box = new TextBox { PlaceholderText = Strings.T("Type a message"), Text = typed, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap };
+        AutomationProperties.SetName(box, Strings.T("Message"));
+        var nothing = new Grid();
+        Border field = PanelSearch.Field(box, first: nothing, empties: false);
+        nothing.Margin = new Thickness(12, 0, 0, 0);
+        field.Height = double.NaN;
+        field.MinHeight = 84;
+        box.MaxHeight = 160;
+        box.FontSize = 14.5;
+        box.VerticalAlignment = box.VerticalContentAlignment = VerticalAlignment.Top;
+        box.Padding = new Thickness(0, 10, 10, 10);
+        bool Said() => box.Text.Trim().Length > 0;
+
+        when = new WhenPick(existing is null ? DateTime.Now.AddHours(1) : Format.Local(existing.SendAtUnix), at =>
+        {
+            taken = at;
+            dialog!.Done();
+        }, () =>
+        {
+            bool footed = when.Own || existing is not null;
+            if (dialog!.Footed != footed)
+            {
+                dialog.Footed = footed;
+            }
+            dialog.Check();
+        });
+        when.Allow(Said(), still: true);
+        box.TextChanged += (_, _) =>
+        {
+            when.Allow(Said());
+            dialog?.Check();
         };
 
-        var body = new StackPanel { Spacing = 10, Width = 380 };
-        body.Children.Add(textBox);
-
-        if (replyPreview.Length > 0)
+        var body = new StackPanel { Spacing = 10 };
+        Brush? second = Res<Brush>("TextFillColorSecondaryBrush");
+        if (planned.ReplyPreview.Length > 0)
         {
-            body.Children.Add(new TextBlock
-            {
-                Text = Strings.F($"Replying to: {replyPreview}"),
-                Style = Res<Style>("CaptionTextBlockStyle"),
-                Foreground = Res<Brush>("TextFillColorSecondaryBrush"),
-                TextTrimming = TextTrimming.CharacterEllipsis,
-            });
+            Grid answer = InfoPieces.Columns(8, (FluentIcons.Make(FluentIcons.Reply, 15, second), false), (InfoPieces.Words(planned.ReplyPreview, 13, second: true), true));
+            answer.Padding = new Thickness(2, 0, 2, 0);
+            AutomationProperties.SetName(answer, Strings.F($"Replying to: {planned.ReplyPreview}"));
+            body.Children.Add(answer);
         }
-
-        ContentDialog? dialog = null;
-        DateTimeOffset? chosen = null;
-
-        Button QuickButton(string label, string detail, DateTimeOffset when)
+        body.Children.Add(field);
+        if (existing is not null)
         {
-            var grid = new Grid { ColumnSpacing = 12 };
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            grid.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
-            var right = new TextBlock
+            body.Children.Add(SetAlready(FluentIcons.SendClock, WhenNext(existing.SendAtUnix), Strings.T("Delete"), () =>
             {
-                Text = detail,
-                VerticalAlignment = VerticalAlignment.Center,
-                Foreground = Res<Brush>("TextFillColorSecondaryBrush"),
-                Style = Res<Style>("CaptionTextBlockStyle"),
-            };
-            Grid.SetColumn(right, 1);
-            grid.Children.Add(right);
-            var btn = new Button
-            {
-                Content = grid,
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                Padding = new Thickness(12, 8, 12, 8),
-            };
-            btn.Click += (_, _) =>
-            {
-                if (string.IsNullOrWhiteSpace(textBox.Text))
-                {
-                    Toast(Strings.T("Type a message first."), ToastKind.Info);
-                    return;
-                }
-                chosen = when;
-                dialog?.Hide();
-            };
-            return btn;
+                drop = true;
+                dialog!.Done();
+            }));
+            body.Children.Add(OtherTime());
         }
+        body.Children.Add(when.View);
+        TextBlock hint = InfoPieces.Words(Strings.T("WinZap has to be open and connected then."), 12.5, second: true);
+        hint.TextWrapping = TextWrapping.Wrap;
+        Grid limit = InfoPieces.Columns(8, (FluentIcons.Make(FluentIcons.Info, 16, second), false), (hint, true));
+        limit.Padding = new Thickness(2, 0, 2, 0);
+        body.Children.Add(limit);
 
-        body.Children.Add(QuickButton(Strings.T("In 15 minutes"), now.AddMinutes(15).ToString("t"), now.AddMinutes(15)));
-        body.Children.Add(QuickButton(Strings.T("In 1 hour"), now.AddHours(1).ToString("t"), now.AddHours(1)));
-        body.Children.Add(QuickButton(Strings.T("In 3 hours"), now.AddHours(3).ToString("t"), now.AddHours(3)));
-        body.Children.Add(QuickButton(Strings.T("Tomorrow at 9:00 AM"), $"{tomorrowNine:ddd} {tomorrowNine:t}", tomorrowNine));
-
-        body.Children.Add(new TextBlock
+        string name = CallName(planned.ChatId, planned.ChatName);
+        dialog = new SendDialog(Content.XamlRoot, Strings.T("Schedule message"), body, (CallAvatar(planned.ChatId, name, 20), name),
+            () => !Said() ? Strings.T("Type a message first.") : when.Own && when.Passed ? Strings.T("This time has passed") : "",
+            wide: 420, footed: existing is not null, does: existing is null ? Strings.T("Schedule") : Strings.T("Save"))
         {
-            Text = Strings.T("Custom date and time"),
-            Style = Res<Style>("BodyStrongTextBlockStyle"),
-            Margin = new Thickness(0, 4, 0, 0),
-        });
-        (FrameworkElement When, Func<DateTime> At) custom = DayAndHour(defaultCustom.DateTime);
-        body.Children.Add(custom.When);
-        body.Children.Add(new TextBlock
-        {
-            Text = Strings.T("WinZap has to be open and connected then."),
-            Style = Res<Style>("CaptionTextBlockStyle"),
-            Foreground = Res<Brush>("TextFillColorSecondaryBrush"),
-            TextWrapping = TextWrapping.Wrap,
-        });
-
-        dialog = new ContentDialog
-        {
-            XamlRoot = Content.XamlRoot,
-            RequestedTheme = Theme.Current,
-            Title = Strings.F($"Schedule message · {chat.Name}"),
-            Content = new ScrollViewer { Content = body, MaxHeight = 520 },
-            PrimaryButtonText = Strings.T("Schedule"),
-            CloseButtonText = Strings.T("Cancel"),
-            DefaultButton = ContentDialogButton.Primary,
-            IsPrimaryButtonEnabled = textBox.Text.Trim().Length > 0,
+            First = box,
         };
-        textBox.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = textBox.Text.Trim().Length > 0;
-
-        ContentDialogResult result = await HeadedDialog.AskAsync(dialog);
-        if (result == ContentDialogResult.Primary)
-        {
-            DateTime local = custom.At();
-            chosen = new DateTimeOffset(local, TimeZoneInfo.Local.GetUtcOffset(local));
-        }
-
-        if (chosen is not DateTimeOffset sendAt)
+        box.SelectionStart = box.Text.Length;
+        if (!await dialog.AskAsync())
         {
             return;
         }
-        string messageText = textBox.Text.Replace("\r\n", "\n").Replace('\r', '\n').Trim();
-        if (messageText.Length == 0)
+        if (existing is not null && !_settings.ScheduledMessages.Contains(existing))
         {
+            Toast(Strings.T("It has been sent already."), ToastKind.Info);
             return;
         }
-        if (sendAt <= DateTimeOffset.Now.AddSeconds(10))
+        if (drop)
         {
-            Toast(Strings.T("Choose a time in the future."), ToastKind.Info);
+            DropScheduled(existing!);
+            Toast(Strings.T("Scheduled message deleted."), ToastKind.Info, Strings.T("Undo"), () => PutScheduledBack(existing!));
             return;
         }
 
+        string text = box.Text.Replace("\r\n", "\n").Replace('\r', '\n').Trim();
         List<string> mentions = [];
-        if (tookFromComposer && _open?.Id == chat.Id)
+        if (existing is not null)
         {
-            (messageText, mentions) = WithMentions(messageText);
+            (text, mentions) = ResolveMentions(text, _allChats.FirstOrDefault(c => c.Id == planned.ChatId), names);
+            // Who everybody is may not be known here now, as it was then.
+            if (EveryoneTag().IsMatch(text))
+            {
+                mentions = mentions.Union(existing.Mentions).ToList();
+            }
+        }
+        else if (fromBox && _open?.Id == planned.ChatId)
+        {
+            (text, mentions) = WithMentions(text);
             Composer.Text = "";
             DropDraft(_open.Id);
             CancelReply();
         }
 
-        _settings.ScheduledMessages.Add(new ScheduledMessage
+        ScheduledMessage kept = existing ?? planned;
+        kept.Text = text;
+        kept.Mentions = mentions;
+        if (existing is null)
         {
-            Id = Guid.NewGuid().ToString("N"),
-            ChatId = chat.Id,
-            ChatName = chat.Name,
-            Text = messageText,
-            ReplyToId = replyId,
-            ReplyQuoteChat = replyQuoteChat,
-            ReplyPreview = replyPreview,
-            Mentions = mentions,
-            SendAtUnix = sendAt.ToUnixTimeSeconds(),
-        });
-        _settings.Save();
-        SyncScheduledTimerInterval();
-        UpdateScheduledBanner();
-        Toast(Strings.F($"Scheduled for {sendAt:g}"), ToastKind.Success);
+            planned.Id = Guid.NewGuid().ToString("N");
+            _settings.ScheduledMessages.Add(planned);
+        }
+        if (taken is not null || when.Own || existing is null)
+        {
+            DateTime at = taken ?? when.At;
+            kept.SendAtUnix = EventMaker.Seconds(at);
+            Toast(Strings.F($"Scheduled for {at:g}"), ToastKind.Success);
+        }
+        ScheduledChanged();
     }
 
-    /// <summary>Lists queued scheduled messages (for one chat or all chats) with Send now and Delete controls.</summary>
-    private async Task ShowScheduledMessagesDialogAsync(string? filterChatId)
+    /// <summary>A planned message as it was typed: who it mentions by name,
+    /// in the place of their numbers.</summary>
+    private (string Text, List<(string Label, string Id)> Names) AsTyped(ScheduledMessage item)
     {
-        var listPanel = new StackPanel { Spacing = 8, Width = 420 };
-        ContentDialog? dialog = null;
-
-        void Populate()
+        string text = item.Text;
+        var names = new List<(string, string)>();
+        _mentionMembers.TryGetValue(item.ChatId, out List<(string Id, string Name, string Number)>? members);
+        foreach (string id in item.Mentions)
         {
-            listPanel.Children.Clear();
-            List<ScheduledMessage> items = _settings.ScheduledMessages
-                .Where(m => filterChatId is null ? !HiddenChat(m.ChatId) : m.ChatId == filterChatId)
-                .OrderBy(m => m.SendAtUnix)
-                .ToList();
-            if (items.Count == 0)
+            string number = "@" + id.Split('@')[0];
+            // "@all" mentions everybody, and stays as it is.
+            if (!text.Contains(number, StringComparison.Ordinal))
             {
-                listPanel.Children.Add(new TextBlock
-                {
-                    Text = Strings.T("No scheduled messages."),
-                    Foreground = Res<Brush>("TextFillColorSecondaryBrush"),
-                    Margin = new Thickness(0, 12, 0, 12),
-                });
-                return;
+                continue;
             }
-            foreach (ScheduledMessage item in items)
+            string known = members?.Find(member => member.Id == id).Name ?? "";
+            string name = known.Length > 0 ? known : CallName(id, "");
+            text = text.Replace(number, "@" + name, StringComparison.Ordinal);
+            names.Add((name, id));
+        }
+        return (text, names);
+    }
+
+    private void DropScheduled(ScheduledMessage item, bool sent = false)
+    {
+        _settings.ScheduledMessages.Remove(item);
+        ScheduledChanged();
+        SyncAgenda(sent ? item.Id : "");
+    }
+
+    private void PutScheduledBack(ScheduledMessage item)
+    {
+        _settings.ScheduledMessages.Add(item);
+        ScheduledChanged();
+        SyncAgenda();
+    }
+
+    /// <summary>What is planned, for one chat or for all.</summary>
+    private Task ShowScheduledMessagesDialogAsync(string? only)
+    {
+        ScheduledMessage? of = only is null ? null : _settings.ScheduledMessages.Find(m => m.ChatId == only);
+        ChatItem? target = only is null ? _open : _allChats.FirstOrDefault(c => c.Id == only) ?? (_open?.Id == only ? _open : null);
+        string whose = only is null ? "" : CallName(only, target?.Name ?? of?.ChatName ?? "");
+        (string, Func<Task<bool>>)? fresh = target is null ? null : (Strings.T("Schedule new…"), async () =>
+        {
+            await ShowScheduleMessageDialogAsync(target);
+            return false;
+        });
+        return ShowAgendaAsync(
+            Strings.T("Scheduled messages"), only is null ? null : (() => CallAvatar(only, whose, 20), whose),
+            (FluentIcons.SendClock, Strings.T("No scheduled messages"), Strings.T("Write a message, then right-click Send")),
+            then => _settings.ScheduledMessages.Where(item => only is null ? !HiddenChat(item.ChatId) : item.ChatId == only).Select(item =>
             {
-                DateTimeOffset when = DateTimeOffset.FromUnixTimeSeconds(item.SendAtUnix).ToLocalTime();
-                var card = new StackPanel { Spacing = 6 };
-                var header = new Grid { ColumnSpacing = 8 };
-                header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                string title = filterChatId is null
-                    ? (item.ChatName.Length > 0 ? item.ChatName : item.ChatId)
-                    : when.ToString("g");
-                header.Children.Add(new TextBlock
-                {
-                    Text = title,
-                    FontWeight = FontWeights.SemiBold,
-                    TextTrimming = TextTrimming.CharacterEllipsis,
-                });
-                if (filterChatId is null)
-                {
-                    var stamp = new TextBlock
+                string name = CallName(item.ChatId, item.ChatName);
+                return new AgendaRow(item.Id, Format.Local(item.SendAtUnix), only is null ? () => CallAvatar(item.ChatId, name, 40) : null,
+                    only is null ? name : "", only is null ? Format.OneLine(AsTyped(item).Text) : AsTyped(item).Text, Answer: item.ReplyToId.Length > 0,
+                    () => then(async () =>
                     {
-                        Text = when.ToString("g"),
-                        Style = Res<Style>("CaptionTextBlockStyle"),
-                        Foreground = Res<Brush>("AccentTextFillColorPrimaryBrush"),
-                        VerticalAlignment = VerticalAlignment.Center,
-                    };
-                    Grid.SetColumn(stamp, 1);
-                    header.Children.Add(stamp);
-                }
-                card.Children.Add(header);
-                card.Children.Add(new TextBlock
-                {
-                    Text = item.Text,
-                    TextWrapping = TextWrapping.Wrap,
-                    MaxLines = 3,
-                    TextTrimming = TextTrimming.CharacterEllipsis,
-                    Foreground = Res<Brush>("TextFillColorSecondaryBrush"),
-                });
-                var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-                ScheduledMessage captured = item;
-                var sendNow = new Button
-                {
-                    Content = Strings.T("Send now"),
-                    Padding = new Thickness(10, 4, 10, 4),
-                    FontSize = 12,
-                };
-                sendNow.Click += (_, _) =>
-                {
-                    if (!_engineConnected || _settings.DndMode)
-                    {
-                        Toast(Strings.T("Connect to WhatsApp first to send."), ToastKind.Info);
-                        return;
-                    }
-                    _settings.ScheduledMessages.Remove(captured);
-                    _settings.Save();
-                    SyncScheduledTimerInterval();
-                    UpdateScheduledBanner();
-                    DispatchScheduledMessage(captured);
-                    Populate();
-                };
-                var remove = new Button
-                {
-                    Content = Strings.T("Delete"),
-                    Padding = new Thickness(10, 4, 10, 4),
-                    FontSize = 12,
-                };
-                remove.Click += (_, _) =>
-                {
-                    _settings.ScheduledMessages.Remove(captured);
-                    _settings.Save();
-                    SyncScheduledTimerInterval();
-                    UpdateScheduledBanner();
-                    Populate();
-                };
-                actions.Children.Add(sendNow);
-                actions.Children.Add(remove);
-                card.Children.Add(actions);
-
-                listPanel.Children.Add(new Border
-                {
-                    Padding = new Thickness(12, 10, 12, 10),
-                    CornerRadius = new CornerRadius(8),
-                    Background = Res<Brush>("CardBackgroundFillColorDefaultBrush"),
-                    BorderBrush = Res<Brush>("CardStrokeColorDefaultBrush"),
-                    BorderThickness = new Thickness(1),
-                    Child = card,
-                });
-            }
-        }
-
-        Populate();
-        ChatItem? targetChat = filterChatId is not null
-            ? _allChats.FirstOrDefault(c => c.Id == filterChatId) ?? (_open?.Id == filterChatId ? _open : null)
-            : _open;
-
-        dialog = new ContentDialog
-        {
-            XamlRoot = Content.XamlRoot,
-            RequestedTheme = Theme.Current,
-            Title = Strings.T("Scheduled messages"),
-            Content = new ScrollViewer { Content = listPanel, MaxHeight = 440 },
-            PrimaryButtonText = targetChat is not null ? Strings.T("Schedule new…") : "",
-            CloseButtonText = Strings.T("Close"),
-            DefaultButton = ContentDialogButton.Close,
-        };
-        if (await HeadedDialog.AskAsync(dialog) == ContentDialogResult.Primary && targetChat is not null)
-        {
-            await ShowScheduleMessageDialogAsync(targetChat);
-        }
+                        await AskScheduleAsync(item, item);
+                        return true;
+                    }),
+                    [
+                        (FluentIcons.Send, Strings.T("Send now"), () =>
+                        {
+                            if (!_engineConnected || _settings.DndMode)
+                            {
+                                _agenda?.Say(Strings.T("Connect to WhatsApp first to send."));
+                                return;
+                            }
+                            DropScheduled(item, sent: true);
+                            DispatchScheduledMessage(item);
+                        }),
+                        (FluentIcons.Delete, Strings.T("Delete"), () =>
+                        {
+                            DropScheduled(item);
+                            _agenda?.Offer(Strings.T("Scheduled message deleted."), () => PutScheduledBack(item));
+                        }),
+                    ]);
+            }).ToList(), fresh);
     }
 }

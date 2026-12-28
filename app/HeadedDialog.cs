@@ -34,6 +34,31 @@ internal static class HeadedDialog
         return dialog;
     }
 
+    /// <summary>The line at the top of a window that is about one chat.</summary>
+    /// <param name="of">The chat: its face and its name.</param>
+    public static Grid Head(string title, (FrameworkElement Face, string Name)? of, Action hide)
+    {
+        TextBlock words = InfoPieces.Words(title, 20, strong: true);
+        AutomationProperties.SetHeadingLevel(words, AutomationHeadingLevel.Level1);
+        var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+        if (of is { } chat)
+        {
+            TextBlock name = InfoPieces.Words(chat.Name, 13, second: true);
+            name.MaxWidth = 130;
+            var whose = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, VerticalAlignment = VerticalAlignment.Center, Children = { chat.Face, name } };
+            ToolTipService.SetToolTip(whose, chat.Name);
+            right.Children.Add(whose);
+        }
+        right.Children.Add(InfoPieces.Tool(FluentIcons.Dismiss, Strings.T("Close"), hide, width: 32, height: 32, size: 16, second: true));
+        Grid head = InfoPieces.TwoEnds(12, words, right);
+        head.Height = HeadHigh;
+        head.Padding = new Thickness(Side, 0, 12, 0);
+        return head;
+    }
+
+    /// <summary>How high <see cref="Head"/> is.</summary>
+    public const double HeadHigh = 58;
+
     /// <summary>A main button that can't be pressed yet takes the accent
     /// colour once it can: WinUI draws the first frame of it as if it could
     /// already, which a long list being filled makes last.</summary>

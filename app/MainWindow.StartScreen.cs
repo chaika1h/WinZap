@@ -40,7 +40,7 @@ public sealed partial class MainWindow
             .Where(message => !HiddenChat(message.ChatId))
             .OrderBy(message => message.SendAtUnix)
             .Select(message => WaitingChat("scheduled " + message.Id, message.ChatId, message.ChatName,
-                Strings.F($"Will be sent {WhenNext(message.SendAtUnix)}: {Format.OneLine(message.Text)}")))
+                Strings.F($"Will be sent {WhenNext(message.SendAtUnix)}: {Format.OneLine(AsTyped(message).Text)}")))
             .ToList();
         List<ListRow> calls = UnreturnedCalls().Select(theirs => MissedWaits(theirs, () =>
         {
@@ -83,12 +83,13 @@ public sealed partial class MainWindow
     }
 
     /// <summary>A time to come: the hour, and the day when it isn't today.</summary>
-    private static string WhenNext(long seconds)
+    /// <param name="within">In the middle of a line.</param>
+    private static string WhenNext(long seconds, bool within = false)
     {
         string time = Format.Clock(seconds);
         DateTime day = Day(seconds);
         return day <= DateTime.Today ? time
-            : day == DateTime.Today.AddDays(1) ? $"{Strings.T("Tomorrow")} {time}"
+            : day == DateTime.Today.AddDays(1) ? $"{(within ? Strings.Within(Strings.T("Tomorrow")) : Strings.T("Tomorrow"))} {time}"
             : $"{Format.ShortDay(seconds)} {time}";
     }
 

@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 
@@ -69,8 +70,7 @@ public sealed partial class MainWindow
         {
             _settings.Reminders.Remove(item);
         }
-        _settings.Save();
-        SyncReminderTimerInterval();
+        RemindersChanged();
 
         foreach (ReminderItem item in due)
         {
@@ -141,263 +141,164 @@ public sealed partial class MainWindow
         _pendingReminderJump = null;
     }
 
-    private async Task ShowReminderPickerAsync(MessageItem message)
+    private Task ShowReminderPickerAsync(MessageItem message)
     {
-        string chatName = _allChats.FirstOrDefault(c => c.Id == message.Chat)?.Name
-            ?? (_open?.Id == message.Chat ? _open.Name : "");
-        string preview = ReminderSnippet(message);
-        ReminderItem? existing = _settings.Reminders.FirstOrDefault(r => r.ChatId == message.Chat && r.MessageId == message.Id);
-
-        DateTimeOffset now = DateTimeOffset.Now;
-        DateTimeOffset tomorrowNine = new(now.Date.AddDays(1).AddHours(9), now.Offset);
-        DateTimeOffset defaultCustom = now.AddHours(1);
-
-        var body = new StackPanel { Spacing = 10 };
-        if (preview.Length > 0)
+        string chat = _allChats.FirstOrDefault(c => c.Id == message.Chat)?.Name ?? (_open?.Id == message.Chat ? _open.Name : "");
+        return AskReminderAsync(new ReminderItem
         {
-            body.Children.Add(new Border
-            {
-                Padding = new Thickness(10, 8, 10, 8),
-                CornerRadius = new CornerRadius(6),
-                Background = Res<Brush>("SubtleFillColorSecondaryBrush"),
-                Child = new TextBlock
-                {
-                    Text = preview,
-                    MaxLines = 2,
-                    TextWrapping = TextWrapping.Wrap,
-                    TextTrimming = TextTrimming.CharacterEllipsis,
-                    Foreground = Res<Brush>("TextFillColorSecondaryBrush"),
-                    Style = Res<Style>("CaptionTextBlockStyle"),
-                },
-            });
-        }
-
-        ContentDialog? dialog = null;
-        DateTimeOffset? chosen = null;
-        bool removeExisting = false;
-
-        Button QuickButton(string label, string detail, DateTimeOffset when)
-        {
-            var grid = new Grid { ColumnSpacing = 12 };
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            grid.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
-            var right = new TextBlock
-            {
-                Text = detail,
-                VerticalAlignment = VerticalAlignment.Center,
-                Foreground = Res<Brush>("TextFillColorSecondaryBrush"),
-                Style = Res<Style>("CaptionTextBlockStyle"),
-            };
-            Grid.SetColumn(right, 1);
-            grid.Children.Add(right);
-            var btn = new Button
-            {
-                Content = grid,
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                Padding = new Thickness(12, 8, 12, 8),
-            };
-            btn.Click += (_, _) =>
-            {
-                chosen = when;
-                dialog?.Hide();
-            };
-            return btn;
-        }
-
-        body.Children.Add(QuickButton(Strings.T("In 15 minutes"), now.AddMinutes(15).ToString("t"), now.AddMinutes(15)));
-        body.Children.Add(QuickButton(Strings.T("In 1 hour"), now.AddHours(1).ToString("t"), now.AddHours(1)));
-        body.Children.Add(QuickButton(Strings.T("In 3 hours"), now.AddHours(3).ToString("t"), now.AddHours(3)));
-        body.Children.Add(QuickButton(Strings.T("Tomorrow at 9:00 AM"), $"{tomorrowNine:ddd} {tomorrowNine:t}", tomorrowNine));
-
-        var customHeader = new TextBlock
-        {
-            Text = Strings.T("Custom date and time"),
-            Style = Res<Style>("BodyStrongTextBlockStyle"),
-            Margin = new Thickness(0, 6, 0, 0),
-        };
-        (FrameworkElement When, Func<DateTime> At) custom = DayAndHour(
-            (existing is not null ? DateTimeOffset.FromUnixTimeSeconds(existing.DueAtUnix).ToLocalTime() : defaultCustom).DateTime);
-        body.Children.Add(customHeader);
-        body.Children.Add(custom.When);
-
-        if (existing is not null)
-        {
-            DateTimeOffset currentDue = DateTimeOffset.FromUnixTimeSeconds(existing.DueAtUnix).ToLocalTime();
-            var existingRow = new StackPanel { Spacing = 4, Margin = new Thickness(0, 4, 0, 0) };
-            existingRow.Children.Add(new TextBlock
-            {
-                Text = Strings.F($"Current reminder: {currentDue:g}"),
-                Style = Res<Style>("CaptionTextBlockStyle"),
-                Foreground = Res<Brush>("AccentTextFillColorPrimaryBrush"),
-            });
-            var removeBtn = new Button
-            {
-                Content = Strings.T("Remove reminder"),
-                HorizontalAlignment = HorizontalAlignment.Left,
-            };
-            removeBtn.Click += (_, _) =>
-            {
-                removeExisting = true;
-                dialog?.Hide();
-            };
-            existingRow.Children.Add(removeBtn);
-            body.Children.Add(existingRow);
-        }
-
-        dialog = new ContentDialog
-        {
-            XamlRoot = Content.XamlRoot,
-            RequestedTheme = Theme.Current,
-            Title = Strings.T("Remind me"),
-            Content = body,
-            PrimaryButtonText = Strings.T("Set reminder"),
-            CloseButtonText = Strings.T("Cancel"),
-            DefaultButton = ContentDialogButton.Primary,
-        };
-
-        ContentDialogResult result = await HeadedDialog.AskAsync(dialog);
-        if (removeExisting && existing is not null)
-        {
-            _settings.Reminders.Remove(existing);
-            _settings.Save();
-            SyncReminderTimerInterval();
-            Toast(Strings.T("Reminder removed."), ToastKind.Info);
-            return;
-        }
-        if (chosen is null && result == ContentDialogResult.Primary)
-        {
-            DateTime local = custom.At();
-            chosen = new DateTimeOffset(local, TimeZoneInfo.Local.GetUtcOffset(local));
-            if (chosen <= DateTimeOffset.Now)
-            {
-                Toast(Strings.T("Choose a time in the future."), ToastKind.Error);
-                return;
-            }
-        }
-        if (chosen is not DateTimeOffset dueAt)
-        {
-            return;
-        }
-        if (existing is not null)
-        {
-            _settings.Reminders.Remove(existing);
-        }
-        _settings.Reminders.Add(new ReminderItem
-        {
-            Id = Guid.NewGuid().ToString("N"),
             ChatId = message.Chat,
-            ChatName = chatName,
+            ChatName = chat,
             MessageId = message.Id,
-            Preview = preview,
-            DueAtUnix = dueAt.ToUnixTimeSeconds(),
+            Sender = message.FromMe ? Strings.T("You") : message.SenderTitle.Length > 0 ? message.SenderTitle : chat,
+            Preview = ReminderSnippet(message),
         });
+    }
+
+    /// <summary>When to be reminded of a message; or, reminded of it already,
+    /// when else, or not at all.</summary>
+    private async Task AskReminderAsync(ReminderItem about)
+    {
+        ReminderItem? existing = _settings.Reminders.FirstOrDefault(r => r.ChatId == about.ChatId && r.MessageId == about.MessageId);
+        SendDialog? dialog = null;
+        WhenPick when = null!;
+        DateTime? taken = null;
+        bool drop = false;
+        when = new WhenPick(existing is null ? DateTime.Now.AddHours(1) : Format.Local(existing.DueAtUnix), at =>
+        {
+            taken = at;
+            dialog!.Done();
+        }, () =>
+        {
+            if (dialog!.Footed != when.Own)
+            {
+                dialog.Footed = when.Own;
+            }
+            dialog.Check();
+        });
+
+        TextBlock said = InfoPieces.Words(about.Preview, 13.5);
+        said.TextWrapping = TextWrapping.Wrap;
+        said.MaxLines = 2;
+        var quote = new StackPanel { Spacing = 1 };
+        if (about.Sender.Length > 0)
+        {
+            TextBlock who = InfoPieces.Words(about.Sender, 12.5, strong: true);
+            who.Foreground = Res<Brush>("AccentTextFillColorPrimaryBrush");
+            quote.Children.Add(who);
+        }
+        quote.Children.Add(said);
+        var body = new StackPanel
+        {
+            Spacing = 10,
+            Children =
+            {
+                new Border { Padding = new Thickness(13, 9, 13, 10), CornerRadius = new CornerRadius(8), Background = Res<Brush>("SubtleFillColorSecondaryBrush"), Child = quote },
+            },
+        };
+        if (existing is not null)
+        {
+            body.Children.Add(SetAlready(FluentIcons.Bell, WhenNext(existing.DueAtUnix), Strings.T("Remove", "reminder"), () =>
+            {
+                drop = true;
+                dialog!.Done();
+            }));
+            body.Children.Add(OtherTime());
+        }
+        body.Children.Add(when.View);
+
+        string name = CallName(about.ChatId, about.ChatName);
+        dialog = new SendDialog(Content.XamlRoot, Strings.T("Remind me"), body, (CallAvatar(about.ChatId, name, 20), name),
+            () => when.Own && when.Passed ? Strings.T("This time has passed") : "", wide: 420, footed: false, does: Strings.T("Remind me"))
+        {
+            First = when.First,
+        };
+        if (!await dialog.AskAsync())
+        {
+            return;
+        }
+        if (existing is not null)
+        {
+            _settings.Reminders.Remove(existing);
+        }
+        if (drop)
+        {
+            RemindersChanged();
+            Toast(Strings.T("Reminder removed."), ToastKind.Info, Strings.T("Undo"), () =>
+            {
+                _settings.Reminders.Add(existing!);
+                RemindersChanged();
+            });
+            return;
+        }
+        DateTime at = taken ?? when.At;
+        about.Id = Guid.NewGuid().ToString("N");
+        about.DueAtUnix = EventMaker.Seconds(at);
+        _settings.Reminders.Add(about);
+        RemindersChanged();
+        Toast(Strings.F($"Reminder set for {at:g}"), ToastKind.Success);
+    }
+
+    private void RemindersChanged()
+    {
         _settings.Save();
         SyncReminderTimerInterval();
-        Toast(Strings.F($"Reminder set for {dueAt.ToLocalTime():g}"), ToastKind.Success);
+        SyncAgenda();
     }
 
-    private async Task ShowRemindersDialogAsync()
+    /// <summary>What is set already, in a window that asks for the time: when
+    /// it is, and to have it no more.</summary>
+    private static Border SetAlready(string icon, string when, string word, Action drop)
     {
-        var list = new StackPanel { Spacing = 8, MinWidth = 360 };
-        ContentDialog? dialog = null;
-
-        void Render()
-        {
-            list.Children.Clear();
-            List<ReminderItem> upcoming = _settings.Reminders.Where(r => !HiddenChat(r.ChatId)).OrderBy(r => r.DueAtUnix).ToList();
-            if (upcoming.Count == 0)
-            {
-                list.Children.Add(new TextBlock
-                {
-                    Text = Strings.T("No upcoming reminders. Right-click any message and choose Remind me."),
-                    TextWrapping = TextWrapping.Wrap,
-                    Foreground = Res<Brush>("TextFillColorSecondaryBrush"),
-                });
-                return;
-            }
-            foreach (ReminderItem item in upcoming)
-            {
-                DateTimeOffset due = DateTimeOffset.FromUnixTimeSeconds(item.DueAtUnix).ToLocalTime();
-                var row = new Grid { ColumnSpacing = 8 };
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-                var text = new StackPanel { Spacing = 2 };
-                text.Children.Add(new TextBlock
-                {
-                    Text = item.ChatName.Length > 0 ? $"{item.ChatName} · {due:g}" : $"{due:g}",
-                    Style = Res<Style>("BodyStrongTextBlockStyle"),
-                    TextTrimming = TextTrimming.CharacterEllipsis,
-                });
-                if (item.Preview.Length > 0)
-                {
-                    text.Children.Add(new TextBlock
-                    {
-                        Text = item.Preview,
-                        MaxLines = 1,
-                        TextTrimming = TextTrimming.CharacterEllipsis,
-                        Style = Res<Style>("CaptionTextBlockStyle"),
-                        Foreground = Res<Brush>("TextFillColorSecondaryBrush"),
-                    });
-                }
-                row.Children.Add(text);
-
-                var openBtn = new Button
-                {
-                    Content = new FontIcon { Glyph = "\uE8A7", FontSize = 13 },
-                    Padding = new Thickness(8),
-                };
-                ToolTipService.SetToolTip(openBtn, Strings.T("Open message"));
-                openBtn.Click += (_, _) =>
-                {
-                    dialog?.Hide();
-                    OpenReminderMessage(item.ChatId, item.MessageId);
-                };
-                Grid.SetColumn(openBtn, 1);
-                row.Children.Add(openBtn);
-
-                var delBtn = new Button
-                {
-                    Content = new FontIcon { Glyph = "\uE74D", FontSize = 13 },
-                    Padding = new Thickness(8),
-                };
-                ToolTipService.SetToolTip(delBtn, Strings.T("Remove reminder"));
-                delBtn.Click += (_, _) =>
-                {
-                    _settings.Reminders.Remove(item);
-                    _settings.Save();
-                    Render();
-                };
-                Grid.SetColumn(delBtn, 2);
-                row.Children.Add(delBtn);
-
-                list.Children.Add(new Border
-                {
-                    Padding = new Thickness(10, 8, 10, 8),
-                    CornerRadius = new CornerRadius(6),
-                    Background = Res<Brush>("CardBackgroundFillColorDefaultBrush"),
-                    BorderBrush = Res<Brush>("CardStrokeColorDefaultBrush"),
-                    BorderThickness = new Thickness(1),
-                    Child = row,
-                });
-            }
-        }
-
-        Render();
-        dialog = new ContentDialog
-        {
-            XamlRoot = Content.XamlRoot,
-            RequestedTheme = Theme.Current,
-            Title = Strings.T("Upcoming reminders"),
-            Content = new ScrollViewer { Content = list, MaxHeight = 360 },
-            CloseButtonText = Strings.T("Close"),
-            DefaultButton = ContentDialogButton.Close,
-        };
-        await HeadedDialog.AskAsync(dialog);
+        Brush? accent = Res<Brush>("AccentTextFillColorPrimaryBrush");
+        TextBlock name = InfoPieces.Words(word, 13.5);
+        name.Foreground = accent;
+        Button button = InfoPieces.Quiet(name, 34, null, drop);
+        button.Padding = new Thickness(12, 0, 12, 0);
+        AutomationProperties.SetName(button, word);
+        Grid inside = InfoPieces.Columns(12, (FluentIcons.Make(icon, 19, accent), false), (InfoPieces.Words(when, 14, strong: true), true), (button, false));
+        inside.Padding = new Thickness(13, 0, 6, 0);
+        return new Border { Height = 46, CornerRadius = new CornerRadius(8), Background = AccentTint.Found, Child = inside };
     }
+
+    private static TextBlock OtherTime()
+    {
+        TextBlock words = InfoPieces.Words(Strings.T("Another time"), 12.5, second: true, strong: true);
+        words.Margin = new Thickness(2, 2, 0, 0);
+        return words;
+    }
+
+    private Task ShowRemindersDialogAsync() => ShowAgendaAsync(
+        Strings.T("Upcoming reminders"), null,
+        (FluentIcons.Bell, Strings.T("No upcoming reminders"), Strings.T("Right-click a message and choose Remind me")),
+        then => _settings.Reminders.Where(item => !HiddenChat(item.ChatId)).Select(item =>
+        {
+            string name = CallName(item.ChatId, item.ChatName);
+            bool group = item.ChatId.EndsWith("@g.us", StringComparison.Ordinal);
+            return new AgendaRow(item.Id, Format.Local(item.DueAtUnix), () => CallAvatar(item.ChatId, name, 40), name,
+                group && item.Sender.Length > 0 ? $"{item.Sender}: {item.Preview}" : item.Preview, Answer: false,
+                () => then(() =>
+                {
+                    OpenReminderMessage(item.ChatId, item.MessageId);
+                    return Task.FromResult(false);
+                }),
+                [
+                    (FluentIcons.CalendarEdit, Strings.T("Change the time"), () => then(async () =>
+                    {
+                        await AskReminderAsync(new ReminderItem { ChatId = item.ChatId, ChatName = item.ChatName, MessageId = item.MessageId, Sender = item.Sender, Preview = item.Preview });
+                        return true;
+                    })),
+                    (FluentIcons.Delete, Strings.T("Remove reminder"), () =>
+                    {
+                        _settings.Reminders.Remove(item);
+                        RemindersChanged();
+                        _agenda?.Offer(Strings.T("Reminder removed."), () =>
+                        {
+                            _settings.Reminders.Add(item);
+                            RemindersChanged();
+                        });
+                    }),
+                ]);
+        }).ToList());
 
     private static string ReminderSnippet(MessageItem message)
     {
@@ -410,14 +311,5 @@ public sealed partial class MainWindow
                     : message.Summary;
         string cleaned = raw.Replace('\r', ' ').Replace('\n', ' ').Trim();
         return cleaned.Length > 140 ? cleaned[..140] + "…" : cleaned;
-    }
-
-    /// <summary>A day and an hour side by side, and what is picked in them.</summary>
-    private static (FrameworkElement When, Func<DateTime> At) DayAndHour(DateTime from)
-    {
-        var day = new DayPick(Strings.T("Day"), from);
-        day.Show(from);
-        var hour = new HourPick(Strings.T("Time"), (int)from.TimeOfDay.TotalMinutes);
-        return (InfoPieces.TwoEnds(8, day.View, hour.View), () => day.Day.AddMinutes(hour.Minutes));
     }
 }
