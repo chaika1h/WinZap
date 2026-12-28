@@ -851,36 +851,20 @@ public sealed partial class RichBody : DependencyObject
     internal static string TrimUrlTrailing(string raw)
     {
         int end = raw.Length;
+        // Counted once: again for each bracket, a message with thousands of
+        // them at its end held the window up for seconds.
+        int unopened = raw.Count(letter => letter == ')') - raw.Count(letter => letter == '(');
         while (end > 0)
         {
             char c = raw[end - 1];
-            if (c is '.' or ',' or '!' or '?' or ';' or ':' or '"' or '\'')
+            if (c == ')' && unopened > 0)
             {
+                unopened--;
                 end--;
             }
-            else if (c == ')')
+            else if (c is '.' or ',' or '!' or '?' or ';' or ':' or '"' or '\'')
             {
-                int open = 0;
-                int close = 0;
-                for (int i = 0; i < end; i++)
-                {
-                    if (raw[i] == '(')
-                    {
-                        open++;
-                    }
-                    else if (raw[i] == ')')
-                    {
-                        close++;
-                    }
-                }
-                if (close > open)
-                {
-                    end--;
-                }
-                else
-                {
-                    break;
-                }
+                end--;
             }
             else
             {
