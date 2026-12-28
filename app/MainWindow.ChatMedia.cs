@@ -23,7 +23,7 @@ public sealed partial class MainWindow
     private string _mediaChat = "";
     private string _mediaChatName = "";
     private string _mediaTab = "media";
-    private long _mediaOldest;
+    private (long Ts, string Id)? _mediaOldest;
     private bool _mediaMore;
     private bool _mediaLoading;
     private GalleryEntrance _mediaEntrance;
@@ -135,7 +135,7 @@ public sealed partial class MainWindow
         _mediaGallery.Select(false);
         _mediaTab = tab;
         _mediaEntrance = entrance;
-        _mediaOldest = 0;
+        _mediaOldest = null;
         _mediaMore = false;
         _mediaLoading = true;
         _mediaGallery.Wait(leave: entrance != GalleryEntrance.Open);
@@ -174,7 +174,7 @@ public sealed partial class MainWindow
         }
         bool paged = json.GetProperty("paged").GetBoolean();
         List<JsonElement> items = json.GetProperty("items").EnumerateArray().ToList();
-        if (_mediaPane.Visibility != Visibility.Visible || !_mediaLoading || chat != _mediaChat || tab != _mediaTab || paged != (_mediaOldest > 0))
+        if (_mediaPane.Visibility != Visibility.Visible || !_mediaLoading || chat != _mediaChat || tab != _mediaTab || paged != (_mediaOldest is not null))
         {
             return;
         }
@@ -182,7 +182,7 @@ public sealed partial class MainWindow
         _mediaMore = json.GetProperty("more").GetBoolean();
         if (items.Count > 0)
         {
-            _mediaOldest = items[^1].GetProperty("ts").GetInt64();
+            _mediaOldest = (items[^1].GetProperty("ts").GetInt64(), items[^1].GetProperty("id").GetString() ?? "");
         }
         List<GalleryItem> shown = items.Select(item => GalleryItemOf(item, tab, _mediaChatName, everywhere: false)).OfType<GalleryItem>().ToList();
         if (paged)

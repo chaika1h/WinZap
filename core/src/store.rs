@@ -3996,47 +3996,48 @@ impl Store {
     }
 
     /// One tab of a chat's "Media, links and docs": `media` (photos, videos,
-    /// video notes), `docs` or `links`, newest first, before `before` (a
-    /// time) when paging back. Media come with their preview.
+    /// video notes), `docs` or `links`, newest first, those before `before` (a
+    /// message's time and id) when paging back. Media come with their preview.
     pub fn attachments(
         &self,
         chat: &str,
         tab: &str,
-        before: Option<i64>,
+        before: Option<(i64, &str)>,
         limit: u32,
     ) -> Result<Vec<Message>> {
         let filter = attachment_filter(tab);
+        let (ts, id) = before.unwrap_or((i64::MAX, ""));
         let mut statement = self.db.prepare(&format!(
             "SELECT id, chat, sender, from_me, ts, text, kind, caption, width, height,
                     COALESCE(thumb, x''), media_path, duration, file_name, file_size, status,
                     starred
              FROM messages
-             WHERE chat = ?1 AND ts < ?2 AND {filter}
+             WHERE chat = ?1 AND ts <= ?2 AND {filter}
+               AND (ts < ?2 OR rowid < (SELECT rowid FROM messages WHERE chat = ?1 AND id = ?4))
              ORDER BY ts DESC, rowid DESC LIMIT ?3"
         ))?;
-        let rows =
-            statement.query_map(params![chat, before.unwrap_or(i64::MAX), limit], |row| {
-                Ok(Message {
-                    id: row.get(0)?,
-                    chat: row.get(1)?,
-                    sender: row.get(2)?,
-                    from_me: row.get(3)?,
-                    ts: row.get(4)?,
-                    text: row.get(5)?,
-                    kind: row.get(6)?,
-                    caption: row.get(7)?,
-                    width: row.get(8)?,
-                    height: row.get(9)?,
-                    thumb: row.get(10)?,
-                    media_path: row.get(11)?,
-                    duration: row.get(12)?,
-                    file_name: row.get(13)?,
-                    file_size: row.get::<_, i64>(14)? as u64,
-                    status: row.get(15)?,
-                    starred: row.get(16)?,
-                    ..Message::default()
-                })
-            })?;
+        let rows = statement.query_map(params![chat, ts, limit, id], |row| {
+            Ok(Message {
+                id: row.get(0)?,
+                chat: row.get(1)?,
+                sender: row.get(2)?,
+                from_me: row.get(3)?,
+                ts: row.get(4)?,
+                text: row.get(5)?,
+                kind: row.get(6)?,
+                caption: row.get(7)?,
+                width: row.get(8)?,
+                height: row.get(9)?,
+                thumb: row.get(10)?,
+                media_path: row.get(11)?,
+                duration: row.get(12)?,
+                file_name: row.get(13)?,
+                file_size: row.get::<_, i64>(14)? as u64,
+                status: row.get(15)?,
+                starred: row.get(16)?,
+                ..Message::default()
+            })
+        })?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
@@ -6533,7 +6534,7 @@ mod tests {
             ["f", "b", "a"]
         );
         assert_eq!(
-            ids(store.attachments(chat, "media", Some(6), 1).unwrap()),
+            ids(store.attachments(chat, "media", Some((6, "")), 1).unwrap()),
             ["b"]
         );
         assert_eq!(
@@ -8275,6 +8276,37 @@ mod tests {
         store.set_poll_vote(chat, "p", "b", &[], 13).unwrap();
         let votes = store.chat_poll_votes(chat).unwrap();
         assert_eq!(votes["p"], vec![("a".to_owned(), vec!["No".to_owned()])]);
+    }
+
+    #[test]
+    fn a_page_that_ends_within_an_album_goes_on_there() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let chat = "1@g.us";
+        for number in 0..23 {
+            let message = Message {
+                id: format!("p{number:02}"),
+                chat: chat.into(),
+                // Seven in each second, as an album's.
+                ts: 100 + number / 7,
+                kind: "image".into(),
+                ..Message::default()
+            };
+            store.add_message(&message).unwrap();
+        }
+        let mut seen = Vec::new();
+        let mut before: Option<(i64, String)> = None;
+        loop {
+            let after = before.as_ref().map(|(ts, id)| (*ts, id.as_str()));
+            let page = store.attachments(chat, "media", after, 5).unwrap();
+            let Some(last) = page.last() else { break };
+            before = Some((last.ts, last.id.clone()));
+            seen.extend(page.into_iter().map(|message| message.id));
+        }
+        let every: Vec<String> = (0..23)
+            .rev()
+            .map(|number| format!("p{number:02}"))
+            .collect();
+        assert_eq!(seen, every);
     }
 
     #[test]

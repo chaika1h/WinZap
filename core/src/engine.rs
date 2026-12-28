@@ -508,6 +508,9 @@ pub enum Command {
         tab: String,
         #[serde(default)]
         before: Option<i64>,
+        /// The message of that time to go on after: an album's have the same.
+        #[serde(default)]
+        before_id: Option<String>,
         #[serde(default = "default_limit")]
         limit: u32,
     },
@@ -3336,8 +3339,10 @@ impl Engine {
                 chat,
                 tab,
                 before,
+                before_id,
                 limit,
             } => {
+                let after = before.map(|ts| (ts, before_id.as_deref().unwrap_or_default()));
                 let mut items = self
                     .store
                     .attachments(&chat, &tab, before, limit)

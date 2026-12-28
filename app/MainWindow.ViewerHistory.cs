@@ -37,7 +37,8 @@ public sealed partial class MainWindow
             return;
         }
         _viewerHistoryAsking = true;
-        Engine.GetChatMedia(chat, ViewerHistoryTab, _viewerItems.Min(item => item.Ts), ViewerHistoryPage);
+        ViewerItem oldest = _viewerItems.MinBy(item => item.Ts)!;
+        Engine.GetChatMedia(chat, ViewerHistoryTab, (oldest.Ts, oldest.Id), ViewerHistoryPage);
     }
 
     private void StopViewerHistory()

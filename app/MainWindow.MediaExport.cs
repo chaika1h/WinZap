@@ -337,7 +337,7 @@ public sealed partial class MainWindow
     {
         var result = new List<ExportMediaRow>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        long? before = null;
+        (long Ts, string Id)? before = null;
 
         while (!ct.IsCancellationRequested)
         {
@@ -358,16 +358,13 @@ public sealed partial class MainWindow
 
             JsonElement itemsEl = page.GetProperty("items");
             int count = 0;
-            long oldest = long.MaxValue;
+            (long, string) oldest = default;
             foreach (JsonElement item in itemsEl.EnumerateArray())
             {
                 count++;
                 long ts = item.GetProperty("ts").GetInt64();
-                if (ts < oldest)
-                {
-                    oldest = ts;
-                }
                 string id = item.GetProperty("id").GetString() ?? "";
+                oldest = (ts, id);
                 if (id.Length == 0 || !seen.Add(id))
                 {
                     continue;
@@ -390,7 +387,7 @@ public sealed partial class MainWindow
                 result.Add(new ExportMediaRow(chatId, id, kind, ts, mediaPath, fileName));
             }
             bool more = page.GetProperty("more").GetBoolean();
-            if (!more || count == 0 || (before.HasValue && oldest >= before.Value))
+            if (!more || count == 0 || before == oldest)
             {
                 break;
             }

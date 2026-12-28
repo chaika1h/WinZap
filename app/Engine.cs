@@ -348,9 +348,9 @@ internal static unsafe class Engine
     public static void ExportChat(string chat) => Send(new JsonObject { ["cmd"] = "export_chat", ["chat"] = chat });
 
     /// <summary>A tab of a chat's media, docs and links ("media", "docs",
-    /// "links"), before a time when paging back.</summary>
-    public static void GetChatMedia(string chat, string tab, long? before, int limit) =>
-        Send(new JsonObject { ["cmd"] = "get_chat_media", ["chat"] = chat, ["tab"] = tab, ["before"] = before, ["limit"] = limit });
+    /// "links"), those before a message (its time and id) when paging back.</summary>
+    public static void GetChatMedia(string chat, string tab, (long Ts, string Id)? before, int limit) =>
+        Send(new JsonObject { ["cmd"] = "get_chat_media", ["chat"] = chat, ["tab"] = tab, ["before"] = before?.Ts, ["before_id"] = before?.Id, ["limit"] = limit });
 
     /// <summary>Asks the phone for messages older than the oldest here.</summary>
     public static void FetchHistory(string chat) => Send(new JsonObject { ["cmd"] = "fetch_history", ["chat"] = chat });
