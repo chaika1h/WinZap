@@ -456,8 +456,9 @@ internal sealed partial class TrayMenuWindow : Window
         _body.Children.Add(ActionRow(muteGlyph, muteLabel, muteHint, () => RunAfterDismiss(state.ToggleMute), highlightHint: state.NotificationsMuted));
 
         string dndLabel = state.DndMode ? Strings.T("Resume from Do Not Disturb") : Strings.T("Do Not Disturb");
-        string dndHint = state.DndMode ? Strings.T("Paused") : "";
-        _body.Children.Add(ActionRow("\uE708", dndLabel, dndHint, () => RunAfterDismiss(state.ToggleDnd), highlightHint: state.DndMode));
+        // Beside the row above it would pass for another way to mute.
+        string dndHint = state.DndMode ? Strings.T("Paused") : Strings.T("Pauses the connection");
+        _body.Children.Add(ActionRow(Icon(FluentIcons.Moon), dndLabel, dndHint, () => RunAfterDismiss(state.ToggleDnd), highlightHint: state.DndMode));
 
         if (state.CanLock)
         {

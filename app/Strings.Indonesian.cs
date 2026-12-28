@@ -1436,6 +1436,7 @@ internal static partial class Strings
         ["Resume"] = "Lanjutkan",
         ["Resume from Do Not Disturb"] = "Akhiri Jangan Ganggu",
         ["Paused"] = "Dijeda",
+        ["Pauses the connection"] = "Menjeda koneksi",
         ["WinZap — Do Not Disturb"] = "WinZap: Jangan Ganggu",
         ["Scheduled messages"] = "Pesan terjadwal",
         ["Schedule message…"] = "Jadwalkan pesan…",

@@ -1436,6 +1436,7 @@ internal static partial class Strings
         ["Resume"] = "Hervatten",
         ["Resume from Do Not Disturb"] = "Niet storen beëindigen",
         ["Paused"] = "Gepauzeerd",
+        ["Pauses the connection"] = "Pauzeert de verbinding",
         ["WinZap — Do Not Disturb"] = "WinZap: Niet storen",
         ["Scheduled messages"] = "Geplande berichten",
         ["Schedule message…"] = "Bericht plannen…",

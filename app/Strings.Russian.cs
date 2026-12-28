@@ -1436,6 +1436,7 @@ internal static partial class Strings
         ["Resume"] = "Продолжить",
         ["Resume from Do Not Disturb"] = "Выключить «Не беспокоить»",
         ["Paused"] = "Приостановлено",
+        ["Pauses the connection"] = "Приостанавливает соединение",
         ["WinZap — Do Not Disturb"] = "WinZap: Не беспокоить",
         ["Scheduled messages"] = "Запланированные сообщения",
         ["Schedule message…"] = "Запланировать сообщение…",

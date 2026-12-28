@@ -1458,6 +1458,7 @@ internal static partial class Strings
         ["Resume"] = "Devam et",
         ["Resume from Do Not Disturb"] = "Rahatsız Etme'den çık",
         ["Paused"] = "Duraklatıldı",
+        ["Pauses the connection"] = "Bağlantıyı duraklatır",
         ["WinZap — Do Not Disturb"] = "WinZap — Rahatsız Etme",
 
         // Scheduled messages

@@ -1436,6 +1436,7 @@ internal static partial class Strings
         ["Resume"] = "Riprendi",
         ["Resume from Do Not Disturb"] = "Esci da Non disturbare",
         ["Paused"] = "In pausa",
+        ["Pauses the connection"] = "Mette in pausa la connessione",
         ["WinZap — Do Not Disturb"] = "WinZap: Non disturbare",
         ["Scheduled messages"] = "Messaggi programmati",
         ["Schedule message…"] = "Programma messaggio…",
