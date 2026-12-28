@@ -629,6 +629,7 @@ public sealed partial class MainWindow : Window
                 ClearRemindersOnLogout();
                 ClearScheduledOnLogout();
                 ClearSentPlacesOnLogout();
+                DropRecordings();
                 ClearThreadOnLogout();
                 ClearDndAndPinsOnLogout();
                 StartLinking();
@@ -848,6 +849,7 @@ public sealed partial class MainWindow : Window
             CancelMediaTray();
             // Another chat's thread doesn't stay beside this one.
             HideThreadPane();
+            HoldRecording();
             StopOurTyping();
             // What was typed stays with the chat being left, as its draft.
             LeaveDraft();
@@ -914,6 +916,7 @@ public sealed partial class MainWindow : Window
         if (another)
         {
             _unreadOnOpen = chat.Unread;
+            TakeRecording();
         }
         // Opened lately with no new unread messages: shown as it was left, at once;
         // when there are unread messages, wait for the fresh messages so we open
@@ -1057,6 +1060,7 @@ public sealed partial class MainWindow : Window
     private void CloseChat()
     {
         KeepChat();
+        HoldRecording();
         LeaveDraft();
         StopOurTyping();
         LeaveChatFocus();

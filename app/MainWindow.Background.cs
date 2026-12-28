@@ -59,7 +59,12 @@ public sealed partial class MainWindow
             LeaveBackground();
             SyncMovingPictures();
             SyncPlayingMarks();
+            TakeRecording();
             return;
+        }
+        if (WindowHidden)
+        {
+            HoldRecording();
         }
         SyncMovingPictures();
         SyncPlayingMarks();
@@ -139,6 +144,7 @@ public sealed partial class MainWindow
 
     private bool SomethingPlays() =>
         _callWindow is { Ended: false }
+        || (_recordingActive && !_recordPaused)
         || new[] { _voicePlayer, _notePlayer, _player }.Any(player =>
             player.Source is not null && player.PlaybackSession.PlaybackState == MediaPlaybackState.Playing);
 

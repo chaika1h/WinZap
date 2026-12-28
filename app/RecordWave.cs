@@ -71,6 +71,19 @@ internal sealed class RecordWave
         Draw();
     }
 
+    /// <summary>What the line shows, to be shown again later.</summary>
+    public double[] Heard
+    {
+        get => _heard.ToArray();
+        set
+        {
+            _heard.Clear();
+            _heard.AddRange(value);
+            _loudest = value.DefaultIfEmpty().Max();
+            Draw();
+        }
+    }
+
     /// <summary>Paused, the line steps back.</summary>
     public bool Paused
     {

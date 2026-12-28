@@ -559,6 +559,7 @@ public sealed partial class MainWindow
         _quitting = true;
         // The camera, the microphone or a sound it has going.
         LeaveSettings();
+        DropRecordings();
         StopTypingTimers();
         VoiceTranscriber.StopWorker();
         CancelPendingTrayReveal();

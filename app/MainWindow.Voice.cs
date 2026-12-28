@@ -976,6 +976,7 @@ public sealed partial class MainWindow
         }
 
         _recordingActive = true;
+        _recordChat = chat.Id;
         _recordPaused = false;
         _recordStarted = DateTime.UtcNow;
         _recordPausedFor = TimeSpan.Zero;
@@ -988,12 +989,15 @@ public sealed partial class MainWindow
         _recordTime.Text = "0:00";
         _recordWave.Clear();
 
-        if (_open is not null)
-        {
-            Engine.SendTyping(_open.Id, "recording");
-            _typingSentTo = _open.Id;
-        }
+        Engine.SendTyping(chat.Id, "recording");
+        _typingSentTo = chat.Id;
+        ShowRecordBar();
+        Motion.SlideUp(_recordBar);
+    }
 
+    /// <summary>The recording's bar in place of the text box and its buttons.</summary>
+    private void ShowRecordBar()
+    {
         _hiddenWhileRecording.Clear();
         foreach (FrameworkElement child in ComposerArea.Children.OfType<FrameworkElement>())
         {
@@ -1005,11 +1009,21 @@ public sealed partial class MainWindow
             }
         }
         _recordBar.Visibility = Visibility.Visible;
-        Motion.SlideUp(_recordBar);
         _recordTimer ??= new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(90) };
         _recordTimer.Tick -= RecordTick;
         _recordTimer.Tick += RecordTick;
         _recordTimer.Start();
+    }
+
+    private void ShowBehindRecording()
+    {
+        foreach (FrameworkElement child in _hiddenWhileRecording)
+        {
+            child.Visibility = Visibility.Visible;
+            Motion.FadeIn(child);
+        }
+        _hiddenWhileRecording.Clear();
+        ShowMicOrSend();
     }
 
     private TimeSpan Recorded => (_recordPausedAt ?? DateTime.UtcNow) - _recordStarted - _recordPausedFor;
@@ -1217,6 +1231,8 @@ public sealed partial class MainWindow
             return;
         }
         _recordingActive = false;
+        string chat = _recordChat;
+        string? reply = _replyTo is not null && _replyTo.Chat == chat ? _replyTo.Id : null;
         while (_recordStarting)
         {
             // Paused, or gone on with, just now: what was said is whole first.
@@ -1232,16 +1248,10 @@ public sealed partial class MainWindow
 
         // The bar fades out as the text box and its buttons fade back in.
         Motion.Leave(_recordBar);
-        foreach (FrameworkElement child in _hiddenWhileRecording)
-        {
-            child.Visibility = Visibility.Visible;
-            Motion.FadeIn(child);
-        }
-        _hiddenWhileRecording.Clear();
-        ShowMicOrSend();
+        ShowBehindRecording();
         ScheduleComposerFocusRestore();
 
-        if (!send || _open is null || length.TotalSeconds < 1 || !MergeWavSegments(_recordSegments, _recordPath))
+        if (!send || length.TotalSeconds < 1 || !MergeWavSegments(_recordSegments, _recordPath))
         {
             CleanupRecordFiles();
             TryDelete(_recordPath);
@@ -1252,7 +1262,7 @@ public sealed partial class MainWindow
         var request = new JsonObject
         {
             ["cmd"] = "send_media",
-            ["chat"] = _open.Id,
+            ["chat"] = chat,
             ["kind"] = "audio",
             ["path"] = _recordPath,
             ["mimetype"] = "audio/wav",
@@ -1260,14 +1270,17 @@ public sealed partial class MainWindow
             ["ptt"] = true,
             // The recording itself is for nobody once it is sent.
             ["temporary"] = true,
-            ["reply_to"] = _replyTo is not null && _replyTo.Chat == _open.Id ? _replyTo.Id : null,
+            ["reply_to"] = reply,
         };
         if (viewOnce)
         {
             request["view_once"] = true;
         }
         Engine.SendMedia(request);
-        CancelReply();
+        if (_open?.Id == chat)
+        {
+            CancelReply();
+        }
     }
 
     /// <summary>Concatenates one or more 48kHz mono 16-bit PCM WAV segment files

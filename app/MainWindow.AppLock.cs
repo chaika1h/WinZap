@@ -102,6 +102,7 @@ public sealed partial class MainWindow
             return;
         }
         _locked = true;
+        HoldRecording();
         CloseWhatIsOver();
         // What they said is on Windows' own list, and who wrote in the
         // taskbar's.
@@ -159,6 +160,7 @@ public sealed partial class MainWindow
         SyncMicaOverlayBackdrop();
         CheckDueReminders();
         ScheduleJumpListRefresh();
+        TakeRecording();
         // What was asked for meanwhile.
         Action? then = _whenUnlocked;
         _whenUnlocked = null;
