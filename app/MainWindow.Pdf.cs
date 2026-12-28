@@ -46,7 +46,7 @@ public sealed partial class MainWindow : IPdfHost
 
     void IPdfHost.GoToMessage(MessageItem message)
     {
-        // To the chat, not back to the Media window: that goes.
+        // To the chat, not back to the Media window under it: that goes.
         DropMediaWindow();
         GoToMessage(message);
     }
@@ -59,19 +59,7 @@ public sealed partial class MainWindow : IPdfHost
 
     void IPdfHost.CoverChanged(int fadeMs) => SyncMicaOverlayBackdrop(fadeMs);
 
-    bool IPdfHost.HideMediaWindow()
-    {
-        if (_mediaWindow is not { IsOpen: true })
-        {
-            return false;
-        }
-        // Kept as it is, to come back when the PDF is closed.
-        _mwAway = true;
-        _mediaWindow.Hide();
-        return true;
-    }
+    bool IPdfHost.FromMediaWindow => MediaWindowOpen;
 
-    void IPdfHost.ReturnToMediaWindow() => ReturnToMediaWindow();
-
-    void IPdfHost.FocusComposer() => ScheduleComposerFocusRestore();
+    void IPdfHost.FocusBehind() => FocusBehind();
 }

@@ -175,13 +175,12 @@ public sealed partial class MainWindow
     // --- motion --------------------------------------------------------------------
 
     /// <summary>An element that lies at <paramref name="lies"/> seen going
-    /// from one place to another, after waiting there (<paramref name="after"/>
-    /// milliseconds). Its own values must be where it ends.</summary>
+    /// from one place to another. Its own values must be where it ends.</summary>
     private static Storyboard Fly(FrameworkElement element, CompositeTransform move, Rect lies, Rect from, Rect to,
-        double seenFrom, double seenTo, int milliseconds, (double, double, double, double) curve, int after = 0)
+        double seenFrom, double seenTo, int milliseconds, (double, double, double, double) curve)
     {
         var story = new Storyboard();
-        void Go(string property, double start, double end) => story.Children.Add(Motion.Tween(move, property, start, end, milliseconds, curve, after: after));
+        void Go(string property, double start, double end) => story.Children.Add(Motion.Tween(move, property, start, end, milliseconds, curve));
         Go("TranslateX", from.X - lies.X, to.X - lies.X);
         Go("TranslateY", from.Y - lies.Y, to.Y - lies.Y);
         Go("ScaleX", from.Width / lies.Width, to.Width / lies.Width);
@@ -200,13 +199,13 @@ public sealed partial class MainWindow
     /// cut to what that shows at its end, and to nothing less than all of it at
     /// the other. A photo half under the message box slides out from under it;
     /// flown whole, it lay over the box, and was cut all at once as it landed.</summary>
-    private void CutWith(Storyboard story, Rect from, Rect to, int milliseconds, (double, double, double, double) curve, int after = 0)
+    private void CutWith(Storyboard story, Rect from, Rect to, int milliseconds, (double, double, double, double) curve)
     {
         Rect whole = ViewerWhole;
         var move = new CompositeTransform { TranslateX = to.X, TranslateY = to.Y, ScaleX = to.Width / whole.Width, ScaleY = to.Height / whole.Height };
         var cut = new RectangleGeometry { Rect = whole, Transform = move };
         _viewerStage.Clip = cut;
-        void Go(string property, double start, double end) => story.Children.Add(Motion.Tween(move, property, start, end, milliseconds, curve, after: after));
+        void Go(string property, double start, double end) => story.Children.Add(Motion.Tween(move, property, start, end, milliseconds, curve));
         Go("TranslateX", from.X, to.X);
         Go("TranslateY", from.Y, to.Y);
         Go("ScaleX", from.Width / whole.Width, to.Width / whole.Width);
@@ -375,44 +374,25 @@ public sealed partial class MainWindow
         _viewerGhostImage.Source = null;
     }
 
-    /// <summary>Over what darkens the window behind the Media window, while a
-    /// photo flies out of that or back: it was grey until it had arrived.
-    /// Else where the viewer always is, under the toasts.</summary>
-    private void LiftViewer(bool over) => Canvas.SetZIndex(_viewer, over ? Veil.Lies + 1 : 100);
-
     /// <summary>The viewer opens: what it shows grows out of its small picture, or
     /// with none in sight a little out of the middle, and the rest comes in
     /// round it.</summary>
     private void FlyIn()
     {
         DropGhost();
-        LiftViewer(_viewerBackToMedia && Motion.Enabled);
         if (!Motion.Enabled)
         {
             return;
-        }
-        if (_viewerBackToMedia)
-        {
-            Later(Veil.Goes, () =>
-            {
-                if (_viewerOpen)
-                {
-                    LiftViewer(false);
-                }
-            });
         }
         if (ViewerShown() is { } shown)
         {
             (Rect Photo, Rect Seen)? small = SmallPlace(_viewerItems[_viewerIndex], shown.Lies);
             int time = small is null ? Motion.Gentle : Motion.Slower;
-            // The Media window lies over it until it has faded: then the photo
-            // is there, just where its tile was, and grows.
-            int after = small is not null && _viewerBackToMedia ? Motion.Faster : 0;
             Storyboard story = Fly(shown.Element, shown.Move, shown.Lies, small?.Photo ?? Shrunk(shown.Lies, 0.94), shown.Lies,
-                small is null ? 0 : 1, 1, time, Motion.DecelerateMax, after);
+                small is null ? 0 : 1, 1, time, Motion.DecelerateMax);
             if (small is { } from)
             {
-                CutWith(story, from.Seen, ViewerWhole, time, Motion.DecelerateMax, after);
+                CutWith(story, from.Seen, ViewerWhole, time, Motion.DecelerateMax);
             }
             Motion.Play(shown.Element, story);
         }
@@ -450,7 +430,7 @@ public sealed partial class MainWindow
         {
             SendGhost(last, Shrunk(last.Place, 0.9), 0, Motion.Normal, gone);
         }
-        else if (SendGhost(last, to.Photo, 1, Motion.Slow, gone, to.Seen) is { } story && !_viewerBackToMedia)
+        else if (SendGhost(last, to.Photo, 1, Motion.Slow, gone, to.Seen) is { } story)
         {
             FollowSmall(closing, PhotoPlace(closing), story, last.Place, to, Motion.Slow, gone);
         }

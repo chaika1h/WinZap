@@ -417,7 +417,7 @@ public sealed partial class MainWindow
 
     /// <summary>From the open chat (its bubbles, or its media): its message is
     /// there to go to.</summary>
-    private bool ViewerCanGoTo(ViewerItem item) => item.Id.Length > 0 && (_open?.Id == item.Chat || _viewerBackToMedia);
+    private bool ViewerCanGoTo(ViewerItem item) => item.Id.Length > 0 && (_open?.Id == item.Chat || MediaWindowOpen);
 
     /// <summary>Saved: a tick on the button for a moment.</summary>
     private async void TickViewerSave()

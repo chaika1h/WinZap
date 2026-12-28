@@ -165,15 +165,7 @@ public sealed partial class MainWindow : IGalleryHost
                     ? ViewerItemOf(bubble, _mediaChatName)
                     : ViewerItemOf(of)).ToList();
                 int index = gallery.Items.TakeWhile(of => !ReferenceEquals(of, item)).Count();
-                // The Media window comes back where it was: its place is
-                // known only while it is open.
-                Windows.Foundation.Rect? lay = gallery.Everywhere ? PlaceInWindow(gallery.Frame) : null;
-                if (gallery.Everywhere)
-                {
-                    _viewerBackToMedia = true;
-                    _mediaWindow?.Hide();
-                }
-                OpenViewer(items, index, of => gallery.TileOf(of.Chat, of.Id) is { } tile && (lay ?? PlaceInWindow(gallery.Frame)) is { } frame
+                OpenViewer(items, index, of => gallery.TileOf(of.Chat, of.Id) is { } tile && PlaceInWindow(gallery.Frame) is { } frame
                     ? (new Windows.Foundation.Rect(frame.X + tile.X, frame.Y + tile.Y, tile.Width, tile.Height), frame)
                     : null);
                 break;
@@ -214,7 +206,7 @@ public sealed partial class MainWindow : IGalleryHost
     {
         if (gallery.Everywhere)
         {
-            _mediaWindow?.Hide();
+            CloseMediaWindow();
         }
     }
 
@@ -228,10 +220,6 @@ public sealed partial class MainWindow : IGalleryHost
         MessageItem message = item.Message;
         Uri? link = gallery.Tab == "links" ? message.LinkUri : null;
         var menu = WindowMenu(FlyoutPlacementMode.BottomEdgeAlignedLeft);
-        if (gallery.Everywhere)
-        {
-            OverPopup(menu);
-        }
         MenuFlyoutItem add(string glyph, string text, Action action)
         {
             var entry = new MenuFlyoutItem { Text = text, Icon = Glyphs.Fix(new FontIcon { Glyph = glyph }) };
@@ -281,7 +269,7 @@ public sealed partial class MainWindow : IGalleryHost
                 }
             });
         }
-        add(Glyphs.Forward, Strings.T("Forward"), () => ForwardFromGallery(gallery, new[] { message }));
+        add(Glyphs.Forward, Strings.T("Forward"), () => _ = ForwardAsync(message));
         add(message.Starred ? "\uE8D9" : "\uE734", message.Starred ? Strings.T("Unstar") : Strings.T("Star"), () =>
         {
             bool star = !message.Starred;
@@ -314,11 +302,8 @@ public sealed partial class MainWindow : IGalleryHost
     void IGalleryHost.Forward(MediaGallery gallery, List<MessageItem> messages)
     {
         gallery.Select(false);
-        ForwardFromGallery(gallery, messages);
+        _ = ForwardAsync(messages);
     }
-
-    private void ForwardFromGallery(MediaGallery gallery, IReadOnlyList<MessageItem> messages) =>
-        _ = gallery.Everywhere ? AwayFromMediaWindowAsync(() => ForwardAsync(messages)) : ForwardAsync(messages);
 
     void IGalleryHost.Download(MediaGallery gallery, List<MessageItem> messages)
     {
@@ -340,27 +325,14 @@ public sealed partial class MainWindow : IGalleryHost
 
     private async Task DeleteFromGalleryAsync(MediaGallery gallery, List<MessageItem> messages)
     {
-        bool deleted = false;
-        if (gallery.Everywhere)
+        if (await DeleteAsync(messages))
         {
-            await AwayFromMediaWindowAsync(async () =>
+            if (ReferenceEquals(gallery, _mwGallery))
             {
-                deleted = await DeleteAsync(messages);
-                if (deleted && ReferenceEquals(gallery, _mwGallery))
-                {
-                    // The next page starts as many sooner: from now on, as it
-                    // may be asked for as soon as the window is back.
-                    _mwShown = Math.Max(0, _mwShown - messages.Count);
-                }
-            });
-        }
-        else
-        {
-            deleted = await DeleteAsync(messages);
-        }
-        if (deleted)
-        {
-            // Once it is back on screen, for the others to be seen closing up.
+                // The next page starts as many sooner.
+                _mwShown = Math.Max(0, _mwShown - messages.Count);
+            }
+            // Once the question is gone, for the others to be seen closing up.
             DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
             {
                 gallery.Remove(messages);

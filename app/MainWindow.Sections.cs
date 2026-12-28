@@ -315,6 +315,29 @@ public sealed partial class MainWindow
                 }
             }
         }
+        if (_mwLayer is not null && MediaWindowOpen && _mwLayer.IsHitTestVisible == ChatCovered)
+        {
+            // The Media window goes and comes with the chat it is over; quicker
+            // on the way back, or the chat was seen through it.
+            _mwLayer.IsHitTestVisible = !ChatCovered;
+            if (fadeMs > 0 && Motion.Enabled && !_locked)
+            {
+                if (ChatCovered)
+                {
+                    // Begun once what covers it is laid out, as the chat's is.
+                    Motion.Fade(_mwLayer, 0, fadeMs, Motion.DecelerateMin, () => { });
+                }
+                else
+                {
+                    Motion.Fade(_mwLayer, 1, fadeMs / 2, Motion.DecelerateMin);
+                }
+            }
+            else
+            {
+                Motion.Cancel(_mwLayer);
+                _mwLayer.Opacity = ChatCovered ? 0 : 1;
+            }
+        }
         // The pages from before there are chats: WinZap can start locked, and
         // the lock's page has no ground of its own to cover them with.
         foreach (FrameworkElement early in new FrameworkElement[] { LoadingView, LoadingLogout, PairingView })

@@ -134,12 +134,11 @@ public sealed partial class MainWindow
         Root.Children.Add(_lockScreen);
     }
 
-    /// <summary>Dialogs, menus and the Media window are over everything in the
-    /// window, the lock too: they close, and the camera with one that has it
-    /// on. (Locked as it starts, there is nothing in the window yet.)</summary>
+    /// <summary>Dialogs and menus are over everything in the window, the lock
+    /// too: they close, and the camera with one that has it on. The Media
+    /// window goes with them. (Locked as it starts, there is nothing in the window yet.)</summary>
     private void CloseWhatIsOver()
     {
-        _viewerBackToMedia = false;
         DropMediaWindow();
         if (Root.XamlRoot is not { } root)
         {

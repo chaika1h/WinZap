@@ -11,20 +11,28 @@ namespace WinZap;
 
 /// <summary>
 /// The Media window (Media, at the foot of the sidebar): the photos and
-/// videos, documents and links of every chat in one place, in a popup over
-/// the dimmed window. A gallery (MediaGallery) under one bar: its tabs, the
-/// kinds of the tab to keep to, the search (by who sent it, their chat, what
-/// was said with it), the order, picking and closing.
+/// videos, documents and links of every chat in one place, over the dimmed
+/// window. A gallery (MediaGallery) under one bar: its tabs, the kinds of the
+/// tab to keep to, the search (by who sent it, their chat, what was said with
+/// it), the order, picking and closing.
+///
+/// It is a layer of the main window, under the viewer, the PDF reader and the
+/// dialogs: each opens over it, and it is there as it was when they close. In
+/// a popup it lay over them, so it had to go for each and be opened again.
 ///
 /// It is made afresh each time it opens, on Media, and all of it goes when
-/// it closes (its pictures with it): only stepping aside for the viewer, a
-/// PDF or a dialog keeps it as it was.
+/// it closes (its pictures with it).
 /// </summary>
 public sealed partial class MainWindow
 {
-    private Flyout? _mediaWindow;
+    /// <summary>All of it: what dims the window, and the frame over that.
+    /// Null while there is none.</summary>
+    private Grid? _mwLayer;
+    private Border _mwShade = null!;
+    private Border _mwFrame = null!;
     private Grid _mwContent = null!;
     private MediaGallery? _mwGallery;
+    private Grid? _mwBar;
     private PanelStrip _mwStrip = null!;
     /// <summary>The kinds' place: beside the tabs, or under them in a narrow window.</summary>
     private Grid _mwKinds = null!;
@@ -32,7 +40,8 @@ public sealed partial class MainWindow
     private TextBox _mwSearch = null!;
     private TextBlock? _mwOrderWord;
     private DispatcherQueueTimer? _mwSearchTimer;
-    private Windows.Foundation.Point _mwAt;
+    /// <summary>How its bar is laid out: in two rows, and with the order's name.</summary>
+    private (bool Narrow, bool Wide) _mwLaid;
 
     private string _mwTab = "media";
     /// <summary>Only this kind of the tab's: "photo", "pdf"; empty, all.</summary>
@@ -48,32 +57,15 @@ public sealed partial class MainWindow
     private bool _mwLoading;
     /// <summary>How what is asked for now is to come in.</summary>
     private GalleryEntrance _mwEntrance;
-    /// <summary>The viewer was opened from here: closing it comes back.</summary>
-    private bool _viewerBackToMedia;
-    /// <summary>It comes back round a photo that is going to its tile: with no
-    /// growing of its own.</summary>
-    private bool _mwInPlace;
-    /// <summary>Hidden for a dialog or a PDF, to come back after it.</summary>
-    private bool _mwAway;
-    /// <summary>The window's frame, found once open, for its motion.</summary>
-    private FlyoutPresenter? _mwFrame;
-    /// <summary>The motion out, held at its end until the window is back.</summary>
-    private Storyboard? _mwOut;
-    /// <summary>Closing: the motion out runs, and once it has, it may close.</summary>
-    private bool _mwLeaving;
-    /// <summary>The one that has closed, and hasn't said so yet: what is asked
-    /// to show again meanwhile waits for that. A click beside the window as it
-    /// fades out closes it there and then.</summary>
-    private Flyout? _mwGoing;
-    /// <summary>To come back once it has closed, and whether in its place.</summary>
-    private bool? _mwBack;
-    /// <summary>Esc ended the picking: it isn't to close the window too.</summary>
-    private bool _mwStays;
+
+    /// <summary>It is there, also under the viewer or a PDF opened from it;
+    /// not once it is on its way out.</summary>
+    private bool MediaWindowOpen { get; set; }
 
     private const int MediaWindowPage = 60;
     private static readonly string[] MediaTabs = { "media", "docs", "links" };
 
-    // --- opening -------------------------------------------------------------------
+    // --- opening and closing ----------------------------------------------------------
 
     /// <summary>From the sidebar: the window, made afresh, on Media, newest first.</summary>
     private void ShowMediaWindow()
@@ -83,342 +75,223 @@ public sealed partial class MainWindow
         _mwKind = "";
         _mwOrder = "newest";
         _mwQuery = "";
-        _viewerBackToMedia = false;
-        _mwInPlace = false;
-        _mwBack = null;
-        _mwAway = false;
-        // Most of the window, in its middle.
-        double width = Math.Clamp(Root.ActualWidth * 0.78, Math.Min(600, Root.ActualWidth - 24), 1280);
-        double height = Math.Clamp(Root.ActualHeight * 0.84, Math.Min(420, Root.ActualHeight - 24), 1000);
-        _mwAt = new Windows.Foundation.Point((Root.ActualWidth - width) / 2, (Root.ActualHeight - height) / 2);
-        _mediaWindow = BuildMediaWindow(width, height);
-        OpenMediaWindow();
+        BuildMediaWindow();
+        MediaWindowOpen = true;
+        BringMediaWindowIn();
         RestartMediaWindow(GalleryEntrance.Open);
     }
 
-    /// <summary>All of a window shown before goes: its tiles, their
-    /// pictures, what was picked.</summary>
-    private void DropMediaWindow()
+    /// <summary>Closed, however: it shrinks a little as it fades, then goes.</summary>
+    private void CloseMediaWindow()
     {
-        if (_mediaWindow is null)
+        if (!MediaWindowOpen || _mwLayer is not Grid layer)
         {
             return;
         }
+        MediaWindowOpen = false;
+        // Nothing more is opened from it meanwhile.
+        layer.IsHitTestVisible = false;
+        // The keyboard to the sidebar, where this was opened, or the message box.
+        (_nav.SelectedItem as Control)?.Focus(FocusState.Pointer);
+        ScheduleComposerFocusRestore();
+        if (!Motion.Enabled || layer.Opacity == 0 || _mwFrame.RenderTransform is not ScaleTransform zoom)
+        {
+            DropMediaWindow();
+            return;
+        }
+        // Its own values are where it ends: they are held once this has run.
+        _mwFrame.Opacity = 0;
+        var storyboard = new Storyboard();
+        storyboard.Children.Add(Motion.Tween(zoom, "ScaleX", 1, 0.97, Motion.Faster, Motion.EasyEase));
+        storyboard.Children.Add(Motion.Tween(zoom, "ScaleY", 1, 0.97, Motion.Faster, Motion.EasyEase));
+        storyboard.Children.Add(Motion.Tween(_mwFrame, "Opacity", 1, 0, Motion.Faster, Motion.EasyEase));
+        Motion.Play(_mwFrame, storyboard);
+        Motion.Fade(_mwShade, 0, Veil.Goes, Motion.EasyEase, () =>
+        {
+            // Not one opened since.
+            if (ReferenceEquals(_mwLayer, layer))
+            {
+                DropMediaWindow();
+            }
+        });
+    }
+
+    /// <summary>All of it goes, at once: its tiles, their pictures, what was
+    /// picked.</summary>
+    private void DropMediaWindow()
+    {
+        MediaWindowOpen = false;
+        if (_mwLayer is not Grid layer)
+        {
+            return;
+        }
+        _mwLayer = null;
         _mwSearchTimer?.Stop();
         _mwGallery?.Clear();
         _mwGallery = null;
-        Flyout gone = _mediaWindow;
-        _mediaWindow = null;
-        EndMediaWindowMotion();
-        VeilMediaWindow(false);
-        _mwFrame = null;
-        if (gone.IsOpen)
-        {
-            // On its way out still, or open under what took its place.
-            gone.Hide();
-        }
-        gone.Content = null;
+        Motion.Cancel(_mwFrame);
+        Motion.Cancel(_mwShade);
+        Motion.Cancel(layer);
+        Root.Children.Remove(layer);
         _mwMore = false;
         _mwLoading = false;
-        _mwAway = false;
     }
 
-    /// <summary>The viewer closes, and the window comes back. Not at once when
-    /// its photo is <paramref name="landing"/> on its tile: the window would
-    /// lie over it all the way. It comes in round the photo, near its end; what
-    /// is behind is dark from the start, under the photo, or the chat was seen
-    /// bright for a moment between the two.</summary>
-    private void MediaWindowAfterViewer(bool landing)
+    /// <summary>The window grows a little into place as it fades in, and what
+    /// is behind it darkens.</summary>
+    private void BringMediaWindowIn()
     {
-        if (!landing || !Motion.Enabled || _mwLeaving)
-        {
-            _viewerBackToMedia = false;
-            ReturnToMediaWindow();
-            return;
-        }
-        LiftViewer(true);
-        VeilMediaWindow(true);
-        Later(Motion.UltraFast, () =>
-        {
-            // Nor when it was opened afresh, or WinZap was locked, meanwhile.
-            if (_viewerBackToMedia && !_viewerOpen)
-            {
-                _viewerBackToMedia = false;
-                ReturnToMediaWindow(inPlace: true);
-            }
-            else if (_mediaWindow is not { IsOpen: true })
-            {
-                VeilMediaWindow(false);
-            }
-        });
-    }
-
-    /// <summary>Back from the viewer, a PDF or a dialog: as it was left.</summary>
-    private void ReturnToMediaWindow(bool inPlace = false)
-    {
-        _mwAway = false;
-        if (_mediaWindow is null)
-        {
-            VeilMediaWindow(false);
-            return;
-        }
-        if (_locked)
-        {
-            // The dialog it stepped aside for closed as WinZap was locked.
-            DropMediaWindow();
-            return;
-        }
-        if (ReferenceEquals(_mwGoing, _mediaWindow))
-        {
-            _mwBack = inPlace;
-            return;
-        }
-        if (_mwLeaving && _mwFrame is { RenderTransform: ScaleTransform zoom } frame)
-        {
-            // Back before it was gone: it stays, from where it had got to.
-            (double size, double seen) = (zoom.ScaleX, frame.Opacity);
-            EndMediaWindowMotion();
-            VeilMediaWindow(true);
-            BringMediaWindowIn(size, seen);
-        }
-        else if (!_mediaWindow.IsOpen)
-        {
-            _mwInPlace = inPlace;
-            OpenMediaWindow();
-        }
-    }
-
-    private void OpenMediaWindow() =>
-        _mediaWindow!.ShowAt(Root, new FlyoutShowOptions
-        {
-            Position = _mwAt,
-            Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft,
-            ShowMode = FlyoutShowMode.Standard,
-        });
-
-    /// <summary>For a dialog or another window: the Media window steps
-    /// aside, and comes back after. The dialog waits until it is gone, which
-    /// takes the keyboard back from whatever has it.</summary>
-    private async Task AwayFromMediaWindowAsync(Func<Task> action)
-    {
-        if (_mwAway)
+        if (!Motion.Enabled)
         {
             return;
         }
-        _mwAway = true;
-        try
-        {
-            if (_mediaWindow is { IsOpen: true } window)
-            {
-                var gone = new TaskCompletionSource();
-                void Closed(object? sender, object args) => gone.TrySetResult();
-                window.Closed += Closed;
-                window.Hide();
-                await Task.WhenAny(gone.Task, Task.Delay(500));
-                window.Closed -= Closed;
-            }
-            await action();
-        }
-        finally
-        {
-            ReturnToMediaWindow();
-        }
+        var zoom = (ScaleTransform)_mwFrame.RenderTransform;
+        var storyboard = new Storyboard();
+        storyboard.Children.Add(Motion.Tween(zoom, "ScaleX", 0.95, 1, Motion.Slow, Motion.DecelerateMax));
+        storyboard.Children.Add(Motion.Tween(zoom, "ScaleY", 0.95, 1, Motion.Slow, Motion.DecelerateMax));
+        storyboard.Children.Add(Motion.Tween(_mwFrame, "Opacity", 0, 1, Motion.Normal, Motion.DecelerateMin));
+        Motion.Play(_mwFrame, storyboard);
+        var darken = new Storyboard();
+        darken.Children.Add(Motion.Tween(_mwShade, "Opacity", 0, 1, Veil.Comes, Motion.EasyEase));
+        Motion.Play(_mwShade, darken);
     }
 
-    /// <summary>Closed for good (not for the viewer or a dialog): all of
-    /// it goes, until it is opened again.</summary>
-    private void MediaWindowClosed(Flyout closed)
+    /// <summary>The keyboard goes to it: as it opens, and when what was over
+    /// it closes. Without a frame round its first tab, as if that had been
+    /// gone to.</summary>
+    private void FocusMediaWindow() =>
+        (FocusManager.FindFirstFocusableElement(_mwContent) as Control)?.Focus(FocusState.Pointer);
+
+    /// <summary>What lay over the window closed: the keyboard goes back to the
+    /// Media window under it, or to the chat's message box.</summary>
+    private void FocusBehind()
     {
-        if (ReferenceEquals(_mediaWindow, closed) && !closed.IsOpen && !_viewerBackToMedia && !_mwAway && _mwBack is null)
+        if (MediaWindowOpen)
         {
-            DropMediaWindow();
-        }
-    }
-
-    // --- motion ----------------------------------------------------------------------
-
-    /// <summary>Opening: the window grows a little into place as it fades in;
-    /// only fades in, round a photo that comes back to its tile.</summary>
-    private void MediaWindowOpened()
-    {
-        EndMediaWindowMotion();
-        if (_mwFrame is not null && FocusManager.GetFocusedElement(Root.XamlRoot) is Control focused)
-        {
-            // Back after an Esc in the viewer, its first tab had a frame round
-            // it, as if it had been gone to with the keyboard.
-            focused.Focus(FocusState.Pointer);
-        }
-        _mwFrame ??= FindAncestor<FlyoutPresenter>(_mwContent);
-        VeilMediaWindow(true);
-        BringMediaWindowIn(_mwInPlace ? 1 : 0.95, 0);
-        _mwInPlace = false;
-    }
-
-    private bool _mwVeiled;
-
-    /// <summary>The window behind it darkens, or is light again.</summary>
-    private void VeilMediaWindow(bool on)
-    {
-        if (_mwVeiled == on || Veil.Of(Root.XamlRoot) is not { } veil)
-        {
-            return;
-        }
-        _mwVeiled = on;
-        if (on)
-        {
-            veil.Come();
+            FocusMediaWindow();
         }
         else
         {
-            veil.Go();
+            ScheduleComposerFocusRestore();
         }
     }
 
-    /// <summary>To its whole size, all of it seen, from this much.</summary>
-    private void BringMediaWindowIn(double size, double seen)
+    /// <summary>Esc: ends the picking first; false when it isn't open.</summary>
+    private bool MediaWindowBack()
     {
-        if (_mwFrame is null || !Motion.Enabled)
+        if (!MediaWindowOpen)
         {
-            return;
+            return false;
         }
-        var zoom = new ScaleTransform();
-        _mwFrame.RenderTransform = zoom;
-        _mwFrame.RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5);
-        var storyboard = new Storyboard();
-        storyboard.Children.Add(Motion.Tween(zoom, "ScaleX", size, 1, Motion.Slow, Motion.DecelerateMax));
-        storyboard.Children.Add(Motion.Tween(zoom, "ScaleY", size, 1, Motion.Slow, Motion.DecelerateMax));
-        storyboard.Children.Add(Motion.Tween(_mwFrame, "Opacity", seen, 1, Motion.Normal, Motion.DecelerateMin));
-        Motion.Play(_mwFrame, storyboard);
-    }
-
-    /// <summary>The motion out is over, or cut short: whole again, and
-    /// clicked again.</summary>
-    private void EndMediaWindowMotion()
-    {
-        _mwOut?.Stop();
-        _mwOut = null;
-        _mwLeaving = false;
-        _mwContent.IsHitTestVisible = true;
-    }
-
-    /// <summary>Closing, however it closes: the window shrinks a little as
-    /// it fades, then goes; for the viewer it only fades, off the photo that
-    /// waits where its tile is. Not on the Esc that ended the picking.</summary>
-    private void MediaWindowClosing(Flyout flyout, FlyoutBaseClosingEventArgs args)
-    {
-        if (_mwStays)
+        if (_mwGallery is { Selecting: true } gallery)
         {
-            args.Cancel = true;
-            return;
+            gallery.Select(false);
         }
-        if (_mwLeaving || !Motion.Enabled || _mwFrame is not { RenderTransform: ScaleTransform zoom } frame)
+        else
         {
-            // It closes now. What is left of its motion holds it at its end,
-            // and doesn't close it once more.
-            _mwLeaving = false;
-            _mwGoing = flyout.IsOpen ? flyout : null;
-            return;
+            CloseMediaWindow();
         }
-        args.Cancel = true;
-        _mwLeaving = true;
-        VeilMediaWindow(false);
-        // Nothing more is opened from it meanwhile.
-        _mwContent.IsHitTestVisible = false;
-        Motion.Cancel(frame);
-        var storyboard = new Storyboard();
-        double size = _viewerBackToMedia ? 1 : 0.97;
-        storyboard.Children.Add(Motion.Tween(zoom, "ScaleX", 1, size, Motion.Faster, Motion.EasyEase));
-        storyboard.Children.Add(Motion.Tween(zoom, "ScaleY", 1, size, Motion.Faster, Motion.EasyEase));
-        storyboard.Children.Add(Motion.Tween(frame, "Opacity", 1, 0, Motion.Faster, Motion.EasyEase));
-        storyboard.Completed += (_, _) =>
-        {
-            if (ReferenceEquals(_mwOut, storyboard) && _mwLeaving)
-            {
-                flyout.Hide();
-            }
-        };
-        _mwOut = storyboard;
-        storyboard.Begin();
+        return true;
     }
 
     // --- building ------------------------------------------------------------------
 
-    private Flyout BuildMediaWindow(double width, double height)
-    {
-        // Its own motion, not the flyout's; and the window's own veil (Veil.cs).
-        var flyout = new Flyout { LightDismissOverlayMode = LightDismissOverlayMode.Off, AreOpenCloseAnimationsEnabled = false };
-        var style = new Style(typeof(FlyoutPresenter));
-        style.Setters.Add(new Setter(FrameworkElement.MaxWidthProperty, double.PositiveInfinity));
-        style.Setters.Add(new Setter(FrameworkElement.MaxHeightProperty, double.PositiveInfinity));
-        style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(0)));
-        style.Setters.Add(new Setter(Control.CornerRadiusProperty, new CornerRadius(10)));
-        style.Setters.Add(new Setter(ScrollViewer.HorizontalScrollModeProperty, ScrollMode.Disabled));
-        style.Setters.Add(new Setter(ScrollViewer.HorizontalScrollBarVisibilityProperty, ScrollBarVisibility.Disabled));
-        style.Setters.Add(new Setter(ScrollViewer.VerticalScrollModeProperty, ScrollMode.Disabled));
-        style.Setters.Add(new Setter(ScrollViewer.VerticalScrollBarVisibilityProperty, ScrollBarVisibility.Disabled));
-        flyout.FlyoutPresenterStyle = style;
+    /// <summary>Most of the window, in its middle.</summary>
+    private (double Width, double Height) MediaWindowSize() => (
+        Math.Clamp(Root.ActualWidth * 0.78, Math.Min(600, Root.ActualWidth - 24), 1280),
+        Math.Clamp(Root.ActualHeight * 0.84, Math.Min(420, Root.ActualHeight - 24), 1000));
 
+    private void BuildMediaWindow()
+    {
+        (double width, double height) = MediaWindowSize();
         _mwContent = new Grid { Width = width, Height = height, RequestedTheme = Theme.Current };
         _mwContent.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         _mwContent.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         _mwContent.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        _mwBar = null;
+        LayMediaWindowBar(width);
+
+        _mwGallery = new MediaGallery(this, everywhere: true, width, side: 20, MediaPeriod, MediaDay);
+        Grid.SetRow(_mwGallery.View, 2);
+        _mwContent.Children.Add(_mwGallery.View);
+        _mwContent.Loaded += (_, _) => FocusMediaWindow();
+
+        _mwFrame = FloatingCard(_mwContent, 10);
+        _mwFrame.Background = Theme.Brush("AcrylicInAppFillColorDefaultBrush");
+        _mwFrame.BorderBrush = Theme.Brush("SurfaceStrokeColorFlyoutBrush");
+        _mwFrame.Padding = new Thickness(0);
+        _mwFrame.HorizontalAlignment = HorizontalAlignment.Center;
+        _mwFrame.VerticalAlignment = VerticalAlignment.Center;
+        _mwFrame.RenderTransform = new ScaleTransform();
+        _mwFrame.RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5);
+        _mwShade = new Border { Background = Theme.Brush("SmokeFillColorDefaultBrush") };
+        _mwShade.Tapped += (_, _) => CloseMediaWindow();
+        _mwLayer = new Grid
+        {
+            // Tab stays in it.
+            TabFocusNavigation = KeyboardNavigationMode.Cycle,
+            Children = { _mwShade, _mwFrame },
+        };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_mwLayer, Strings.T("Media"));
+        Grid.SetRowSpan(_mwLayer, Math.Max(1, Root.RowDefinitions.Count));
+        Grid.SetColumnSpan(_mwLayer, Math.Max(1, Root.ColumnDefinitions.Count));
+        // Under the viewer and the PDF reader, and the video in its small window.
+        Canvas.SetZIndex(_mwLayer, 90);
+        Grid layer = _mwLayer;
+        layer.SizeChanged += (_, _) =>
+        {
+            if (ReferenceEquals(_mwLayer, layer))
+            {
+                FitMediaWindow();
+            }
+        };
+        Root.Children.Add(_mwLayer);
+    }
+
+    /// <summary>The main window has another size: so has this.</summary>
+    private void FitMediaWindow()
+    {
+        if (Root.ActualWidth < 100 || Root.ActualHeight < 100)
+        {
+            // Minimized.
+            return;
+        }
+        (double width, double height) = MediaWindowSize();
+        if (width == _mwContent.Width && height == _mwContent.Height)
+        {
+            return;
+        }
+        (_mwContent.Width, _mwContent.Height) = (width, height);
+        LayMediaWindowBar(width);
+    }
+
+    /// <summary>Its bar, for this width; made anew only when it is to be laid
+    /// out another way, with what is picked and searched in it.</summary>
+    private void LayMediaWindowBar(double width)
+    {
         // In a narrow one the kinds have a row of their own.
-        bool narrow = width < 860;
+        (bool Narrow, bool Wide) lay = (width < 860, width >= 1000);
+        if (_mwBar is not null)
+        {
+            if (lay == _mwLaid)
+            {
+                return;
+            }
+            _mwSearchTimer?.Stop();
+            _mwContent.Children.Remove(_mwBar);
+            _mwContent.Children.Remove(_mwKinds);
+        }
+        _mwLaid = lay;
         _mwKinds = new Grid { VerticalAlignment = VerticalAlignment.Center };
-        _mwContent.Children.Add(BuildMediaWindowBar(narrow, wide: width >= 1000));
-        if (narrow)
+        _mwBar = BuildMediaWindowBar(lay.Narrow, lay.Wide);
+        _mwContent.Children.Add(_mwBar);
+        if (lay.Narrow)
         {
             _mwKinds.Margin = new Thickness(19, 0, 19, 8);
             Grid.SetRow(_mwKinds, 1);
             _mwContent.Children.Add(_mwKinds);
         }
         ShowMediaKinds(entrance: null);
-
-        _mwGallery = new MediaGallery(this, everywhere: true, width, side: 20, MediaPeriod, MediaDay);
-        Grid.SetRow(_mwGallery.View, 2);
-        _mwContent.Children.Add(_mwGallery.View);
-        _mwContent.PreviewKeyDown += (_, args) =>
-        {
-            if (args.Key == Windows.System.VirtualKey.Escape && _mwGallery is { Selecting: true } gallery)
-            {
-                args.Handled = true;
-                gallery.Select(false);
-                _mwStays = true;
-                DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () => _mwStays = false);
-            }
-        };
-
-        flyout.Content = _mwContent;
-        flyout.Opened += (_, _) => MediaWindowOpened();
-        flyout.Closing += (_, args) => MediaWindowClosing(flyout, args);
-        flyout.Closed += (_, _) =>
-        {
-            if (ReferenceEquals(_mwGoing, flyout))
-            {
-                _mwGoing = null;
-            }
-            if (_mwBack is not null && ReferenceEquals(_mediaWindow, flyout))
-            {
-                // Once it is done closing.
-                DispatcherQueue.TryEnqueue(() =>
-                {
-                    if (_mwBack is bool inPlace)
-                    {
-                        _mwBack = null;
-                        ReturnToMediaWindow(inPlace);
-                    }
-                });
-                return;
-            }
-            // Not of one another has already taken the place of, nor of one
-            // about to come back from the viewer.
-            if (_mediaWindow is not { IsOpen: true } && (!_viewerBackToMedia || _viewerOpen))
-            {
-                VeilMediaWindow(false);
-            }
-        };
-        flyout.Closed += (_, _) => DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () => MediaWindowClosed(flyout));
-        return flyout;
     }
 
     /// <summary>The tabs and the kinds; then, at the right, the search, the
@@ -434,7 +307,7 @@ public sealed partial class MainWindow
         }
         _mwStrip = new PanelStrip(44, 0, MediaTabs.Select((tab, index) =>
             new PanelTab(MediaTabName(tab), 0, () => PickMediaWindowTab(index), words: MediaTabName(tab), size: 15)));
-        _mwStrip.Mark(0);
+        _mwStrip.Mark(Array.IndexOf(MediaTabs, _mwTab));
         _mwStrip.View.VerticalAlignment = VerticalAlignment.Center;
         bar.Children.Add(_mwStrip.View);
         _mwKindsLine = null;
@@ -452,7 +325,7 @@ public sealed partial class MainWindow
             bar.Children.Add(beside);
         }
 
-        _mwSearch = new TextBox();
+        _mwSearch = new TextBox { Text = _mwQuery };
         Border field = PanelSearch.Field(_mwSearch);
         field.Height = 34;
         field.HorizontalAlignment = HorizontalAlignment.Right;
@@ -505,7 +378,7 @@ public sealed partial class MainWindow
             {
                 order,
                 GalleryBar.Tool(PanelIcons.Pick, Strings.T("Select"), () => _mwGallery?.Select(!_mwGallery.Selecting)),
-                GalleryBar.Tool(PanelIcons.Cross, Strings.T("Close"), () => _mediaWindow?.Hide()),
+                GalleryBar.Tool(PanelIcons.Cross, Strings.T("Close"), CloseMediaWindow),
             },
         };
         Grid.SetColumn(tools, 3);
@@ -638,7 +511,7 @@ public sealed partial class MainWindow
     /// list's picked row has.</summary>
     private MenuFlyout MediaOrderMenu()
     {
-        MenuFlyout menu = OverPopup(WindowMenu(FlyoutPlacementMode.BottomEdgeAlignedRight));
+        MenuFlyout menu = WindowMenu(FlyoutPlacementMode.BottomEdgeAlignedRight);
         menu.Opening += (_, _) =>
         {
             menu.Items.Clear();
@@ -692,7 +565,7 @@ public sealed partial class MainWindow
     private void SearchMediaWindow()
     {
         string query = _mwSearch.Text.Trim();
-        if (_mediaWindow is not null && query != _mwQuery)
+        if (MediaWindowOpen && query != _mwQuery)
         {
             _mwQuery = query;
             RestartMediaWindow(GalleryEntrance.Again);

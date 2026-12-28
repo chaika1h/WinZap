@@ -326,10 +326,6 @@ public sealed partial class MainWindow
         {
             yield return info;
         }
-        if (_mediaWindow?.Content is DependencyObject mediaWindow)
-        {
-            yield return mediaWindow;
-        }
         if (_lockScreen is not null)
         {
             yield return _lockScreen;

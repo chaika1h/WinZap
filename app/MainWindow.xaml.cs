@@ -873,6 +873,8 @@ public sealed partial class MainWindow : Window
         HideMessageInfo();
         HideDetails();
         DropStickerCard();
+        // From a notification, say: the chat is what is to be seen.
+        CloseMediaWindow();
         // The chat being left stays in memory, to come back to at once.
         KeepChat();
         bool another = _open != chat;
@@ -1133,8 +1135,8 @@ public sealed partial class MainWindow : Window
             var accelerator = new KeyboardAccelerator { Key = key, Modifiers = modifiers };
             accelerator.Invoked += (_, args) =>
             {
-                // Not while a photo, a PDF or a sticker's card covers the chat.
-                if (_locked || _viewer.Visibility == Visibility.Visible || PdfOpen || _stickerFor is not null)
+                // Not while a photo, a PDF, a sticker's card or the Media window covers the chat.
+                if (_locked || _viewer.Visibility == Visibility.Visible || PdfOpen || _stickerFor is not null || MediaWindowOpen)
                 {
                     return;
                 }
@@ -2034,7 +2036,11 @@ public sealed partial class MainWindow : Window
         {
             return true;
         }
-        if (EscapeMediaTray())
+        // Over the chat and all there is beside it, under these.
+        if (!_viewerOpen && !PdfOpen && !_pictureViewOpen && MediaWindowBack())
+        {
+        }
+        else if (EscapeMediaTray())
         {
         }
         else if (CloseStickerCard())

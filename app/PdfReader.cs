@@ -41,12 +41,11 @@ internal interface IPdfHost
     /// <summary>It came over the window, or leaves it (<see cref="PdfReader.IsOpen"/>).</summary>
     void CoverChanged(int fadeMs);
 
-    /// <summary>The Media window put away while reading; false when it wasn't open.</summary>
-    bool HideMediaWindow();
+    /// <summary>The Media window is open under it: it was opened from there.</summary>
+    bool FromMediaWindow { get; }
 
-    void ReturnToMediaWindow();
-
-    void FocusComposer();
+    /// <summary>It closed: the keyboard goes to what was under it.</summary>
+    void FocusBehind();
 }
 
 /// <summary>
@@ -119,8 +118,6 @@ internal sealed partial class PdfReader(IPdfHost host)
     /// <summary>The zoom, the page's width across the reading width being 1.</summary>
     private double _pdfZoom = 1;
     private DispatcherTimer? _pdfRedraw;
-    /// <summary>Opened from the Media window, which goes back over when it closes.</summary>
-    private bool _pdfBackToMedia;
 
     // Selecting.
     private PdfCaret? _pdfAnchor;
@@ -230,7 +227,6 @@ internal sealed partial class PdfReader(IPdfHost host)
         {
             if (_pdfMessage is MessageItem message)
             {
-                _pdfBackToMedia = false;
                 ClosePdfViewer();
                 host.GoToMessage(message);
             }
@@ -526,11 +522,6 @@ internal sealed partial class PdfReader(IPdfHost host)
         {
             BuildPdfViewer();
         }
-        // The Media window floats over everything: out of the way while reading.
-        if (host.HideMediaWindow())
-        {
-            _pdfBackToMedia = true;
-        }
         _pdfPath = path;
         _pdfMessage = message;
         _pdfPassword.Password = "";
@@ -549,7 +540,7 @@ internal sealed partial class PdfReader(IPdfHost host)
         {
             action.Visibility = message is null ? Visibility.Collapsed : Visibility.Visible;
         }
-        _pdfGoTo.Visibility = message is not null && (_pdfBackToMedia || host.OpenChat?.Id == message.Chat) ? Visibility.Visible : Visibility.Collapsed;
+        _pdfGoTo.Visibility = message is not null && (host.FromMediaWindow || host.OpenChat?.Id == message.Chat) ? Visibility.Visible : Visibility.Collapsed;
 
         // In: as the photo viewer opens, the shade over the chat and the
         // pages growing a little into place.
@@ -786,15 +777,7 @@ internal sealed partial class PdfReader(IPdfHost host)
             _pdfSearchBar.Visibility = Visibility.Collapsed;
             _pdfSearchButton.Visibility = Visibility.Visible;
         });
-        if (_pdfBackToMedia)
-        {
-            _pdfBackToMedia = false;
-            host.ReturnToMediaWindow();
-        }
-        else
-        {
-            host.FocusComposer();
-        }
+        host.FocusBehind();
         return true;
     }
 

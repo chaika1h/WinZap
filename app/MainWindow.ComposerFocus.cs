@@ -97,7 +97,7 @@ public sealed partial class MainWindow
         && !_panelOpen
         && _sendScreen is null
         && _stickerFor is null
-        && _mediaWindow is not { IsOpen: true }
+        && !MediaWindowOpen
         && _nav is { Visibility: Visibility.Visible }
         && ChatView.Visibility == Visibility.Visible
         && ChatColumn.Visibility == Visibility.Visible

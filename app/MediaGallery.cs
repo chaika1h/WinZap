@@ -185,7 +185,7 @@ internal sealed class MediaGallery
         _bar = new GalleryBar(this, words: everywhere);
         View = new Grid { Children = { _scroll, _hint, _dayPill, _bar.View } };
         View.SizeChanged += (_, args) => Sized(args.NewSize.Width);
-        // Back from the viewer, say: what it needs there is made again.
+        // On the screen, and how high is known: what it needs there is made.
         _scroll.Loaded += (_, _) =>
         {
             Make(_scroll.VerticalOffset);

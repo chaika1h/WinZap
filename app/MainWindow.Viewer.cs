@@ -247,7 +247,7 @@ public sealed partial class MainWindow
         }
 
         Grid.SetRowSpan(_viewer, Root.RowDefinitions.Count);
-        LiftViewer(false);
+        Canvas.SetZIndex(_viewer, 100);
         Root.Children.Add(_viewer);
     }
 
@@ -481,19 +481,10 @@ public sealed partial class MainWindow
             if (!_viewerOpen)
             {
                 _viewer.Visibility = Visibility.Collapsed;
-                LiftViewer(false);
                 ReleaseViewer();
             }
         });
-        // Opened from the Media window: back to it.
-        if (_viewerBackToMedia)
-        {
-            MediaWindowAfterViewer(landing: small is not null);
-        }
-        else
-        {
-            ScheduleComposerFocusRestore();
-        }
+        FocusBehind();
     }
 
     /// <summary>Closed and gone from sight: its photo, its light and the
@@ -1066,12 +1057,8 @@ public sealed partial class MainWindow
     private void ShowViewerInChat()
     {
         ViewerItem item = _viewerItems[_viewerIndex];
-        // To the chat, not back to the Media window: that goes, as when closed.
-        if (_viewerBackToMedia)
-        {
-            _viewerBackToMedia = false;
-            DropMediaWindow();
-        }
+        // To the chat, not back to the Media window under it: that goes.
+        DropMediaWindow();
         CloseViewer();
         if (_open?.Id == item.Chat)
         {

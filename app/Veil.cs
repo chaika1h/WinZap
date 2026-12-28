@@ -4,21 +4,16 @@ using Microsoft.UI.Xaml.Controls;
 namespace WinZap;
 
 /// <summary>
-/// What darkens a window behind a dialog (HeadedDialog) or the Media window:
-/// a layer of our own over all that is in it, which comes and goes softly,
-/// and goes on doing so from one dialog to the next. WinUI's is there within
-/// a twelfth of a second, and as it went the window could be dark again for
-/// a frame: it is given no colour (App.xaml), and only keeps clicks from what
-/// is under it.
+/// What darkens a window behind a dialog (HeadedDialog): a layer of our own
+/// over all that is in it, which comes and goes softly, and goes on doing so
+/// from one dialog to the next. WinUI's is there within a twelfth of a
+/// second, and as it went the window could be dark again for a frame: it is
+/// given no colour (App.xaml), and only keeps clicks from what is under it.
 /// </summary>
 internal sealed class Veil
 {
     /// <summary>How long it takes to come, and to go.</summary>
     public const int Comes = Motion.Slow, Goes = Motion.Gentle;
-
-    /// <summary>Where it lies among what is in the window: over the toasts,
-    /// under the lock.</summary>
-    public const int Lies = 900;
 
     private static readonly List<Veil> All = [];
 
@@ -37,7 +32,8 @@ internal sealed class Veil
             Opacity = 0,
             Visibility = Visibility.Collapsed,
         };
-        Canvas.SetZIndex(_shade, Lies);
+        // Over the toasts, under the lock.
+        Canvas.SetZIndex(_shade, 900);
         window.Children.Add(_shade);
     }
 
