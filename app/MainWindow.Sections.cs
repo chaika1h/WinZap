@@ -315,6 +315,13 @@ public sealed partial class MainWindow
                 }
             }
         }
+        // The pages from before there are chats: WinZap can start locked, and
+        // the lock's page has no ground of its own to cover them with.
+        foreach (FrameworkElement early in new FrameworkElement[] { LoadingView, LoadingLogout, PairingView })
+        {
+            early.Opacity = _locked ? 0 : 1;
+            early.IsHitTestVisible = !_locked;
+        }
         if (_locked)
         {
             if (_viewer is { Visibility: Visibility.Visible })
