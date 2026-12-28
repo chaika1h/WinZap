@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -11,13 +12,18 @@ namespace WinZap;
 /// no window, only sherpa-onnx, or the onnxruntime.dll it brings
 /// (<see cref="TinyAsr"/>), and the languages it was given. It reads a WAV
 /// file's path a line and answers each with a line of JSON, {"text":…} or
-/// {"error":…}, until its input closes, as it does when WinZap ends.
+/// {"error":…}, until its input closes, as it does when WinZap ends. What
+/// can't be loaded, and so has to be downloaded again, is named beside it, in
+/// "broken": a language's code, or <see cref="Engine"/>.
 /// </summary>
 internal static unsafe class SpeechWorker
 {
     /// <summary>Followed by each language's folder, or that of a model with
     /// several and which of them it is. The engine is only ever WinZap's own.</summary>
     public const string Argument = "--speech-worker";
+
+    /// <summary>What the engine is called among the "broken".</summary>
+    public const string Engine = "engine";
 
     /// <summary>Between a folder and a language in it: no path has one.</summary>
     public const char In = '?';
@@ -53,6 +59,7 @@ internal static unsafe class SpeechWorker
         using Stream output = Console.OpenStandardOutput();
         Language[]? languages = null;
         LanguageRecogniser? recogniser = null;
+        var broken = new ConcurrentBag<string>();
         while (input.ReadLine() is string path)
         {
             using var line = new MemoryStream();
@@ -61,12 +68,21 @@ internal static unsafe class SpeechWorker
                 json.WriteStartObject();
                 try
                 {
-                    languages ??= Load(args, out recogniser);
-                    json.WriteString("text", Transcribe(languages, recogniser, path));
+                    languages ??= Load(args, broken, out recogniser);
+                    json.WriteString("text", Transcribe(languages, recogniser, path, broken));
                 }
                 catch (Exception error)
                 {
                     json.WriteString("error", $"{error.GetType().Name}: {error.Message}");
+                }
+                if (!broken.IsEmpty)
+                {
+                    json.WriteStartArray("broken");
+                    foreach (string one in broken.Distinct())
+                    {
+                        json.WriteStringValue(one);
+                    }
+                    json.WriteEndArray();
                 }
                 json.WriteEndObject();
             }
@@ -77,7 +93,7 @@ internal static unsafe class SpeechWorker
         return 0;
     }
 
-    private static Language[] Load(string[] args, out LanguageRecogniser? recogniser)
+    private static Language[] Load(string[] args, ConcurrentBag<string> broken, out LanguageRecogniser? recogniser)
     {
         string? telling = args.FirstOrDefault(arg => Path.GetFileName(arg) == Recogniser);
         string[] packs = args.Where(arg => arg != telling).ToArray();
@@ -102,6 +118,11 @@ internal static unsafe class SpeechWorker
             runtime = NativeLibrary.Load(Path.Combine(EngineDir, RuntimeDll));
             api = new Api(NativeLibrary.Load(Path.Combine(EngineDir, ApiDll)));
         }
+        catch (Exception)
+        {
+            broken.Add(Engine);
+            throw;
+        }
         finally
         {
             held.ForEach(file => file.Dispose());
@@ -110,7 +131,16 @@ internal static unsafe class SpeechWorker
         Dictionary<string, Lazy<TinyAsr>> shared = packs.Where(pack => pack.Contains(In))
             .Select(pack => pack[..pack.IndexOf(In)]).Distinct()
             .ToDictionary(dir => dir, dir => new Lazy<TinyAsr>(() => new TinyAsr(onnx.Value, dir)));
-        recogniser = telling is null ? null : new LanguageRecogniser(onnx.Value, telling);
+        try
+        {
+            recogniser = telling is null ? null : new LanguageRecogniser(onnx.Value, telling);
+        }
+        catch (Exception)
+        {
+            // Without it every language is listened to.
+            recogniser = null;
+            broken.Add(Recogniser);
+        }
         return packs.Select(pack =>
         {
             int mark = pack.IndexOf(In);
@@ -138,10 +168,14 @@ internal static unsafe class SpeechWorker
 
     /// <summary>Heard in each language, a core each; the one surest of its
     /// words is the one that was spoken.</summary>
-    private static string Transcribe(Language[] languages, LanguageRecogniser? recogniser, string path)
+    private static string Transcribe(Language[] languages, LanguageRecogniser? recogniser, string path, ConcurrentBag<string> broken)
     {
         (float[] samples, int rate) = ReadWav(File.ReadAllBytes(path));
         var sound = new Sound(samples, rate);
+        if (sound.Features.Count == 0)
+        {
+            return "";
+        }
         var likely = new double[languages.Length];
         if (languages.Length > 1 && recogniser?.Tell(sound.AtModelsRate) is { } told)
         {
@@ -152,7 +186,28 @@ internal static unsafe class SpeechWorker
             likely = nearest.Select(one => RecogniserWeight * one.Likely).ToArray();
         }
         var heard = new (string Text, double Sureness)[languages.Length];
-        Parallel.For(0, languages.Length, i => heard[i] = languages[i].Speech.Hear(sound));
+        var failed = new ConcurrentBag<Exception>();
+        Parallel.For(0, languages.Length, i =>
+        {
+            Speech speech;
+            try
+            {
+                speech = languages[i].Speech;
+            }
+            catch (Exception error)
+            {
+                // Its files are damaged: the others still write it out.
+                heard[i] = ("", double.NegativeInfinity);
+                broken.Add(languages[i].Code);
+                failed.Add(error);
+                return;
+            }
+            heard[i] = speech.Hear(sound);
+        });
+        if (failed.Count == languages.Length)
+        {
+            throw failed.First();
+        }
         int best = Enumerable.Range(0, heard.Length).MaxBy(i => heard[i].Sureness + Lead(languages[i].Code) + likely[i]);
         string text = heard[best].Text;
         // Some sentences come without their capital.

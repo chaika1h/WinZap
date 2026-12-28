@@ -84,19 +84,70 @@ internal sealed class TinyAsr
     }
 
     /// <summary>The features of a recording at <see cref="Rate"/>, a part of it
-    /// each: the same for every language, so they are worked out once.</summary>
+    /// each: the same for every language, so they are worked out once. Not of
+    /// a part nobody speaks in: the models make words of that too, the
+    /// Indonesian one a "thank you" nearly every time. None, then nothing is
+    /// said at all.</summary>
     public static List<float[]> Listen(float[] samples)
     {
         var parts = new List<float[]>();
+        void Add(ReadOnlySpan<float> part)
+        {
+            if (SomebodySpeaks(part))
+            {
+                parts.Add(SpeechFeatures.Of(part));
+            }
+        }
         int from = 0;
         while (samples.Length - from > LongestPart)
         {
             int to = Quietest(samples, from + ShortestPart, from + LongestPart);
-            parts.Add(SpeechFeatures.Of(samples.AsSpan(from, to - from)));
+            Add(samples.AsSpan(from, to - from));
             from = to;
         }
-        parts.Add(SpeechFeatures.Of(samples.AsSpan(from)));
+        Add(samples.AsSpan(from));
         return parts;
+    }
+
+    // Speech rises and falls. Silence and a steady noise (a fan, a hum, the
+    // line) don't, above the lowest tones. In recordings of eleven languages
+    // the loud moments stood at least 9 dB over the quiet ones, and 2.8 with a
+    // noise as loud as the voice put over them; a steady noise's own at most
+    // 1.3. None of 1098 recordings was taken for one without speech.
+    private const double Rises = 2.5;
+    private const double Silence = -75;
+
+    /// <summary>False for a part that is silent, or the same noise all along.
+    /// In doubt it is true: what somebody said is not to be left out.</summary>
+    public static bool SomebodySpeaks(ReadOnlySpan<float> samples)
+    {
+        const int Step = Rate / 50;
+        const int Smooth = 3;
+        const double Keeps = 1 / (1 + 2 * Math.PI * 100 / Rate);
+        int count = samples.Length / Step;
+        if (count < 2 * Smooth)
+        {
+            // Too short to say.
+            return samples.Length > 0;
+        }
+        var loud = new double[count];
+        double before = samples[0], once = 0, onceBefore = 0, twice = 0;
+        for (int i = 0; i < count * Step; i++)
+        {
+            // Without what is under 100 Hz, where a rumble comes and goes.
+            once = Keeps * (once + samples[i] - before);
+            twice = Keeps * (twice + once - onceBefore);
+            (before, onceBefore) = (samples[i], once);
+            loud[i / Step] += twice * twice / Step;
+        }
+        var levels = new double[count - Smooth + 1];
+        for (int i = 0; i < levels.Length; i++)
+        {
+            levels[i] = 10 * Math.Log10((loud[i] + loud[i + 1] + loud[i + 2]) / Smooth + 1e-9);
+        }
+        Array.Sort(levels);
+        double high = levels[levels.Length * 95 / 100], low = levels[levels.Length / 10];
+        return high > Silence && high - low >= Rises;
     }
 
     /// <summary>The recording at the models' rate. What is too high for that
