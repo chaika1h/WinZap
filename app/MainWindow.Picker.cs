@@ -1353,7 +1353,7 @@ public sealed partial class MainWindow
         try
         {
             string key = Uri.EscapeDataString(_settings.GiphyKey);
-            string language = Uri.EscapeDataString(Strings.Current);
+            string language = Uri.EscapeDataString(Strings.WithoutCountry);
             string url = _gifQuery.Length == 0
                 ? $"https://api.giphy.com/v1/gifs/trending?api_key={key}&limit=30&offset={_gifOffset}"
                 : $"https://api.giphy.com/v1/gifs/search?api_key={key}&limit=30&offset={_gifOffset}&lang={language}&q={Uri.EscapeDataString(_gifQuery)}";

@@ -28,6 +28,8 @@ internal static partial class Strings
         ("de", "Deutsch"),
         ("es", "Español"),
         ("fr", "Français"),
+        ("it", "Italiano"),
+        ("nl", "Nederlands"),
         ("pt", "Português (Brasil)"),
         ("tr", "Türkçe"),
     ];
@@ -40,6 +42,8 @@ internal static partial class Strings
         "de" => German,
         "es" => Spanish,
         "fr" => French,
+        "it" => Italian,
+        "nl" => Dutch,
         "pt" => Portuguese,
         "tr" => Turkish,
         _ => null,
@@ -51,6 +55,8 @@ internal static partial class Strings
         "de" => GermanBusinessCategories,
         "es" => SpanishBusinessCategories,
         "fr" => FrenchBusinessCategories,
+        "it" => ItalianBusinessCategories,
+        "nl" => DutchBusinessCategories,
         "pt" => PortugueseBusinessCategories,
         "tr" => TurkishBusinessCategories,
         _ => null,
@@ -62,6 +68,8 @@ internal static partial class Strings
         "de" => "de-DE",
         "es" => "es-ES",
         "fr" => "fr-FR",
+        "it" => "it-IT",
+        "nl" => "nl-NL",
         "pt" => "pt-BR",
         "tr" => "tr-TR",
         _ => "en-US",
@@ -100,6 +108,9 @@ internal static partial class Strings
 
     /// <summary>The language in use, set once at start.</summary>
     public static string Current { get; private set; } = "en";
+
+    /// <summary>The same without its country, as servers know languages.</summary>
+    public static string WithoutCountry => Current.Split('-')[0];
 
     private static Dictionary<string, string>? _table;
 

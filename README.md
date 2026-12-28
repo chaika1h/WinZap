@@ -79,7 +79,7 @@ WinZap links to your phone as WhatsApp Web does, and then works as a Windows app
 
 ### At home in Windows
 - Notifications you can answer from, the tray, a badge and your chats on the taskbar icon, and Windows' own spell checking in several languages at once.
-- Light and dark, an accent colour of your own, zoom, and the interface in English, French, German, Portuguese (Brazil), Spanish and Turkish.
+- Light and dark, an accent colour of your own, zoom, and the interface in English, Dutch, French, German, Italian, Portuguese (Brazil), Spanish and Turkish.
 - An encrypted backup of the whole archive, to a file.
 
 <details>

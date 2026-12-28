@@ -249,7 +249,7 @@ internal static class VoiceTranscriber
     /// The others are in Settings.</summary>
     private static Pack[] Likely()
     {
-        var codes = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "en", Strings.Current.Split('-')[0] };
+        var codes = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "en", Strings.WithoutCountry };
         try
         {
             foreach (string tag in Windows.System.UserProfile.GlobalizationPreferences.Languages)

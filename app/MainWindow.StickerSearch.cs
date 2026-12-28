@@ -93,7 +93,7 @@ public sealed partial class MainWindow
         try
         {
             if (_storeLoading is null
-                || (_storeLoading.IsCompleted && (_storeLanguage != Strings.Current || DateTimeOffset.UtcNow - _storeLoadedAt >= StoreKept)))
+                || (_storeLoading.IsCompleted && (_storeLanguage != Strings.WithoutCountry || DateTimeOffset.UtcNow - _storeLoadedAt >= StoreKept)))
             {
                 _storeLoading = LoadStickerStoreAsync();
             }
@@ -146,7 +146,7 @@ public sealed partial class MainWindow
     /// reached.</summary>
     private async Task LoadStickerStoreAsync()
     {
-        string language = Strings.Current;
+        string language = Strings.WithoutCountry;
         string? stale = null;
         try
         {
@@ -434,7 +434,7 @@ public sealed partial class MainWindow
     private async Task<List<(StickerItem Item, Action Send)>> GiphyAsync(string kind, int limit, string query)
     {
         string key = Uri.EscapeDataString(_settings.GiphyKey);
-        string language = Uri.EscapeDataString(Strings.Current);
+        string language = Uri.EscapeDataString(Strings.WithoutCountry);
         string text = await Web.GetStringAsync(
             $"https://api.giphy.com/v1/{kind}/search?api_key={key}&limit={limit}&lang={language}&q={Uri.EscapeDataString(query)}");
         using JsonDocument json = JsonDocument.Parse(text);

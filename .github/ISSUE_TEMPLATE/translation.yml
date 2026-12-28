@@ -6,7 +6,7 @@ body:
     id: language
     attributes:
       label: Language
-      options: [English, French, German, Portuguese (Brazil), Spanish, Turkish]
+      options: [Dutch, English, French, German, Italian, Portuguese (Brazil), Spanish, Turkish]
     validations:
       required: true
   - type: input
