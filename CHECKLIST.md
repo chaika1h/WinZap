@@ -8,7 +8,7 @@ Run through this 2-minute check on Windows before installing or tagging a releas
 - [ ] After a long scroll through photos and half a minute in the tray, the last "out of sight" line of `memory.log` (in the data folder; only numbers) is not far over one from just after WinZap was started. Opened again, the chat, its wallpaper and its pictures are all there.
 - [ ] GIFs in a chat: up to four in view play; one scrolled out of view and back within some seconds goes on, later it starts again from its preview. Closing the chat (`Esc`) leaves none open, nor does the tray, where the chat's rows go too ("rows 0, GIFs 0" in the "out of sight" lines of `memory.log`); back from it the chat is there with its wallpaper and its pictures, at its end, and it scrolls and follows new messages as before.
 - [ ] Another language in WinZap: everything in [docs/LANGUAGES.md](docs/LANGUAGES.md).
-- [ ] Tray right-click menu is in WinZap's language and **Quit** exits cleanly. In German with notifications muted, and in Russian with Do Not Disturb on, no row ends in three dots.
+- [ ] Tray right-click menu is in WinZap's language and **Quit** exits cleanly. Its icons are as large as the logo at its top, light and dark, and Do Not Disturb says that it pauses the connection. In German with notifications muted, and in Russian with Do Not Disturb on, no row ends in three dots.
 - [ ] A group with only you in it says "1 member" (English, German, French); a day picked for a reminder reads "Dienstag, 5. Mai" in German and "5 Mayıs Salı" in Turkish.
 - [ ] **Start with Windows** + **Start in the system tray** toggles persist across restart.
 

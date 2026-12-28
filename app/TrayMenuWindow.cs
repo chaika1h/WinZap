@@ -440,20 +440,20 @@ internal sealed partial class TrayMenuWindow : Window
         }
 
         string openLabel = state.WindowVisible ? Strings.T("Hide to tray") : Strings.T("Open WinZap");
-        string openGlyph = state.WindowVisible ? "\uE73F" : "\uE8A7";
-        _body.Children.Add(ActionRow(openGlyph, openLabel, state.GlobalHotKey, () => RunAfterDismiss(state.ToggleWindow)));
+        string openIcon = state.WindowVisible ? FluentIcons.ToTray : FluentIcons.FromTray;
+        _body.Children.Add(ActionRow(Icon(openIcon), openLabel, state.GlobalHotKey, () => RunAfterDismiss(state.ToggleWindow)));
 
-        _body.Children.Add(ActionRow("\uE721", Strings.T("Quick switch"), "Ctrl+K", () => RunAfterDismiss(state.OpenQuickSwitch)));
+        _body.Children.Add(ActionRow(Icon(FluentIcons.Search), Strings.T("Quick switch"), "Ctrl+K", () => RunAfterDismiss(state.OpenQuickSwitch)));
 
         if (state.MarkAllRead is Action markAll)
         {
-            _body.Children.Add(ActionRow("\uE8C3", Strings.T("Mark all as read"), "", () => RunAfterDismiss(markAll)));
+            _body.Children.Add(ActionRow(Icon(FluentIcons.MailRead), Strings.T("Mark all as read"), "", () => RunAfterDismiss(markAll)));
         }
 
         string muteLabel = state.NotificationsMuted ? Strings.T("Unmute notifications") : Strings.T("Mute notifications");
-        string muteGlyph = state.NotificationsMuted ? "\uE7ED" : "\uEA8F";
+        string muteIcon = state.NotificationsMuted ? FluentIcons.BellOff : FluentIcons.Bell;
         string muteHint = state.NotificationsMuted ? Strings.T("Muted") : "";
-        _body.Children.Add(ActionRow(muteGlyph, muteLabel, muteHint, () => RunAfterDismiss(state.ToggleMute), highlightHint: state.NotificationsMuted));
+        _body.Children.Add(ActionRow(Icon(muteIcon), muteLabel, muteHint, () => RunAfterDismiss(state.ToggleMute), highlightHint: state.NotificationsMuted));
 
         string dndLabel = state.DndMode ? Strings.T("Resume from Do Not Disturb") : Strings.T("Do Not Disturb");
         // Beside the row above it would pass for another way to mute.
@@ -462,12 +462,12 @@ internal sealed partial class TrayMenuWindow : Window
 
         if (state.CanLock)
         {
-            _body.Children.Add(ActionRow("\uE72E", Strings.T("Lock WinZap"), "", () => RunAfterDismiss(state.LockApp)));
+            _body.Children.Add(ActionRow(Icon(FluentIcons.Lock), Strings.T("Lock WinZap"), "", () => RunAfterDismiss(state.LockApp)));
         }
 
-        _body.Children.Add(ActionRow("\uE713", Strings.T("Settings"), "", () => RunAfterDismiss(state.OpenSettings)));
+        _body.Children.Add(ActionRow(Icon(FluentIcons.Settings), Strings.T("Settings"), "", () => RunAfterDismiss(state.OpenSettings)));
         _body.Children.Add(Divider());
-        _body.Children.Add(ActionRow("\uE7E8", Strings.T("Quit"), "", () => RunAfterDismiss(state.Quit)));
+        _body.Children.Add(ActionRow(Icon(FluentIcons.Power), Strings.T("Quit"), "", () => RunAfterDismiss(state.Quit)));
     }
 
     private static FrameworkElement BuildHeader(TrayMenuState state)
@@ -683,20 +683,23 @@ internal sealed partial class TrayMenuWindow : Window
         return MenuButton(grid, new Thickness(10, 5, 10, 5), click);
     }
 
-    private static Button ActionRow(string glyph, string label, string hint, Action click, bool highlightHint = false)
+    /// <summary>Each is drawn with a clear edge round it, which goes past the
+    /// column: what is seen of it is as large as the logo above.</summary>
+    private static FrameworkElement Icon(string data)
+    {
+        FrameworkElement icon = FluentIcons.Make(data, 18);
+        icon.Margin = new Thickness(-1);
+        return icon;
+    }
+
+    private static Button ActionRow(FrameworkElement icon, string label, string hint, Action click, bool highlightHint = false)
     {
         var grid = new Grid { ColumnSpacing = 12 };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        grid.Children.Add(new FontIcon
-        {
-            Glyph = glyph,
-            FontSize = 15,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-        });
+        grid.Children.Add(icon);
 
         var text = new TextBlock
         {
