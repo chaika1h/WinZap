@@ -925,10 +925,4 @@ public sealed partial class MainWindow
         }
     }
 
-    private static string Size(long bytes) => bytes switch
-    {
-        >= 1024 * 1024 => $"{bytes / (1024.0 * 1024.0):0.0} MB",
-        >= 1024 => $"{bytes / 1024.0:0} KB",
-        _ => $"{bytes} bytes",
-    };
 }

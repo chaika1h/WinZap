@@ -26,6 +26,9 @@ def read(file):
 def tables():
     """Each language's own words, without its business categories."""
     for file in sorted(APP.glob("Strings.*.cs")):
+        # The code's own, with a few words that change after a number.
+        if file.name == "Strings.English.cs":
+            continue
         text = read(file)
         entries = ENTRY.findall(re.split(r"\w+BusinessCategories\b", text)[0])
         if entries:

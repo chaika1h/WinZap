@@ -246,9 +246,9 @@ public sealed partial class MainWindow
                 : $"{Format.Duration((long)_trim.At)} / {Format.Duration((long)Math.Round(item.OriginalDurationSeconds))}";
             double taken = item.TrimEnd - item.TrimStart;
             string size = item.VideoTouched
-                ? "~" + Size(VideoEditor.EstimateRenderedBytes(
+                ? "~" + Format.Size(VideoEditor.EstimateRenderedBytes(
                     item.OriginalFileSize, item.OriginalDurationSeconds, taken, item.OriginalWidth, item.OriginalHeight, item.Muted, item.AsGif))
-                : Size(item.OriginalFileSize);
+                : Format.Size(item.OriginalFileSize);
             _filmBytes.Text = cut ? $"{Strings.F($"{taken:0.0} s")} · {size}" : size;
         }
 

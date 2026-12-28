@@ -203,6 +203,7 @@ internal static partial class Strings
         ["Could not start the engine: {0}"] = "Nie udało się uruchomić silnika WinZap: {0}",
         ["Could not create {0}: {1}"] = "Nie udało się utworzyć {0}: {1}",
         ["Could not open the archive: {0}"] = "Nie udało się otworzyć archiwum wiadomości: {0}",
+        ["{0} bytes"] = "{0} {0:bajt|bajty|bajtów}",
         ["Couldn't send the message: {0}"] = "Nie udało się wysłać wiadomości: {0}",
         ["Send again"] = "Wyślij ponownie",
         ["Not sent"] = "Nie wysłano",

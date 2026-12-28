@@ -218,7 +218,7 @@ internal static partial class Strings
     /// and filled in again.</summary>
     public static string F(FormattableString text)
     {
-        if (_table is null || !_table.TryGetValue(text.Format, out string? shape))
+        if (!(_table ?? English).TryGetValue(text.Format, out string? shape))
         {
             return text.ToString(CultureInfo.CurrentCulture);
         }

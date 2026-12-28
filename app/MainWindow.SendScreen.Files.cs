@@ -133,7 +133,7 @@ public sealed partial class MainWindow
             }
             _cardName.Text = item.FileName;
             string kind = Path.GetExtension(item.FileName).TrimStart('.').ToUpperInvariant();
-            _cardAbout.Text = kind.Length is > 0 and <= 5 ? $"{kind} · {Size(item.FileSize)}" : Size(item.FileSize);
+            _cardAbout.Text = kind.Length is > 0 and <= 5 ? $"{kind} · {Format.Size(item.FileSize)}" : Format.Size(item.FileSize);
             FrameworkElement icon = FluentIcons.Make(item.IsSound ? FluentIcons.Audio : FluentIcons.Document, 40, Theme.Brush("AccentTextFillColorPrimaryBrush"));
             icon.HorizontalAlignment = HorizontalAlignment.Center;
             _cardIcon.Child = new Grid

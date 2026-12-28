@@ -203,6 +203,7 @@ internal static partial class Strings
         ["Could not start the engine: {0}"] = "WinZap'in motoru başlatılamadı: {0}",
         ["Could not create {0}: {1}"] = "{0} oluşturulamadı: {1}",
         ["Could not open the archive: {0}"] = "Mesaj arşivi açılamadı: {0}",
+        ["{0} bytes"] = "{0} bayt",
         ["Couldn't send the message: {0}"] = "Mesaj gönderilemedi: {0}",
         ["Send again"] = "Yeniden gönder",
         ["Not sent"] = "Gönderilmedi",

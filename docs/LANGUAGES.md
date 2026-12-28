@@ -6,13 +6,13 @@ WinZap is written in English and translated into the languages in `Strings.Langu
 
 - [ ] Somebody speaks it well and stays with it: there are about 1,900 sentences, and most versions bring new ones. What isn't translated shows in English.
 - [ ] It is written from left to right. Arabic and Hebrew need the window itself turned round first, which WinZap can't do yet.
-- [ ] How it counts. The code knows two forms, `1 chat` and `{0} chats`. Where a language has more, the translation has them all, with the number they go by: `"{0} chats"` is `"{0} {0:чат|чата|чатов}"` in Russian. `Strings.Counts.cs` says which one a number takes, for Russian, Ukrainian, Belarusian, Serbian, Croatian, Bosnian, Polish, Czech, Slovak, Romanian, Lithuanian and Slovene; another one is a line there.
+- [ ] How it counts. Mostly the code knows two forms, `1 chat` and `{0} chats`; where it has only the second, `Strings.English.cs` has the sentence with both, `"{0} {0:member|members}"`, and a language with two writes it so too. Where a language has more, the translation has them all, with the number they go by: `"{0} chats"` is `"{0} {0:чат|чата|чатов}"` in Russian. `Strings.Counts.cs` says which one a number takes, for Russian, Ukrainian, Belarusian, Serbian, Croatian, Bosnian, Polish, Czech, Slovak, Romanian, Lithuanian and Slovene; another one is a line there.
 - [ ] Whether it is one country's. `pt-PT` or `zh-Hant` in `Languages` goes before `pt` or `zh` where Windows is in it, and everyone else gets the one without a country.
 
 ## The app's words
 
 - [ ] `python tools/languages.py --new Swedish` makes `app/Strings.Swedish.cs`: every sentence, in English until it is translated in its place. The second table is what kinds of businesses are called.
-- [ ] `app/Strings.cs`: the language in `Languages`, its tables in `TableOf` and `CategoriesOf`, the culture its days, months and numbers come from in `CultureOf`, and in `Dates` how a date is put together, where it isn't "5 May 2023".
+- [ ] `app/Strings.cs`: the language in `Languages`, its tables in `TableOf` and `CategoriesOf`, the culture its days, months and numbers come from in `CultureOf`, in `Dates` how a date is put together, where it isn't "5 May 2023", and in `Day` where the day of the week stands.
 - [ ] `python tools/languages.py` finds nothing missing, nothing there twice, the same `{0}` and `*bold*` in all, and as many forms after every number. GitHub runs it on a pull request too.
 
 While translating:

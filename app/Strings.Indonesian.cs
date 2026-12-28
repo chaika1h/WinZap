@@ -203,6 +203,7 @@ internal static partial class Strings
         ["Could not start the engine: {0}"] = "Tidak dapat memulai mesin WinZap: {0}",
         ["Could not create {0}: {1}"] = "Tidak dapat membuat {0}: {1}",
         ["Could not open the archive: {0}"] = "Tidak dapat membuka arsip pesan: {0}",
+        ["{0} bytes"] = "{0} byte",
         ["Couldn't send the message: {0}"] = "Tidak dapat mengirim pesan: {0}",
         ["Send again"] = "Kirim lagi",
         ["Not sent"] = "Tidak terkirim",

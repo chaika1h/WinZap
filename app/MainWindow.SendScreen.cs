@@ -482,13 +482,13 @@ public sealed partial class MainWindow
 
         private static string About(MediaDraft item) => item.Kind switch
         {
-            "image" => $"{Strings.T("Photo")} · {item.Width} × {item.Height} · {Size(item.FileSize)}",
+            "image" => $"{Strings.T("Photo")} · {item.Width} × {item.Height} · {Format.Size(item.FileSize)}",
             "video" => $"{Strings.T(item.AsGif ? "GIF" : "Video")} · "
                 + (item.Rotation / 90 % 2 == 0 ? $"{item.OriginalWidth} × {item.OriginalHeight}" : $"{item.OriginalHeight} × {item.OriginalWidth}"),
-            "audio" => $"{Strings.T("Audio")} · {Size(item.FileSize)}",
+            "audio" => $"{Strings.T("Audio")} · {Format.Size(item.FileSize)}",
             // A moving GIF: its name is nowhere else.
-            _ when item.MimeType == "image/gif" => $"{item.FileName} · {Size(item.FileSize)}",
-            _ => $"{Strings.T("Document")} · {Size(item.FileSize)}",
+            _ when item.MimeType == "image/gif" => $"{item.FileName} · {Format.Size(item.FileSize)}",
+            _ => $"{Strings.T("Document")} · {Format.Size(item.FileSize)}",
         };
 
         /// <summary>That it can be opened once, on the thing itself.</summary>

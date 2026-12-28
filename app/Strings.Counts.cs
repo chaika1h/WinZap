@@ -4,10 +4,11 @@ using System.Text.RegularExpressions;
 namespace WinZap;
 
 /// <summary>
-/// The word after a number, in languages that have more than two of it. The
-/// code knows one and many ("1 file", "{0} files"); Russian has a word for 2,
-/// another for 5, and at 21 the first again. A translation writes them all in
-/// the place of the word, with the number they go by:
+/// The word after a number. Where the code says one and many apart ("1 file",
+/// "{0} files") most languages have what they need, but Russian has a word for
+/// 2, another for 5, and at 21 the first again; and where it doesn't, English
+/// needs two itself. A translation writes them all in the place of the word,
+/// with the number they go by: "{0} {0:file|files}",
 /// "{0} {0:файл|файла|файлов}". Each number in a sentence has its own.
 /// </summary>
 internal static partial class Strings
@@ -64,6 +65,8 @@ internal static partial class Strings
             "lt" => one == 1 && !teen ? 0 : one >= 2 && !teen ? 1 : 2,
             // 1, 101 - 2, 102 - 3 and 4, 103 - the rest.
             "sl" => ten == 1 ? 0 : ten == 2 ? 1 : ten is 3 or 4 ? 2 : 3,
+            // 0 too.
+            "fr" or "pt" => number is 0 or 1 ? 0 : 1,
             _ => number == 1 ? 0 : 1,
         };
     }
