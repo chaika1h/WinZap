@@ -226,6 +226,7 @@ impl Engine {
         chat: &str,
         pin: &wa::message::PinInChatMessage,
         seconds: u32,
+        at: i64,
     ) {
         use wa::message::pin_in_chat_message::Type;
         let Some(id) = pin.key.as_option().and_then(|key| key.id.as_deref()) else {
@@ -234,11 +235,15 @@ impl Engine {
         match pin.r#type {
             Some(Type::PIN_FOR_ALL) => {
                 // 0 is WhatsApp's "Always": no end.
+                // Else from when it was pinned, however late that is heard.
                 let until = if seconds == 0 {
                     i64::MAX
                 } else {
-                    now() + i64::from(seconds)
+                    at + i64::from(seconds)
                 };
+                if until <= now() {
+                    return;
+                }
                 let _ = self.store.set_pinned_message(chat, id, until);
             }
             Some(Type::UNPIN_FOR_ALL) => {

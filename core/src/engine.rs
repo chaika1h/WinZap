@@ -6304,7 +6304,8 @@ impl Engine {
                 .as_option()
                 .and_then(|info| info.message_add_on_duration_in_secs)
                 .unwrap_or(7 * 86_400);
-            self.pinned_elsewhere(&self.chat_id(&source.chat), pin, seconds);
+            let at = info.timestamp.as_secs();
+            self.pinned_elsewhere(&self.chat_id(&source.chat), pin, seconds, at);
             return Ok(false);
         }
         if let Some(reaction) = message.get_base_message().reaction_message.as_option() {

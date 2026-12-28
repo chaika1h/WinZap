@@ -972,6 +972,21 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn a_pin_ends_when_it_was_to_however_late_it_comes() {
+        let mut engine = engine();
+        let mut key = wa::MessageKey::default();
+        key.id = Some("A".to_owned());
+        let mut pin = wa::message::PinInChatMessage::default();
+        pin.key = Some(key).into();
+        pin.r#type = Some(wa::message::pin_in_chat_message::Type::PIN_FOR_ALL);
+        engine.store.touch_chat(GROUP, None, 10, 0).unwrap();
+        engine.pinned_elsewhere(GROUP, &pin, 86_400, now() - 3 * 86_400);
+        assert_eq!(engine.store.pinned_message(GROUP), None);
+        engine.pinned_elsewhere(GROUP, &pin, 86_400, now() - 3600);
+        assert_eq!(engine.store.pinned_message(GROUP).as_deref(), Some("A"));
+    }
+
     /// WhatsApp's own apps don't delete what somebody else wrote; one made to
     /// can say in the deletion that it was theirs.
     #[test]
