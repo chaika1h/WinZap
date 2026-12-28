@@ -50,6 +50,9 @@ public sealed partial class MainWindow
     private GalleryEntrance _mwEntrance;
     /// <summary>The viewer was opened from here: closing it comes back.</summary>
     private bool _viewerBackToMedia;
+    /// <summary>It comes back round a photo that is going to its tile: with no
+    /// growing of its own.</summary>
+    private bool _mwInPlace;
     /// <summary>Hidden for a dialog or a PDF, to come back after it.</summary>
     private bool _mwAway;
     /// <summary>The window's frame, found once open, for its motion.</summary>
@@ -75,6 +78,7 @@ public sealed partial class MainWindow
         _mwOrder = "newest";
         _mwQuery = "";
         _viewerBackToMedia = false;
+        _mwInPlace = false;
         _mwAway = false;
         // Most of the window, in its middle.
         double width = Math.Clamp(Root.ActualWidth * 0.78, Math.Min(600, Root.ActualWidth - 24), 1280);
@@ -112,8 +116,30 @@ public sealed partial class MainWindow
         _mwAway = false;
     }
 
+    /// <summary>The viewer closes, and the window comes back. Not at once when
+    /// its photo is <paramref name="landing"/> on its tile: the window would
+    /// lie over it all the way. It comes in round the photo, near its end.</summary>
+    private void MediaWindowAfterViewer(bool landing)
+    {
+        if (!landing || !Motion.Enabled || _mwLeaving)
+        {
+            _viewerBackToMedia = false;
+            ReturnToMediaWindow();
+            return;
+        }
+        Later(Motion.Faster, () =>
+        {
+            // Nor when it was opened afresh, or WinZap was locked, meanwhile.
+            if (_viewerBackToMedia && !_viewerOpen)
+            {
+                _viewerBackToMedia = false;
+                ReturnToMediaWindow(inPlace: true);
+            }
+        });
+    }
+
     /// <summary>Back from the viewer, a PDF or a dialog: as it was left.</summary>
-    private void ReturnToMediaWindow()
+    private void ReturnToMediaWindow(bool inPlace = false)
     {
         _mwAway = false;
         if (_mediaWindow is null)
@@ -136,6 +162,7 @@ public sealed partial class MainWindow
         }
         else if (!_mediaWindow.IsOpen)
         {
+            _mwInPlace = inPlace;
             OpenMediaWindow();
         }
     }
@@ -189,13 +216,15 @@ public sealed partial class MainWindow
 
     // --- motion ----------------------------------------------------------------------
 
-    /// <summary>Opening: the window grows a little into place as it fades in.</summary>
+    /// <summary>Opening: the window grows a little into place as it fades in;
+    /// only fades in, round a photo that comes back to its tile.</summary>
     private void MediaWindowOpened()
     {
         EndMediaWindowMotion();
         _mwFrame ??= FindAncestor<FlyoutPresenter>(_mwContent);
         VeilMediaWindow(true);
-        BringMediaWindowIn(0.95, 0);
+        BringMediaWindowIn(_mwInPlace ? 1 : 0.95, 0);
+        _mwInPlace = false;
     }
 
     private bool _mwVeiled;
@@ -246,7 +275,8 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Closing, however it closes: the window shrinks a little as
-    /// it fades, then goes. Not on the Esc that ended the picking.</summary>
+    /// it fades, then goes; for the viewer it only fades, off the photo that
+    /// waits where its tile is. Not on the Esc that ended the picking.</summary>
     private void MediaWindowClosing(Flyout flyout, FlyoutBaseClosingEventArgs args)
     {
         if (_mwStays)
@@ -265,8 +295,9 @@ public sealed partial class MainWindow
         _mwContent.IsHitTestVisible = false;
         Motion.Cancel(frame);
         var storyboard = new Storyboard();
-        storyboard.Children.Add(Motion.Tween(zoom, "ScaleX", 1, 0.97, Motion.Faster, Motion.EasyEase));
-        storyboard.Children.Add(Motion.Tween(zoom, "ScaleY", 1, 0.97, Motion.Faster, Motion.EasyEase));
+        double size = _viewerBackToMedia ? 1 : 0.97;
+        storyboard.Children.Add(Motion.Tween(zoom, "ScaleX", 1, size, Motion.Faster, Motion.EasyEase));
+        storyboard.Children.Add(Motion.Tween(zoom, "ScaleY", 1, size, Motion.Faster, Motion.EasyEase));
         storyboard.Children.Add(Motion.Tween(frame, "Opacity", 1, 0, Motion.Faster, Motion.EasyEase));
         storyboard.Completed += (_, _) =>
         {

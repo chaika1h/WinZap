@@ -338,6 +338,16 @@ internal sealed class MediaGallery
 
     public GalleryItem? Find(string chat, string id) => _known.GetValueOrDefault((chat, id));
 
+    /// <summary>What the tiles are seen through.</summary>
+    public FrameworkElement Frame => _scroll;
+
+    /// <summary>Where an item's tile is on the frame, scrolled as it is now;
+    /// also while the gallery is off the screen. Null for one it hasn't.</summary>
+    public Windows.Foundation.Rect? TileOf(string chat, string id) =>
+        Find(chat, id) is { Width: > 0, Height: > 0 } item
+            ? new Windows.Foundation.Rect(_side + item.X, item.Y - _scroll.VerticalOffset, item.Width, item.Height)
+            : null;
+
     private void Say(string words)
     {
         bool said = _hint.Visibility == Visibility.Visible && _hint.Text == words;

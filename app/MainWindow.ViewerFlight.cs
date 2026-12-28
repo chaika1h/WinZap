@@ -9,9 +9,10 @@ namespace WinZap;
 
 /// <summary>
 /// How a photo comes to the viewer and leaves it: out of its bubble in the
-/// chat, growing to its place, and back into it as the viewer closes; from
-/// one to the next, the last one goes to its side as the new one comes from
-/// the other. And the light behind it, of its own colours.
+/// chat, or its tile in a gallery, growing to its place, and back into it as
+/// the viewer closes; from one to the next, the last one goes to its side as
+/// the new one comes from the other. And the light behind it, of its own
+/// colours.
 /// </summary>
 public sealed partial class MainWindow
 {
@@ -101,36 +102,15 @@ public sealed partial class MainWindow
         return _viewerImage.Source is BitmapImage { PixelWidth: > 0 } shown ? Within(space, shown.PixelWidth, shown.PixelHeight) : space;
     }
 
-    /// <summary>Where a message's picture is in the chat, on the stage's own
-    /// measure: the whole photo laid over it (a bubble shows the middle of a
+    /// <summary>Where an item's small picture is, on the stage's own measure:
+    /// the whole photo laid over it (a bubble or a tile shows the middle of a
     /// tall one), and the part of that which is seen, the rest being cut by
-    /// the bubble or under the message box. Null when it isn't in sight.</summary>
-    private (Rect Photo, Rect Seen)? BubblePlace(ViewerItem item, Rect photo)
+    /// the bubble, or under the message box or a gallery's edge. Null when it
+    /// isn't in sight.</summary>
+    private (Rect Photo, Rect Seen)? SmallPlace(ViewerItem item, Rect photo)
     {
-        if (!_viewerFromChat || item.Message is not MessageItem message || _open?.Id != item.Chat)
+        if (_viewerSmall?.Invoke(item) is not (Rect place, Rect seen))
         {
-            return null;
-        }
-        MessageItem? row = Messages.FirstOrDefault(each => ReferenceEquals(each, message) || (each.IsAlbum && each.AlbumItems.Contains(message)));
-        if (row is null || MessageList.ContainerFromItem(row) is not ListViewItem { ActualHeight: > 0 } shown)
-        {
-            return null;
-        }
-        int tile = row.IsAlbum ? Math.Clamp(row.AlbumItems.ToList().IndexOf(message), 0, 3) : -1;
-        if (FindTagged(shown, tile < 0 ? "picture" : $"album{tile}") is not FrameworkElement { ActualWidth: > 0, ActualHeight: > 0 } picture)
-        {
-            return null;
-        }
-        Rect Of(FrameworkElement element) =>
-            element.TransformToVisual(Root).TransformBounds(new Rect(0, 0, element.ActualWidth, element.ActualHeight));
-        Rect place, seen;
-        try
-        {
-            (place, seen) = (Of(picture), Of(MessageList));
-        }
-        catch (ArgumentException)
-        {
-            // Just taken off the window.
             return null;
         }
         seen.Intersect(place);
@@ -144,6 +124,44 @@ public sealed partial class MainWindow
             new Rect(seen.X, seen.Y - ViewerTitleHigh, seen.Width, seen.Height));
     }
 
+    /// <summary>A message's picture in the open chat, seen through its list.</summary>
+    private (Rect Place, Rect Seen)? InChat(ViewerItem item)
+    {
+        if (item.Message is not MessageItem message || _open?.Id != item.Chat)
+        {
+            return null;
+        }
+        MessageItem? row = Messages.FirstOrDefault(each => ReferenceEquals(each, message) || (each.IsAlbum && each.AlbumItems.Contains(message)));
+        if (row is null || MessageList.ContainerFromItem(row) is not ListViewItem { ActualHeight: > 0 } shown)
+        {
+            return null;
+        }
+        int tile = row.IsAlbum ? Math.Clamp(row.AlbumItems.ToList().IndexOf(message), 0, 3) : -1;
+        return FindTagged(shown, tile < 0 ? "picture" : $"album{tile}") is FrameworkElement picture
+            && PlaceInWindow(picture) is { } place && PlaceInWindow(MessageList) is { } seen
+                ? (place, seen)
+                : null;
+    }
+
+    /// <summary>Where an element lies in the window; null for one that isn't
+    /// in it.</summary>
+    private Rect? PlaceInWindow(FrameworkElement element)
+    {
+        if (!element.IsLoaded || element.ActualWidth <= 0 || element.ActualHeight <= 0)
+        {
+            return null;
+        }
+        try
+        {
+            return element.TransformToVisual(Root).TransformBounds(new Rect(0, 0, element.ActualWidth, element.ActualHeight));
+        }
+        catch (ArgumentException)
+        {
+            // Just taken off the window.
+            return null;
+        }
+    }
+
     /// <summary>A place beside the photo's, where the one before (-1) or
     /// after (1) waits.</summary>
     private Rect Beside(Rect photo, int side) => Shrunk(new Rect(photo.X + side * Root.ActualWidth * ViewerWaits, photo.Y, photo.Width, photo.Height), ViewerWaitsSmall);
@@ -154,12 +172,13 @@ public sealed partial class MainWindow
     // --- motion --------------------------------------------------------------------
 
     /// <summary>An element that lies at <paramref name="lies"/> seen going
-    /// from one place to another. Its own values must be where it ends.</summary>
+    /// from one place to another, after waiting there (<paramref name="after"/>
+    /// milliseconds). Its own values must be where it ends.</summary>
     private static Storyboard Fly(FrameworkElement element, CompositeTransform move, Rect lies, Rect from, Rect to,
-        double seenFrom, double seenTo, int milliseconds, (double, double, double, double) curve)
+        double seenFrom, double seenTo, int milliseconds, (double, double, double, double) curve, int after = 0)
     {
         var story = new Storyboard();
-        void Go(string property, double start, double end) => story.Children.Add(Motion.Tween(move, property, start, end, milliseconds, curve));
+        void Go(string property, double start, double end) => story.Children.Add(Motion.Tween(move, property, start, end, milliseconds, curve, after: after));
         Go("TranslateX", from.X - lies.X, to.X - lies.X);
         Go("TranslateY", from.Y - lies.Y, to.Y - lies.Y);
         Go("ScaleX", from.Width / lies.Width, to.Width / lies.Width);
@@ -174,17 +193,17 @@ public sealed partial class MainWindow
     /// <summary>All of the stage.</summary>
     private Rect ViewerWhole => new(0, 0, Math.Max(1, Root.ActualWidth), Math.Max(1, Root.ActualHeight - ViewerTitleHigh));
 
-    /// <summary>With a flight out of a bubble or back into it: the stage cut to
-    /// what the bubble shows at that end, and to nothing less than all of it at
+    /// <summary>With a flight out of a small picture or back into it: the stage
+    /// cut to what that shows at its end, and to nothing less than all of it at
     /// the other. A photo half under the message box slides out from under it;
     /// flown whole, it lay over the box, and was cut all at once as it landed.</summary>
-    private void CutWith(Storyboard story, Rect from, Rect to, int milliseconds, (double, double, double, double) curve)
+    private void CutWith(Storyboard story, Rect from, Rect to, int milliseconds, (double, double, double, double) curve, int after = 0)
     {
         Rect whole = ViewerWhole;
         var move = new CompositeTransform { TranslateX = to.X, TranslateY = to.Y, ScaleX = to.Width / whole.Width, ScaleY = to.Height / whole.Height };
         var cut = new RectangleGeometry { Rect = whole, Transform = move };
         _viewerStage.Clip = cut;
-        void Go(string property, double start, double end) => story.Children.Add(Motion.Tween(move, property, start, end, milliseconds, curve));
+        void Go(string property, double start, double end) => story.Children.Add(Motion.Tween(move, property, start, end, milliseconds, curve, after: after));
         Go("TranslateX", from.X, to.X);
         Go("TranslateY", from.Y, to.Y);
         Go("ScaleX", from.Width / whole.Width, to.Width / whole.Width);
@@ -245,9 +264,9 @@ public sealed partial class MainWindow
         _viewerGhost.Opacity = seen;
         _viewerGhost.Visibility = Visibility.Visible;
         Storyboard story = Fly(_viewerGhost, _viewerGhostMove, to, leaving.Place, to, 1, seen, milliseconds, Motion.DecelerateMax);
-        if (cut is Rect bubble)
+        if (cut is Rect small)
         {
-            CutWith(story, ViewerWhole, bubble, milliseconds, Motion.DecelerateMax);
+            CutWith(story, ViewerWhole, small, milliseconds, Motion.DecelerateMax);
         }
         int turn = _viewerGhostTurn;
         story.Completed += (_, _) =>
@@ -273,7 +292,7 @@ public sealed partial class MainWindow
         _viewerGhostImage.Source = null;
     }
 
-    /// <summary>The viewer opens: what it shows grows out of its bubble, or
+    /// <summary>The viewer opens: what it shows grows out of its small picture, or
     /// with none in sight a little out of the middle, and the rest comes in
     /// round it.</summary>
     private void FlyIn()
@@ -285,13 +304,16 @@ public sealed partial class MainWindow
         }
         if (ViewerShown() is { } shown)
         {
-            (Rect Photo, Rect Seen)? bubble = BubblePlace(_viewerItems[_viewerIndex], shown.Lies);
-            int time = bubble is null ? Motion.Gentle : Motion.Slower;
-            Storyboard story = Fly(shown.Element, shown.Move, shown.Lies, bubble?.Photo ?? Shrunk(shown.Lies, 0.94), shown.Lies,
-                bubble is null ? 0 : 1, 1, time, Motion.DecelerateMax);
-            if (bubble is { } from)
+            (Rect Photo, Rect Seen)? small = SmallPlace(_viewerItems[_viewerIndex], shown.Lies);
+            int time = small is null ? Motion.Gentle : Motion.Slower;
+            // The Media window lies over it until it has faded: then the photo
+            // is there, just where its tile was, and grows.
+            int after = small is not null && _viewerBackToMedia ? Motion.Faster : 0;
+            Storyboard story = Fly(shown.Element, shown.Move, shown.Lies, small?.Photo ?? Shrunk(shown.Lies, 0.94), shown.Lies,
+                small is null ? 0 : 1, 1, time, Motion.DecelerateMax, after);
+            if (small is { } from)
             {
-                CutWith(story, from.Seen, ViewerWhole, time, Motion.DecelerateMax);
+                CutWith(story, from.Seen, ViewerWhole, time, Motion.DecelerateMax, after);
             }
             Motion.Play(shown.Element, story);
         }
@@ -303,9 +325,9 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>The viewer closes: what it showed goes back into its bubble,
-    /// or fades a little smaller where it is; then <paramref name="gone"/>.</summary>
-    private void FlyOut((ImageSource Picture, Rect Place)? leaving, (Rect Photo, Rect Seen)? bubble, Action gone)
+    /// <summary>The viewer closes: what it showed goes back into its small
+    /// picture, or fades a little smaller where it is; then <paramref name="gone"/>.</summary>
+    private void FlyOut((ImageSource Picture, Rect Place)? leaving, (Rect Photo, Rect Seen)? small, Action gone)
     {
         if (!Motion.Enabled)
         {
@@ -325,7 +347,7 @@ public sealed partial class MainWindow
         // and the next photo would open zoomed in.
         _viewerFrame.Opacity = 0;
         _viewerGlide.Set(ZoomSpot.Whole);
-        SendGhost(last, bubble?.Photo ?? Shrunk(last.Place, 0.9), bubble is null ? 0 : 1, bubble is null ? Motion.Normal : Motion.Slow, gone, bubble?.Seen);
+        SendGhost(last, small?.Photo ?? Shrunk(last.Place, 0.9), small is null ? 0 : 1, small is null ? Motion.Normal : Motion.Slow, gone, small?.Seen);
     }
 
     /// <summary>To another one, by an arrow or its small picture.</summary>

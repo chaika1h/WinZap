@@ -165,12 +165,17 @@ public sealed partial class MainWindow : IGalleryHost
                     ? ViewerItemOf(bubble, _mediaChatName)
                     : ViewerItemOf(of)).ToList();
                 int index = gallery.Items.TakeWhile(of => !ReferenceEquals(of, item)).Count();
+                // The Media window comes back where it was: its place is
+                // known only while it is open.
+                Windows.Foundation.Rect? lay = gallery.Everywhere ? PlaceInWindow(gallery.Frame) : null;
                 if (gallery.Everywhere)
                 {
                     _viewerBackToMedia = true;
                     _mediaWindow?.Hide();
                 }
-                OpenViewer(items, index);
+                OpenViewer(items, index, of => gallery.TileOf(of.Chat, of.Id) is { } tile && (lay ?? PlaceInWindow(gallery.Frame)) is { } frame
+                    ? (new Windows.Foundation.Rect(frame.X + tile.X, frame.Y + tile.Y, tile.Width, tile.Height), frame)
+                    : null);
                 break;
         }
     }

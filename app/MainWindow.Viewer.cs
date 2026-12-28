@@ -96,10 +96,10 @@ public sealed partial class MainWindow
     private List<ViewerItem> _viewerItems = new();
     private int _viewerIndex;
     private bool _viewerOpen;
-    /// <summary>Opened by a click in the chat: to its bubbles it goes back. From
-    /// a pane or a window of media, the chat's bubble of the same photo isn't
-    /// where it was clicked.</summary>
-    private bool _viewerFromChat;
+    /// <summary>Where a photo's small picture is, on the window's measure, and
+    /// what it is seen through, there where the viewer was opened from: the
+    /// chat's bubbles, or a gallery's tiles. Null when it isn't there.</summary>
+    private Func<ViewerItem, (Windows.Foundation.Rect Place, Windows.Foundation.Rect Seen)?>? _viewerSmall;
 
     /// <summary>The window's title bar, which the viewer leaves as it is.</summary>
     private const double ViewerTitleHigh = 40;
@@ -402,7 +402,7 @@ public sealed partial class MainWindow
         // As WhatsApp's: the chat's whole history of photos and videos in the
         // filmstrip, not only what the chat has shown (ViewerHistory).
         bool history = message.Chat.Length > 0 && message.Chat == _open?.Id;
-        _viewerFromChat = true;
+        _viewerSmall = InChat;
         ShowViewer(history: history);
         if (history)
         {
@@ -410,16 +410,18 @@ public sealed partial class MainWindow
         }
     }
 
-    private void OpenViewer(List<ViewerItem> items, int index)
+    /// <param name="small">Where their small pictures are, to grow out of and
+    /// go back to (<see cref="_viewerSmall"/>).</param>
+    private void OpenViewer(List<ViewerItem> items, int index, Func<ViewerItem, (Windows.Foundation.Rect Place, Windows.Foundation.Rect Seen)?>? small = null)
     {
         _viewerItems = items;
         _viewerIndex = index;
-        _viewerFromChat = false;
+        _viewerSmall = small;
         ShowViewer();
     }
 
-    /// <summary>The viewer, on the item at its index: out of its bubble
-    /// (FlyIn), as the chat goes behind it.</summary>
+    /// <summary>The viewer, on the item at its index: out of its small
+    /// picture (FlyIn), as the window goes behind it.</summary>
     private void ShowViewer(bool preservePlayback = false, bool history = false)
     {
         if (_viewerItems.Count == 0)
@@ -462,7 +464,7 @@ public sealed partial class MainWindow
         ViewerItem closing = _viewerItems[_viewerIndex];
         // Played on in its small window, it is gone from here.
         (ImageSource Picture, Windows.Foundation.Rect Place)? leaving = keepPlaying ? null : ViewerLeaving();
-        (Windows.Foundation.Rect Photo, Windows.Foundation.Rect Seen)? bubble = leaving is null ? null : BubblePlace(closing, PhotoPlace(closing));
+        (Windows.Foundation.Rect Photo, Windows.Foundation.Rect Seen)? small = leaving is null ? null : SmallPlace(closing, PhotoPlace(closing));
         if (!keepPlaying)
         {
             StopPlayer();
@@ -474,7 +476,7 @@ public sealed partial class MainWindow
         _viewerOpen = false;
         _viewer.IsHitTestVisible = false;
         SyncMicaOverlayBackdrop(fadeMs: Motion.Normal);
-        FlyOut(leaving, bubble, () =>
+        FlyOut(leaving, small, () =>
         {
             if (!_viewerOpen)
             {
@@ -485,8 +487,7 @@ public sealed partial class MainWindow
         // Opened from the Media window: back to it.
         if (_viewerBackToMedia)
         {
-            _viewerBackToMedia = false;
-            ReturnToMediaWindow();
+            MediaWindowAfterViewer(landing: small is not null);
         }
         else
         {
@@ -502,6 +503,8 @@ public sealed partial class MainWindow
         _photosBeside.Clear();
         DropViewerLight();
         ClearFilmstrip();
+        // It knows the gallery it was opened from.
+        _viewerSmall = null;
     }
 
     private void StepViewer(int step)

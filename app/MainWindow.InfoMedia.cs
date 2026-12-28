@@ -146,6 +146,18 @@ public sealed partial class MainWindow
             }
         }
 
+        /// <summary>Where a photo's tile is, and what it is seen through:
+        /// null for one that isn't in the row.</summary>
+        private (Windows.Foundation.Rect Place, Windows.Foundation.Rect Seen)? TileOf(ViewerItem item)
+        {
+            int index = _forViewer.FindIndex(of => of.Id == item.Id);
+            return index >= 0 && index < _row.Children.Count
+                && _window.PlaceInWindow((FrameworkElement)_row.Children[index]) is { } place
+                && FindAncestor<ScrollViewer>(_row) is { } pane && _window.PlaceInWindow(pane) is { } seen
+                    ? (place, seen)
+                    : null;
+        }
+
         private static double RatioOf(JsonElement item) =>
             GalleryLayout.RatioOf(item.GetProperty("width").GetInt32(), item.GetProperty("height").GetInt32());
 
@@ -178,7 +190,7 @@ public sealed partial class MainWindow
             tile.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             tile.VerticalContentAlignment = VerticalAlignment.Stretch;
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(tile, $"{viewed.Title}, {viewed.Time}");
-            tile.Click += (_, _) => _window.OpenViewer(_forViewer.ToList(), index);
+            tile.Click += (_, _) => _window.OpenViewer(_forViewer.ToList(), index, TileOf);
             void Near(double by) => Motion.Scale(image, by, by, still: false, Motion.Slow);
             tile.PointerEntered += (_, _) => Near(Motion.Enabled ? 1.05 : 1);
             tile.PointerExited += (_, _) => Near(1);
