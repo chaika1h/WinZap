@@ -3095,7 +3095,12 @@ impl Engine {
                 bot.client()
                     .set_relay_datagram_dialer(Arc::new(call_socket::Roomy));
                 let handle = bot.spawn();
-                self.client = Some(handle.client());
+                let client = handle.client();
+                // Who we are, also for what the server kept while WinZap was
+                // closed: it hands that over before it says we are connected.
+                self.me = client.pn().map(|jid| jid.to_non_ad_string());
+                self.me_lid = client.lid().map(|jid| jid.to_non_ad_string());
+                self.client = Some(client);
                 self.handle = Some(handle);
             }
             Err(Some(error)) => {
