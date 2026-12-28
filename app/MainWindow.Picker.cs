@@ -1795,6 +1795,8 @@ public sealed partial class MainWindow
             if (sticker.Path.Length > 0)
             {
                 _stickerFiles[key] = sticker.Path;
+                // Gone from WhatsApp's servers a while ago; the phone sent it again.
+                _deadStickers.Remove(key);
             }
             if (sticker.ThumbPath.Length > 0)
             {
@@ -2372,8 +2374,8 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>A sticker that can't be shown: out of the picker for good
-    /// this session.</summary>
+    /// <summary>A sticker that can't be shown: out of the picker, until its
+    /// file is here (the phone is asked for a favourite's again).</summary>
     private void DropSticker(string chat, string id)
     {
         (string, string) key = (chat, id);

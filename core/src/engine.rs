@@ -41,6 +41,7 @@ mod sections;
 mod security;
 mod settings;
 mod shop;
+mod sticker_again;
 mod sticker_sound;
 mod sticker_twins;
 mod voice;
@@ -2006,6 +2007,12 @@ enum Input {
     /// The stickers' files gone through for the same picture among them,
     /// and what they were compared by.
     StickersLookedAt(sticker_twins::Twins, sticker_twins::Looks),
+    /// Stickers gone from WhatsApp's servers are asked of the phone; those
+    /// the request didn't go out for; and those it sent again are here
+    /// (sticker_again.rs).
+    AskForStickers,
+    StickersNotAsked(Vec<String>),
+    ShowStickersAgain,
     /// Background backup encryption & write completed.
     BackupExported(Result<(u64, u64), String>),
     /// Background backup read & decryption completed.
@@ -2274,6 +2281,8 @@ struct Engine {
     stickers_came: bool,
     /// Whether `fetch_ahead` has already queued the current cached sticker set.
     stickers_fetched_ahead: bool,
+    /// Stickers gone from WhatsApp's servers, asked of the phone.
+    sticker_again: sticker_again::Again,
     /// True while awaiting QR scan on an unpaired session (skip wake reconnect nudges).
     pairing: bool,
     /// The codes to scan have run out while one to type on the phone was out
@@ -2556,6 +2565,7 @@ impl Engine {
             sticker_twins,
             sticker_looks: sticker_twins::Looks::default(),
             stickers_came: false,
+            sticker_again: sticker_again::Again::default(),
             stickers_fetched_ahead: false,
             pairing: false,
             codes_gone: false,
@@ -2823,6 +2833,7 @@ impl Engine {
                     if let Some(media) = refreshed {
                         let _ = self.store.set_media(&chat, &id, &media);
                     }
+                    let here = result.is_ok();
                     match result {
                         Ok(path) => {
                             self.media_failed.remove(&(chat.clone(), id.clone()));
@@ -2867,6 +2878,7 @@ impl Engine {
                                     cached
                                         .retain(|item| item.hash != *hash || !item.path.is_empty());
                                 }
+                                self.ask_for_stickers_soon();
                             }
                             self.emit.emit(&Event::MediaFailed {
                                 chat: &chat,
@@ -2874,6 +2886,9 @@ impl Engine {
                                 why,
                             });
                         }
+                    }
+                    if let Some(ref hash) = sticker_hash {
+                        self.sticker_settled(hash, here);
                     }
                     self.look_at_fetched_stickers();
                 }
@@ -2893,6 +2908,9 @@ impl Engine {
                 Input::StickersLookedAt(twins, looks) => {
                     self.stickers_looked_at(twins, &looks)
                 }
+                Input::AskForStickers => self.ask_for_stickers(),
+                Input::StickersNotAsked(hashes) => self.stickers_not_asked(&hashes),
+                Input::ShowStickersAgain => self.show_stickers_again(),
                 Input::ThumbDone {
                     chat,
                     id,
@@ -5795,6 +5813,10 @@ impl Engine {
         };
         let inputs = self.inputs.clone();
         let message = message.to_owned();
+        // A favourite's file can be in another place than the message says.
+        let elsewhere = sticker_hash
+            .as_deref()
+            .and_then(|hash| self.other_address(hash, &media));
         tokio::spawn(async move {
             let progress = Some(media::DownloadProgress {
                 inputs: inputs.clone(),
@@ -5827,6 +5849,15 @@ impl Engine {
                 }
             }
             let first = result.as_ref().err().cloned().unwrap_or_default();
+            if gone_for_good(&first) && let Some(elsewhere) = elsewhere {
+                result = {
+                    let _slot = slots.acquire().await;
+                    download_picture(&client, &kind, &elsewhere, &data_dir, &chat, &id, progress.clone()).await
+                };
+                if result.is_ok() {
+                    refreshed = Some(elsewhere);
+                }
+            }
             let mut phone = PhoneAnswer::NotAsked;
             if result.is_err()
                 && !media::too_large(&first)
@@ -5961,6 +5992,7 @@ impl Engine {
         self.invalidate_stickers();
         self.sticker_twins.clear();
         self.sticker_looks = sticker_twins::Looks::default();
+        self.sticker_again = sticker_again::Again::default();
         self.status("logged_out", "");
         self.stop_bot().await;
         if let Err(error) = self.store.clear() {
@@ -6131,6 +6163,10 @@ impl Engine {
     /// A live message. Returns whether it changed the archive, or an error
     /// if persisting to SQLite failed.
     fn ingest(&mut self, message: &wa::Message, info: &MessageInfo) -> Result<bool, String> {
+        if let Some(answer) = sticker_again::answer(message, info) {
+            self.stickers_answered(answer);
+            return Ok(false);
+        }
         let source = &info.source;
         let chat_server = source.chat.to_non_ad_string();
         // Broadcast lists are not shown; status posts are, on their own

@@ -73,6 +73,11 @@ const FIRST_SCREEN: usize = 25;
 /// this long unless the sticker is sent or received again with a fresh URL.
 const DEAD_STICKER_TTL_SECS: i64 = 7 * 86_400;
 
+/// Those rejected since then stay hidden.
+pub(super) fn dead_since() -> i64 {
+    now().saturating_sub(DEAD_STICKER_TTL_SECS)
+}
+
 /// A sticker the phone names by its file, as the message that downloads
 /// and sends it; none for an animated (Lottie) one, which isn't a picture
 /// here, or one without where it is on WhatsApp's servers.
@@ -128,6 +133,32 @@ pub(super) fn recent_sticker(sticker: &wa::StickerMetadata) -> Option<(String, V
         sticker.file_length,
         sticker.is_lottie.unwrap_or(false),
         sticker.is_avatar_sticker.unwrap_or(false),
+    )?;
+    Some((hash, media))
+}
+
+/// A sticker the phone uploaded again: its hash in base64 and the message
+/// for it, with no more than is needed.
+pub(super) fn sticker_sent_again(
+    sticker: &wa::message::StickerMessage,
+) -> Option<(String, Vec<u8>)> {
+    use base64::Engine as _;
+    let file_sha256 = sticker
+        .file_sha256
+        .clone()
+        .filter(|hash| hash.len() == 32)?;
+    let hash = base64::engine::general_purpose::STANDARD.encode(&file_sha256);
+    let media = sticker_message(
+        file_sha256,
+        sticker.file_enc_sha256.clone(),
+        sticker.media_key.clone(),
+        sticker.direct_path.clone(),
+        sticker.url.clone(),
+        sticker.mimetype.clone(),
+        (sticker.width, sticker.height),
+        sticker.file_length,
+        sticker.is_lottie.unwrap_or(false),
+        sticker.is_avatar.unwrap_or(false),
     )?;
     Some((hash, media))
 }
@@ -650,9 +681,7 @@ impl Engine {
             // and filter out permanently dead CDN references (403/410) that have
             // no local file so the panel never shows blank holes or retries them
             // on every launch.
-            let dead = self
-                .store
-                .dead_stickers(now().saturating_sub(DEAD_STICKER_TTL_SECS));
+            let dead = self.store.dead_stickers(dead_since());
             let mut files: Vec<sticker_twins::StickerFile> = Vec::new();
             for item in &mut items {
                 let hex = media::sticker_hash_base64_to_hex(&item.hash);
@@ -754,6 +783,8 @@ impl Engine {
             return;
         }
         self.stickers_fetched_ahead = true;
+        // Those not even listed: gone from the servers, not here.
+        self.ask_for_stickers_soon();
         let missing = |item: &&Kept| {
             (item.path.is_empty() || !Path::new(&item.path).is_file())
                 && !self
