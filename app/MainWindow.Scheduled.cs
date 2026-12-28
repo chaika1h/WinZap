@@ -301,7 +301,7 @@ public sealed partial class MainWindow
         body.Children.Add(QuickButton(Strings.T("In 15 minutes"), now.AddMinutes(15).ToString("t"), now.AddMinutes(15)));
         body.Children.Add(QuickButton(Strings.T("In 1 hour"), now.AddHours(1).ToString("t"), now.AddHours(1)));
         body.Children.Add(QuickButton(Strings.T("In 3 hours"), now.AddHours(3).ToString("t"), now.AddHours(3)));
-        body.Children.Add(QuickButton(Strings.T("Tomorrow at 9:00 AM"), tomorrowNine.ToString("ddd t"), tomorrowNine));
+        body.Children.Add(QuickButton(Strings.T("Tomorrow at 9:00 AM"), $"{tomorrowNine:ddd} {tomorrowNine:t}", tomorrowNine));
 
         body.Children.Add(new TextBlock
         {
