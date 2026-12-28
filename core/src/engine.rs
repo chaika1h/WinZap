@@ -21,6 +21,7 @@ mod compose;
 mod content;
 #[cfg(feature = "demo")]
 mod demo;
+mod favorites;
 mod group_admin;
 mod group_sound;
 mod history;
@@ -1791,6 +1792,13 @@ enum Input {
     },
     /// Time to try the queued live read receipts again.
     RetryReadReceipts(u64),
+    /// The phone was told of a favourite sticker (with what downloads its
+    /// file, when that was uploaded for it), or not yet.
+    FavoriteTold {
+        change: crate::store::FavoriteChange,
+        result: Result<Option<Vec<u8>>, String>,
+    },
+    RetryFavorites(u64),
     /// A voice message's "played" didn't go: sent again once connected.
     PlayedNotSent {
         chat: String,
@@ -2307,6 +2315,8 @@ struct Engine {
     conn_op_gen: Arc<std::sync::atomic::AtomicU64>,
     /// Queue state for live `<receipt type="read"|"read-self">` retries.
     read_receipt_sync: ReadSync,
+    /// Favourite stickers the phone is told of (favorites.rs).
+    favorite_sync: ReadSync,
     /// Compressed history sync payloads awaiting off-loop decode.
     history_pending: VecDeque<PendingHistory>,
     /// Slices of the single currently active history chunk, drained at lowest priority.
@@ -2584,6 +2594,7 @@ impl Engine {
             conn_op_lock: Arc::new(tokio::sync::Mutex::new(())),
             conn_op_gen: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             read_receipt_sync: ReadSync::default(),
+            favorite_sync: ReadSync::default(),
             history_pending: VecDeque::new(),
             history_slices: VecDeque::new(),
             history_next_decoded: None,
@@ -3096,6 +3107,13 @@ impl Engine {
                 }
                 Input::ReadReceiptsSent { chat, sent_ids, ok } => {
                     self.read_receipts_sent(&chat, &sent_ids, ok);
+                }
+                Input::FavoriteTold { change, result } => self.favorite_told(&change, result),
+                Input::RetryFavorites(generation) => {
+                    if generation == self.favorite_sync.generation {
+                        self.favorite_sync.retry_pending = false;
+                        self.pump_favorites();
+                    }
                 }
                 Input::RetryReadReceipts(generation) => {
                     if generation == self.read_receipt_sync.generation {
@@ -4158,7 +4176,9 @@ impl Engine {
                 self.emit_chats();
                 // Flush reads and live receipts made while offline immediately.
                 self.read_receipt_sync.reset_retry();
+                self.favorite_sync.reset_retry();
                 self.read_sync.reset_retry();
+                self.pump_favorites();
                 self.pump_read_receipts();
                 self.pump_read_sync();
                 self.send_waiting();
@@ -4338,16 +4358,7 @@ impl Engine {
                 }
             }
             E::FavoriteStickerUpdate(update) => {
-                let favorite = update.action.is_favorite.unwrap_or(false);
-                let _ = self.store.set_favorite_sticker(&update.filehash, favorite);
-                // With what downloads it: a favourite never sent in a chat
-                // here shows in the panel all the same.
-                if favorite
-                    && let Some(media) = compose::favorite_sticker(&update.filehash, &update.action)
-                {
-                    let _ = self.store.set_sticker_file(&update.filehash, &media, 0);
-                }
-                self.invalidate_stickers();
+                self.favorite_elsewhere(update);
             }
             E::ChatPresence(update) => {
                 use whatsapp_rust::types::presence::ChatActivity;
@@ -6001,6 +6012,7 @@ impl Engine {
         self.pending_header = None;
         self.pending_mentions = None;
         self.read_receipt_sync = ReadSync::default();
+        self.favorite_sync = ReadSync::default();
         about::reset_old_about_timeouts();
         self.invalidate_stickers();
         self.sticker_twins.clear();

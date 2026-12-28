@@ -180,14 +180,24 @@ impl Engine {
     /// A sticker made a favourite, or no longer one: then its twins aren't
     /// either, or the panel would go on showing it among them. One with a
     /// sound and its silent twin are two stickers there, and here.
+    /// The phone is told of each (favorites.rs).
     pub(super) fn favorite_sticker(&mut self, hash: &str, on: bool) {
-        let _ = self.store.set_favorite_sticker(hash, on);
+        self.change_favorite(hash, on);
         if !on && let Some(name) = self.sticker_twins.get(hash) {
             let loud = self.loud_stickers();
-            for (twin, its) in &self.sticker_twins {
-                if its == name && loud.contains(twin) == loud.contains(hash) {
-                    let _ = self.store.set_favorite_sticker(twin, false);
-                }
+            let favorites = self.store.favorite_stickers();
+            let twins: Vec<String> = self
+                .sticker_twins
+                .iter()
+                .filter(|(twin, its)| {
+                    *its == name
+                        && favorites.contains(*twin)
+                        && loud.contains(*twin) == loud.contains(hash)
+                })
+                .map(|(twin, _)| twin.clone())
+                .collect();
+            for twin in twins {
+                self.change_favorite(&twin, false);
             }
         }
         self.invalidate_stickers();

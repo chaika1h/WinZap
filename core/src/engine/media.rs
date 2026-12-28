@@ -28,6 +28,15 @@ pub(super) fn sticker_hash_base64_to_hex(hash_b64: &str) -> Option<String> {
     sticker_hash_hex(&bytes)
 }
 
+/// The 32 bytes of a sticker's base64 hash.
+pub(super) fn hash_bytes(hash_b64: &str) -> Option<Vec<u8>> {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD
+        .decode(hash_b64.trim())
+        .ok()
+        .filter(|hash| hash.len() == 32)
+}
+
 /// Extracts the base64 SHA-256 hash from an encoded `StickerMessage` protobuf.
 pub(super) fn sticker_hash_from_media(media: &[u8]) -> Option<String> {
     use base64::Engine as _;

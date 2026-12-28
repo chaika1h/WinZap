@@ -654,6 +654,15 @@ pub const STICKER_FILES: &str = "stickers";
 /// 0 when it is not among the phone's recent ones).
 pub type StickerFile = (String, Vec<u8>, String, i64);
 
+/// A sticker made a favourite here, or no longer one (`on`), by its file's
+/// hash, and when (milliseconds).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FavoriteChange {
+    pub hash: String,
+    pub on: bool,
+    pub at: i64,
+}
+
 /// A sticker's id in [`STICKER_FILES`] for its base64 hash, and back.
 pub fn sticker_file_id(hash: &str) -> Option<String> {
     use base64::Engine as _;
@@ -1126,6 +1135,13 @@ impl Store {
                  id     TEXT NOT NULL,
                  sender TEXT NOT NULL DEFAULT '',
                  PRIMARY KEY (chat, id)
+             );
+             -- Stickers made favourites here, or no longer, that the phone is
+             -- still to be told of; `at` in milliseconds.
+             CREATE TABLE IF NOT EXISTS favorite_changes (
+                 hash     TEXT PRIMARY KEY,
+                 favorite INTEGER NOT NULL,
+                 at       INTEGER NOT NULL
              );
              CREATE TABLE IF NOT EXISTS edit_ids (
                  chat TEXT NOT NULL,
@@ -1631,7 +1647,7 @@ impl Store {
                  DELETE FROM avatars; DELETE FROM calls; DELETE FROM groups;
                  DELETE FROM labels; DELETE FROM label_chats; DELETE FROM reactions;
                  DELETE FROM member_labels; DELETE FROM chat_details;
-                 DELETE FROM favorite_stickers; DELETE FROM sticker_files; DELETE FROM dead_stickers; DELETE FROM abouts;
+                 DELETE FROM favorite_stickers; DELETE FROM favorite_changes; DELETE FROM sticker_files; DELETE FROM dead_stickers; DELETE FROM abouts;
                  DELETE FROM chat_parents; DELETE FROM poll_votes; DELETE FROM edit_ids;
                  DELETE FROM pending_read_receipts; DELETE FROM star_marks; DELETE FROM gone_messages;
                  DELETE FROM outbox; DELETE FROM early_edits;
@@ -2093,6 +2109,53 @@ impl Store {
             self.db
                 .execute("DELETE FROM favorite_stickers WHERE hash = ?1", [hash])?;
         }
+        Ok(())
+    }
+
+    /// Keeps a change of the favourites until the phone was told of it; of
+    /// one sticker's, the last.
+    pub fn queue_favorite(&self, change: &FavoriteChange) -> Result<()> {
+        self.db.execute(
+            "INSERT OR REPLACE INTO favorite_changes (hash, favorite, at) VALUES (?1, ?2, ?3)",
+            params![change.hash, change.on, change.at],
+        )?;
+        Ok(())
+    }
+
+    /// The oldest change the phone is still to be told of.
+    pub fn next_favorite(&self) -> Option<FavoriteChange> {
+        self.favorite_change("ORDER BY at LIMIT 1", [])
+    }
+
+    /// The change of this sticker that the phone is still to be told of.
+    pub fn waiting_favorite(&self, hash: &str) -> Option<FavoriteChange> {
+        self.favorite_change("WHERE hash = ?1", [hash])
+    }
+
+    fn favorite_change(&self, which: &str, of: impl rusqlite::Params) -> Option<FavoriteChange> {
+        self.db
+            .query_row(
+                &format!("SELECT hash, favorite, at FROM favorite_changes {which}"),
+                of,
+                |row| {
+                    Ok(FavoriteChange {
+                        hash: row.get(0)?,
+                        on: row.get(1)?,
+                        at: row.get(2)?,
+                    })
+                },
+            )
+            .optional()
+            .ok()
+            .flatten()
+    }
+
+    /// The phone was told of this change: not of one made since.
+    pub fn favorite_told(&self, change: &FavoriteChange) -> Result<()> {
+        self.db.execute(
+            "DELETE FROM favorite_changes WHERE hash = ?1 AND at = ?2",
+            params![change.hash, change.at],
+        )?;
         Ok(())
     }
 
