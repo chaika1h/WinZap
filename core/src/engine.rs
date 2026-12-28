@@ -2042,8 +2042,8 @@ pub fn run(dir: PathBuf, commands: mpsc::UnboundedReceiver<Command>, emit: Emitt
         settings::sweep_legacy_backup_temps(&dir);
         // The archive and the session are encrypted at rest (vault.rs):
         // the key first, and plain ones from before encrypted with it.
-        let key = match crate::vault::open(&dir) {
-            Ok(key) => key,
+        let (key, started_afresh) = match crate::vault::open(&dir) {
+            Ok(opened) => opened,
             Err(error) => {
                 emit.emit(&Event::Status {
                     state: "failed",
@@ -2087,6 +2087,11 @@ pub fn run(dir: PathBuf, commands: mpsc::UnboundedReceiver<Command>, emit: Emitt
         let mut engine = Engine::new(dir, key, store, emit, inputs, urgent);
         engine.offline_since = offline_since;
         engine.restore_outbox();
+        if started_afresh {
+            engine.error(
+                "Windows can no longer open WinZap's old messages, so it starts empty. They are kept in its folder.",
+            );
+        }
         // Who is in which group, as last fetched: groups in common show at once.
         engine.rosters = engine.kept_rosters();
         engine.start_bot().await;

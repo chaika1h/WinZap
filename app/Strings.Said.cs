@@ -129,6 +129,7 @@ internal static partial class Strings
         "WhatsApp didn't take the message",
         "WhatsApp has temporarily blocked this account ({0})",
         "WhatsApp rejected this version of the app",
+        "Windows can no longer open WinZap's old messages, so it starts empty. They are kept in its folder.",
         "WinZap hit a bug ({0} at {1}). Details are in engine-crash.log.",
         "Wrong backup password or damaged backup file.",
         "You can't respond to this event here",

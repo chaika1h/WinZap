@@ -207,6 +207,7 @@ internal static partial class Strings
         ["WhatsApp didn't delete the message"] = "WhatsApp nie usunął wiadomości",
         ["WhatsApp didn't take the edit"] = "WhatsApp nie przyjął zmiany wiadomości",
         ["WhatsApp didn't take the message"] = "WhatsApp nie przyjął wiadomości",
+        ["Windows can no longer open WinZap's old messages, so it starts empty. They are kept in its folder."] = "Windows nie może już otworzyć starych wiadomości WinZap, więc aplikacja zaczyna pusta. Pozostają one w jej folderze.",
         ["Couldn't send the poll: {0}"] = "Nie udało się wysłać ankiety: {0}",
         ["Couldn't send the reaction: {0}"] = "Nie udało się wysłać reakcji: {0}",
         ["Couldn't send the report: {0}"] = "Nie udało się wysłać zgłoszenia: {0}",

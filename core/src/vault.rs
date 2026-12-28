@@ -59,19 +59,57 @@ impl std::fmt::Debug for DbKey {
     }
 }
 
+/// Why a key can't be unsealed.
+#[derive(Debug, PartialEq)]
+enum Unsealing {
+    /// It isn't this Windows user's, or is damaged: it never will be.
+    NotOurs,
+    /// Windows couldn't just now.
+    Failed(String),
+}
+
+/// How long Windows is left alone before it is asked again, each time.
+const UNSEAL_AGAIN_AFTER: [std::time::Duration; 4] = [
+    std::time::Duration::from_millis(100),
+    std::time::Duration::from_millis(400),
+    std::time::Duration::from_millis(1000),
+    std::time::Duration::from_millis(2500),
+];
+
+/// The key in what was kept; none when it can never be read here. Anything
+/// else is an error to stop at: the archive would be set aside, and WinZap
+/// linked anew, for a moment's trouble of Windows'.
+fn unsealed(
+    sealed: &[u8],
+    unseal: impl Fn(&[u8]) -> Result<Vec<u8>, Unsealing>,
+    waits: impl IntoIterator<Item = std::time::Duration>,
+) -> Result<Option<DbKey>, String> {
+    let mut waits = waits.into_iter();
+    loop {
+        match unseal(sealed) {
+            Ok(bytes) => return Ok(<[u8; 32]>::try_from(bytes).ok().map(DbKey)),
+            Err(Unsealing::NotOurs) => return Ok(None),
+            Err(Unsealing::Failed(why)) => match waits.next() {
+                Some(wait) => std::thread::sleep(wait),
+                None => return Err(format!("Windows didn't unlock its key: {why}")),
+            },
+        }
+    }
+}
+
 /// The key, made the first time; then the databases readied for it: plain
-/// ones encrypted, unreadable ones moved aside.
-pub fn open(dir: &Path) -> Result<DbKey, String> {
+/// ones encrypted, unreadable ones moved aside. True with it when there was an
+/// archive here that can't be read any more.
+pub fn open(dir: &Path) -> Result<(DbKey, bool), String> {
     let file = dir.join(KEY_FILE);
+    let mut started_afresh = false;
     let key = match std::fs::read(&file) {
-        Ok(sealed) => match unseal(&sealed)
-            .ok()
-            .and_then(|bytes| <[u8; 32]>::try_from(bytes).ok())
-        {
-            Some(bytes) => DbKey(bytes),
+        Ok(sealed) => match unsealed(&sealed, unseal, UNSEAL_AGAIN_AFTER)? {
+            Some(key) => key,
             None => {
                 log::warn!("the database key can't be unsealed here: starting afresh");
                 set_aside(dir, &file);
+                started_afresh = true;
                 make_key(&file)?
             }
         },
@@ -82,6 +120,7 @@ pub fn open(dir: &Path) -> Result<DbKey, String> {
                 if path.exists() && !is_plain(&path) {
                     log::warn!("{name} is encrypted but its key is gone: set aside");
                     set_aside_database(&path);
+                    started_afresh = true;
                 }
             }
             make_key(&file)?
@@ -97,7 +136,7 @@ pub fn open(dir: &Path) -> Result<DbKey, String> {
             log::info!("{name} encrypted");
         }
     }
-    Ok(key)
+    Ok((key, started_afresh))
 }
 
 fn make_key(file: &Path) -> Result<DbKey, String> {
@@ -279,25 +318,31 @@ pub async fn open_session(
 
 #[cfg(windows)]
 fn seal(bytes: &[u8]) -> Result<Vec<u8>, String> {
-    dpapi(bytes, true)
+    dpapi(bytes, true).map_err(|error| error.to_string())
 }
 
 #[cfg(windows)]
-fn unseal(bytes: &[u8]) -> Result<Vec<u8>, String> {
-    dpapi(bytes, false)
+fn unseal(bytes: &[u8]) -> Result<Vec<u8>, Unsealing> {
+    // ERROR_INVALID_DATA, NTE_BAD_DATA and NTE_BAD_KEY_STATE: sealed for
+    // another user or by another Windows, or not as it was written.
+    const NOT_OURS: [i32; 3] = [13, 0x8009_0005_u32 as i32, 0x8009_000B_u32 as i32];
+    dpapi(bytes, false).map_err(|error| match error.raw_os_error() {
+        Some(code) if NOT_OURS.contains(&code) => Unsealing::NotOurs,
+        _ => Unsealing::Failed(error.to_string()),
+    })
 }
 
 /// Windows' data protection for this user: CryptProtectData to seal,
 /// CryptUnprotectData to unseal, never asking anything on screen.
 #[cfg(windows)]
-fn dpapi(bytes: &[u8], protect: bool) -> Result<Vec<u8>, String> {
+fn dpapi(bytes: &[u8], protect: bool) -> std::io::Result<Vec<u8>> {
     use windows_sys::Win32::Foundation::{HLOCAL, LocalFree};
     use windows_sys::Win32::Security::Cryptography::{
         CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData, CryptUnprotectData,
     };
     const ENTROPY: &[u8] = b"WinZap database key";
     let input = CRYPT_INTEGER_BLOB {
-        cbData: u32::try_from(bytes.len()).map_err(|error| error.to_string())?,
+        cbData: u32::try_from(bytes.len()).map_err(std::io::Error::other)?,
         pbData: bytes.as_ptr().cast_mut(),
     };
     let entropy = CRYPT_INTEGER_BLOB {
@@ -334,7 +379,7 @@ fn dpapi(bytes: &[u8], protect: bool) -> Result<Vec<u8>, String> {
         }
     };
     if done == 0 || output.pbData.is_null() {
-        return Err(std::io::Error::last_os_error().to_string());
+        return Err(std::io::Error::last_os_error());
     }
     // SAFETY: Windows' output buffer of `cbData` bytes, copied then freed.
     let result =
@@ -358,13 +403,36 @@ fn seal(bytes: &[u8]) -> Result<Vec<u8>, String> {
 }
 
 #[cfg(not(windows))]
-fn unseal(bytes: &[u8]) -> Result<Vec<u8>, String> {
+fn unseal(bytes: &[u8]) -> Result<Vec<u8>, Unsealing> {
     Ok(bytes.to_vec())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_moments_trouble_of_windows_does_not_set_the_archive_aside() {
+        let at_once = [std::time::Duration::ZERO; 3];
+        let asked = std::cell::Cell::new(0);
+        let later = |sealed: &[u8]| {
+            asked.set(asked.get() + 1);
+            if asked.get() < 3 {
+                return Err(Unsealing::Failed("busy".to_owned()));
+            }
+            Ok(sealed.to_vec())
+        };
+        assert!(unsealed(&[7; 32], later, at_once).unwrap().is_some());
+        assert_eq!(asked.get(), 3);
+        // Still not: an error, and nothing is set aside.
+        let never = |_: &[u8]| Err(Unsealing::Failed("busy".to_owned()));
+        assert!(unsealed(&[7; 32], never, at_once).is_err());
+        // Another user's, or not a key any more: it never can be.
+        let theirs = |_: &[u8]| Err(Unsealing::NotOurs);
+        assert!(unsealed(&[7; 32], theirs, at_once).unwrap().is_none());
+        let short = |_: &[u8]| Ok(vec![7; 5]);
+        assert!(unsealed(&[7; 32], short, at_once).unwrap().is_none());
+    }
 
     struct Folder(PathBuf);
 
@@ -400,7 +468,7 @@ mod tests {
             .unwrap();
         }
         assert!(is_plain(&path));
-        let key = open(&folder.0).unwrap();
+        let (key, _) = open(&folder.0).unwrap();
         assert!(!is_plain(&path), "encrypted now");
         let raw = std::fs::read(&path).unwrap();
         assert!(
@@ -442,7 +510,7 @@ mod tests {
         assert!(!plain_copy(&path).exists());
         // The same key next time; a wrong one reads nothing.
         drop(db);
-        let again = open(&folder.0).unwrap();
+        let (again, _) = open(&folder.0).unwrap();
         assert!(connect(&path, &again).is_ok());
         assert!(connect(&path, &DbKey::for_tests(7)).is_err());
     }
@@ -520,7 +588,7 @@ mod tests {
                 .unwrap();
         }
         assert!(!is_plain(&path));
-        let key = open(&folder.0).unwrap();
+        let (key, _) = open(&folder.0).unwrap();
         assert!(
             !path.exists(),
             "moved aside, not opened with a key it can't fit"
@@ -538,7 +606,7 @@ mod tests {
             db.execute_batch("CREATE TABLE t (x); INSERT INTO t VALUES ('kept');")
                 .unwrap();
         }
-        let key = open(&folder.0).unwrap();
+        let (key, _) = open(&folder.0).unwrap();
         let db = connect(&path, &key).unwrap();
         let kept: String = db
             .query_row("SELECT x FROM t", [], |row| row.get(0))
