@@ -175,7 +175,7 @@ public sealed partial class MainWindow
 
     private void CheckDueScheduledMessages()
     {
-        if (_quitting || _locked || !_engineConnected || _settings.DndMode || _settings.ScheduledMessages.Count == 0)
+        if (_quitting || !_engineConnected || _settings.DndMode || _settings.ScheduledMessages.Count == 0)
         {
             return;
         }
