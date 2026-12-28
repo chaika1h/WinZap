@@ -547,11 +547,35 @@ public sealed partial class MainWindow
 
     private async void Quit()
     {
-        if (!await MayCloseAsync())
+        if (_closing || !await MayCloseAsync())
         {
             return;
         }
+        _closing = true;
+        await HangUpAsync();
         CloseForGood();
+    }
+
+    private bool _closing;
+
+    /// <summary>A call under way ends, and that is given a moment to get to
+    /// the others: they would wait for us to come back otherwise.</summary>
+    private async Task HangUpAsync()
+    {
+        if (_callWindow is not { Ended: false } window)
+        {
+            return;
+        }
+        StopTone();
+        if (window.Ringing)
+        {
+            // Not declined: the phone rings on.
+            window.Dismiss();
+            return;
+        }
+        Engine.EndCall();
+        window.End("ended", "");
+        await Task.Delay(1000);
     }
 
     /// <summary>Whether WinZap may close: asked while a file is on its way,

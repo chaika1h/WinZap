@@ -361,6 +361,7 @@ public sealed partial class MainWindow
             start.ArgumentList.Add("--relaunch");
             start.ArgumentList.Add("--wait-pid");
             start.ArgumentList.Add(Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            await HangUpAsync();
             using var process = System.Diagnostics.Process.Start(start);
         }
         catch (Exception error)
