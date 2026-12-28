@@ -375,15 +375,31 @@ public sealed partial class MainWindow
         _viewerGhostImage.Source = null;
     }
 
+    /// <summary>Over what darkens the window behind the Media window, while a
+    /// photo flies out of that or back: it was grey until it had arrived.
+    /// Else where the viewer always is, under the toasts.</summary>
+    private void LiftViewer(bool over) => Canvas.SetZIndex(_viewer, over ? Veil.Lies + 1 : 100);
+
     /// <summary>The viewer opens: what it shows grows out of its small picture, or
     /// with none in sight a little out of the middle, and the rest comes in
     /// round it.</summary>
     private void FlyIn()
     {
         DropGhost();
+        LiftViewer(_viewerBackToMedia && Motion.Enabled);
         if (!Motion.Enabled)
         {
             return;
+        }
+        if (_viewerBackToMedia)
+        {
+            Later(Veil.Goes, () =>
+            {
+                if (_viewerOpen)
+                {
+                    LiftViewer(false);
+                }
+            });
         }
         if (ViewerShown() is { } shown)
         {
@@ -434,7 +450,7 @@ public sealed partial class MainWindow
         {
             SendGhost(last, Shrunk(last.Place, 0.9), 0, Motion.Normal, gone);
         }
-        else if (SendGhost(last, to.Photo, 1, Motion.Slow, gone, to.Seen) is { } story)
+        else if (SendGhost(last, to.Photo, 1, Motion.Slow, gone, to.Seen) is { } story && !_viewerBackToMedia)
         {
             FollowSmall(closing, PhotoPlace(closing), story, last.Place, to, Motion.Slow, gone);
         }

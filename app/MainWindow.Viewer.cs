@@ -247,7 +247,7 @@ public sealed partial class MainWindow
         }
 
         Grid.SetRowSpan(_viewer, Root.RowDefinitions.Count);
-        Canvas.SetZIndex(_viewer, 100);
+        LiftViewer(false);
         Root.Children.Add(_viewer);
     }
 
@@ -481,6 +481,7 @@ public sealed partial class MainWindow
             if (!_viewerOpen)
             {
                 _viewer.Visibility = Visibility.Collapsed;
+                LiftViewer(false);
                 ReleaseViewer();
             }
         });

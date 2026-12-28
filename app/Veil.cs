@@ -16,6 +16,10 @@ internal sealed class Veil
     /// <summary>How long it takes to come, and to go.</summary>
     public const int Comes = Motion.Slow, Goes = Motion.Gentle;
 
+    /// <summary>Where it lies among what is in the window: over the toasts,
+    /// under the lock.</summary>
+    public const int Lies = 900;
+
     private static readonly List<Veil> All = [];
 
     private readonly Grid _window;
@@ -33,8 +37,7 @@ internal sealed class Veil
             Opacity = 0,
             Visibility = Visibility.Collapsed,
         };
-        // Over the toasts, under the lock.
-        Canvas.SetZIndex(_shade, 900);
+        Canvas.SetZIndex(_shade, Lies);
         window.Children.Add(_shade);
     }
 

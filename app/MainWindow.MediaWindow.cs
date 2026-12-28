@@ -59,8 +59,14 @@ public sealed partial class MainWindow
     private FlyoutPresenter? _mwFrame;
     /// <summary>The motion out, held at its end until the window is back.</summary>
     private Storyboard? _mwOut;
-    /// <summary>Closing: the motion out has run, so it may close now.</summary>
+    /// <summary>Closing: the motion out runs, and once it has, it may close.</summary>
     private bool _mwLeaving;
+    /// <summary>The one that has closed, and hasn't said so yet: what is asked
+    /// to show again meanwhile waits for that. A click beside the window as it
+    /// fades out closes it there and then.</summary>
+    private Flyout? _mwGoing;
+    /// <summary>To come back once it has closed, and whether in its place.</summary>
+    private bool? _mwBack;
     /// <summary>Esc ended the picking: it isn't to close the window too.</summary>
     private bool _mwStays;
 
@@ -79,6 +85,7 @@ public sealed partial class MainWindow
         _mwQuery = "";
         _viewerBackToMedia = false;
         _mwInPlace = false;
+        _mwBack = null;
         _mwAway = false;
         // Most of the window, in its middle.
         double width = Math.Clamp(Root.ActualWidth * 0.78, Math.Min(600, Root.ActualWidth - 24), 1280);
@@ -118,7 +125,9 @@ public sealed partial class MainWindow
 
     /// <summary>The viewer closes, and the window comes back. Not at once when
     /// its photo is <paramref name="landing"/> on its tile: the window would
-    /// lie over it all the way. It comes in round the photo, near its end.</summary>
+    /// lie over it all the way. It comes in round the photo, near its end; what
+    /// is behind is dark from the start, under the photo, or the chat was seen
+    /// bright for a moment between the two.</summary>
     private void MediaWindowAfterViewer(bool landing)
     {
         if (!landing || !Motion.Enabled || _mwLeaving)
@@ -127,13 +136,19 @@ public sealed partial class MainWindow
             ReturnToMediaWindow();
             return;
         }
-        Later(Motion.Faster, () =>
+        LiftViewer(true);
+        VeilMediaWindow(true);
+        Later(Motion.UltraFast, () =>
         {
             // Nor when it was opened afresh, or WinZap was locked, meanwhile.
             if (_viewerBackToMedia && !_viewerOpen)
             {
                 _viewerBackToMedia = false;
                 ReturnToMediaWindow(inPlace: true);
+            }
+            else if (_mediaWindow is not { IsOpen: true })
+            {
+                VeilMediaWindow(false);
             }
         });
     }
@@ -144,12 +159,18 @@ public sealed partial class MainWindow
         _mwAway = false;
         if (_mediaWindow is null)
         {
+            VeilMediaWindow(false);
             return;
         }
         if (_locked)
         {
             // The dialog it stepped aside for closed as WinZap was locked.
             DropMediaWindow();
+            return;
+        }
+        if (ReferenceEquals(_mwGoing, _mediaWindow))
+        {
+            _mwBack = inPlace;
             return;
         }
         if (_mwLeaving && _mwFrame is { RenderTransform: ScaleTransform zoom } frame)
@@ -208,7 +229,7 @@ public sealed partial class MainWindow
     /// it goes, until it is opened again.</summary>
     private void MediaWindowClosed(Flyout closed)
     {
-        if (ReferenceEquals(_mediaWindow, closed) && !closed.IsOpen && !_viewerBackToMedia && !_mwAway)
+        if (ReferenceEquals(_mediaWindow, closed) && !closed.IsOpen && !_viewerBackToMedia && !_mwAway && _mwBack is null)
         {
             DropMediaWindow();
         }
@@ -221,6 +242,12 @@ public sealed partial class MainWindow
     private void MediaWindowOpened()
     {
         EndMediaWindowMotion();
+        if (_mwFrame is not null && FocusManager.GetFocusedElement(Root.XamlRoot) is Control focused)
+        {
+            // Back after an Esc in the viewer, its first tab had a frame round
+            // it, as if it had been gone to with the keyboard.
+            focused.Focus(FocusState.Pointer);
+        }
         _mwFrame ??= FindAncestor<FlyoutPresenter>(_mwContent);
         VeilMediaWindow(true);
         BringMediaWindowIn(_mwInPlace ? 1 : 0.95, 0);
@@ -286,6 +313,10 @@ public sealed partial class MainWindow
         }
         if (_mwLeaving || !Motion.Enabled || _mwFrame is not { RenderTransform: ScaleTransform zoom } frame)
         {
+            // It closes now. What is left of its motion holds it at its end,
+            // and doesn't close it once more.
+            _mwLeaving = false;
+            _mwGoing = flyout.IsOpen ? flyout : null;
             return;
         }
         args.Cancel = true;
@@ -301,10 +332,9 @@ public sealed partial class MainWindow
         storyboard.Children.Add(Motion.Tween(frame, "Opacity", 1, 0, Motion.Faster, Motion.EasyEase));
         storyboard.Completed += (_, _) =>
         {
-            if (ReferenceEquals(_mwOut, storyboard))
+            if (ReferenceEquals(_mwOut, storyboard) && _mwLeaving)
             {
                 flyout.Hide();
-                _mwLeaving = false;
             }
         };
         _mwOut = storyboard;
@@ -363,8 +393,26 @@ public sealed partial class MainWindow
         flyout.Closing += (_, args) => MediaWindowClosing(flyout, args);
         flyout.Closed += (_, _) =>
         {
-            // Not of one another has already taken the place of.
-            if (_mediaWindow is not { IsOpen: true })
+            if (ReferenceEquals(_mwGoing, flyout))
+            {
+                _mwGoing = null;
+            }
+            if (_mwBack is not null && ReferenceEquals(_mediaWindow, flyout))
+            {
+                // Once it is done closing.
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    if (_mwBack is bool inPlace)
+                    {
+                        _mwBack = null;
+                        ReturnToMediaWindow(inPlace);
+                    }
+                });
+                return;
+            }
+            // Not of one another has already taken the place of, nor of one
+            // about to come back from the viewer.
+            if (_mediaWindow is not { IsOpen: true } && (!_viewerBackToMedia || _viewerOpen))
             {
                 VeilMediaWindow(false);
             }
