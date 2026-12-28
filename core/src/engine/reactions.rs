@@ -58,16 +58,9 @@ impl Engine {
         let Some(client) = self.client.clone() else {
             return self.error("Not connected to WhatsApp");
         };
-        let Ok(Some(original)) = self.store.original(&chat, &id) else {
+        let Some((chat_jid, sender, from_me)) = self.target_of(&chat, &id) else {
             return;
         };
-        let Ok(chat_jid) = chat.parse::<Jid>() else {
-            return;
-        };
-        let sender = (!original.from_me && (chat_jid.is_group() || chat == STATUS_CHAT))
-            .then(|| original.sender.parse::<Jid>().ok())
-            .flatten();
-        let from_me = original.from_me;
         if let Ok(true) = self
             .store
             .set_reaction(&chat, &id, "", &emoji, now() * 1000)
@@ -87,7 +80,8 @@ impl Engine {
             ) {
                 Ok(target) => target,
                 Err(error) => {
-                    let _ = inputs.send(Input::Error(format!("Couldn't send the reaction: {error}")));
+                    let _ =
+                        inputs.send(Input::Error(format!("Couldn't send the reaction: {error}")));
                     return;
                 }
             };

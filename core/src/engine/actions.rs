@@ -16,11 +16,19 @@ pub(super) enum Deleter<'a> {
 impl Engine {
     /// What WhatsApp needs to find a message again: its chat, its author
     /// in a group (or status), and whether it is ours.
-    fn target_of(&self, chat: &str, id: &str) -> Option<(Jid, Option<Jid>, bool)> {
+    pub(super) fn target_of(&self, chat: &str, id: &str) -> Option<(Jid, Option<Jid>, bool)> {
         let original = self.store.original(chat, id).ok()??;
         let chat_jid = chat.parse::<Jid>().ok()?;
+        // By the id it came with, a private one in many groups: that is how
+        // the others have it too, as with receipts.
         let sender = (!original.from_me && (chat_jid.is_group() || chat == STATUS_CHAT))
-            .then(|| original.sender.parse::<Jid>().ok())
+            .then(|| {
+                self.store
+                    .receipt_sender(chat, id)
+                    .unwrap_or(original.sender)
+                    .parse::<Jid>()
+                    .ok()
+            })
             .flatten();
         Some((chat_jid, sender, original.from_me))
     }

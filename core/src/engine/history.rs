@@ -529,6 +529,11 @@ impl Engine {
                     None => (body, None),
                 };
                 let id = edited_id.as_ref().unwrap_or(id);
+                let wire_sender = key
+                    .participant
+                    .as_deref()
+                    .or(web.participant.as_deref())
+                    .and_then(|id| id.parse::<Jid>().ok());
                 if let Some(hd) = content::hd_dual_upload(body) {
                     let _ = self.store.upgrade_hd_media(
                         &chat,
@@ -592,6 +597,10 @@ impl Engine {
                 let mut message = Message {
                     id: id.clone(),
                     chat: chat.clone(),
+                    receipt_sender: match &wire_sender {
+                        Some(jid) if is_group && !from_me => jid.to_non_ad_string(),
+                        _ => String::new(),
+                    },
                     sender,
                     sender_name,
                     from_me,
