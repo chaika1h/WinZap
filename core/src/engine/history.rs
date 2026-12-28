@@ -151,7 +151,7 @@ impl Engine {
         } else {
             "This message was deleted"
         };
-        let _ = self.store.mark_gone(chat, id, Some(text));
+        let _ = self.store.mark_gone(chat, id, Some(text), "");
         hints.has_gone = true;
         if self.store.revoke(chat, id, text).unwrap_or(false) {
             return;
@@ -877,6 +877,54 @@ mod tests {
         let key = crate::vault::DbKey::for_tests(7);
         let emit = crate::engine::Emitter::new(|_| {});
         Engine::new(std::env::temp_dir(), key, store, emit, inputs, urgent)
+    }
+
+    /// WhatsApp's own apps don't delete what somebody else wrote; one made to
+    /// can say in the deletion that it was theirs.
+    #[test]
+    fn only_its_sender_an_admin_or_we_delete_a_message_for_everyone() {
+        use crate::engine::EditAttribute;
+        let mut engine = engine();
+        let group = "120363000000000001@g.us";
+        let (writer, other) = ("905551112233@s.whatsapp.net", "905551112244@s.whatsapp.net");
+        let mut came = |id: &str, from: &str, edit: EditAttribute, ours: bool| {
+            let mut info = MessageInfo::default();
+            info.source.chat = group.parse().unwrap();
+            info.source.sender = from.parse().unwrap();
+            info.source.is_group = true;
+            info.source.is_from_me = ours;
+            info.edit = edit;
+            let mut key = wa::MessageKey::default();
+            key.id = Some(id.to_owned());
+            key.from_me = Some(true);
+            let mut protocol = wa::message::ProtocolMessage::default();
+            protocol.r#type = Some(wa::message::protocol_message::Type::REVOKE);
+            protocol.key = Some(key).into();
+            let mut message = wa::Message::default();
+            message.protocol_message = Some(protocol).into();
+            for (id, sender, from_me) in [("theirs", writer, false), ("ours", "", true)] {
+                let _ = engine.store.add_message(&Message {
+                    id: id.into(),
+                    chat: group.into(),
+                    sender: sender.into(),
+                    from_me,
+                    ts: 10,
+                    text: "hello".into(),
+                    ..Message::default()
+                });
+            }
+            engine.ingest(&message, &info).unwrap();
+            let kind = engine.store.message(group, id).unwrap().kind;
+            engine.store.clear().unwrap();
+            kind == "revoked"
+        };
+        assert!(!came("theirs", other, EditAttribute::SenderRevoke, false));
+        assert!(!came("ours", other, EditAttribute::SenderRevoke, false));
+        assert!(!came("ours", other, EditAttribute::Empty, false));
+        assert!(came("theirs", writer, EditAttribute::SenderRevoke, false));
+        assert!(came("theirs", other, EditAttribute::AdminRevoke, false));
+        assert!(came("ours", other, EditAttribute::AdminRevoke, false));
+        assert!(came("ours", other, EditAttribute::SenderRevoke, true));
     }
 
     #[test]

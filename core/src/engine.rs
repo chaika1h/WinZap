@@ -56,7 +56,7 @@ use whatsapp_rust::bot::{Bot, BotBuilderError, BotHandle};
 use whatsapp_rust::client::Client;
 use whatsapp_rust::download::DownloadLimits;
 use whatsapp_rust::types::events as wa_events;
-use whatsapp_rust::types::message::MessageInfo;
+use whatsapp_rust::types::message::{EditAttribute, MessageInfo};
 use whatsapp_rust::types::presence::ReceiptType;
 use whatsapp_rust::wacore::proto_helpers::{MessageBuilderExt, MessageExt};
 use whatsapp_rust::wacore::store::DevicePropsOverride;
@@ -68,6 +68,7 @@ use crate::store::{
     Call, Chat, DELIVERED, Group, Label, List, Message, Original, PollTally, READ,
     Receipt, Replier, SENT, Store,
 };
+use actions::Deleter;
 use content::*;
 use media::*;
 use sections::STATUS_CHAT;
@@ -6233,16 +6234,17 @@ impl Engine {
             if let Some(key) = protocol.key.as_option()
                 && let Some(id) = key.id.as_deref()
             {
-                // A group's admin deleting someone else's message names its
-                // author; its sender deleting it names nobody, or itself.
-                let author = key
-                    .participant
-                    .as_deref()
-                    .and_then(|participant| participant.parse::<Jid>().ok())
-                    .map(|participant| self.chat_id(&participant));
-                let by_admin = !source.is_from_me
-                    && author.is_some_and(|author| author != self.chat_id(&source.sender));
-                self.revoked(&self.chat_id(&source.chat), id, source.is_from_me, by_admin);
+                // Whose message it was is for the sender to say in the key, so
+                // the archive is asked. What WhatsApp itself stamps an admin's
+                // deletion with isn't.
+                let by = if source.is_from_me {
+                    Deleter::Us
+                } else if source.is_group && info.edit == EditAttribute::AdminRevoke {
+                    Deleter::Admin
+                } else {
+                    Deleter::Sender(&sender)
+                };
+                self.revoked(&self.chat_id(&source.chat), id, by);
             }
             return Ok(false);
         }

@@ -1223,6 +1223,10 @@ impl Store {
         ] {
             let _ = db.execute_batch(&format!("ALTER TABLE calls ADD COLUMN {column}"));
         }
+        // Who said it is deleted, where only its own sender can: the message
+        // comes later, and is another's after all. Empty where that is known.
+        let _ = db
+            .execute_batch("ALTER TABLE gone_messages ADD COLUMN sender TEXT NOT NULL DEFAULT ''");
         // A kind's messages, newest first, without reading the whole archive:
         // the sticker and GIF panels ask for theirs each time they open.
         let _ =
@@ -2535,10 +2539,17 @@ impl Store {
         // Deleted before it came: for us, not kept; for everyone, kept as
         // the line in its place.
         if hints.has_gone {
+            // Not when somebody else than its sender said so.
             let gone: Option<Option<String>> = self
                 .db
-                .prepare_cached("SELECT text FROM gone_messages WHERE chat = ?1 AND id = ?2")?
-                .query_row(params![message.chat, message.id], |row| row.get(0))
+                .prepare_cached(
+                    "SELECT text FROM gone_messages WHERE chat = ?1 AND id = ?2
+                     AND (sender = '' OR (sender = ?3 AND NOT ?4))",
+                )?
+                .query_row(
+                    params![message.chat, message.id, message.sender, message.from_me],
+                    |row| row.get(0),
+                )
                 .optional()?;
             if let Some(None) = gone {
                 return Ok(false);
@@ -4894,10 +4905,13 @@ impl Store {
 
     /// A message deleted: for everyone (`text`, the line in its place) or
     /// for us (`None`). Kept, so that it can't come back (see `add_message`).
-    pub fn mark_gone(&self, chat: &str, id: &str, text: Option<&str>) -> Result<()> {
+    /// `sender`: who it has to be from for that, empty for anyone.
+    pub fn mark_gone(&self, chat: &str, id: &str, text: Option<&str>, sender: &str) -> Result<()> {
         self.db.execute(
-            "INSERT OR REPLACE INTO gone_messages (chat, id, text) VALUES (?1, ?2, ?3)",
-            params![chat, id, text],
+            "INSERT INTO gone_messages (chat, id, text, sender) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (chat, id) DO UPDATE SET text = excluded.text, sender = excluded.sender
+             WHERE excluded.sender = '' OR gone_messages.sender <> ''",
+            params![chat, id, text, sender],
         )?;
         Ok(())
     }
@@ -5978,12 +5992,17 @@ mod tests {
             ..Message::default()
         };
         // Deleted for us (on the phone) before it came: not kept.
-        store.mark_gone(chat, "a", None).unwrap();
+        store.mark_gone(chat, "a", None, "").unwrap();
         assert!(!store.add_message(&message("a")).unwrap());
         assert!(store.message(chat, "a").is_none());
         // Deleted for everyone before it came: kept as the line in its place.
         store
-            .mark_gone(chat, "b", Some("This message was deleted"))
+            .mark_gone(
+                chat,
+                "b",
+                Some("This message was deleted"),
+                "5@s.whatsapp.net",
+            )
             .unwrap();
         assert!(store.add_message(&message("b")).unwrap());
         let b = store.message(chat, "b").unwrap();
@@ -6001,7 +6020,16 @@ mod tests {
                 "5@s.whatsapp.net"
             )
         );
-        // Others come as they are.
+        // Others come as they are, and so does one somebody else said to be
+        // deleted.
+        store
+            .mark_gone(
+                chat,
+                "c",
+                Some("This message was deleted"),
+                "6@s.whatsapp.net",
+            )
+            .unwrap();
         assert!(store.add_message(&message("c")).unwrap());
         assert_eq!(store.message(chat, "c").unwrap().text, "free money");
         // Deleting reports whether it was here.
@@ -6143,7 +6171,7 @@ mod tests {
         let store = Store::open(Path::new(":memory:")).unwrap();
         let chat = "1@s.whatsapp.net";
         store.mark_star(chat, "m1", true).unwrap();
-        store.mark_gone(chat, "m2", None).unwrap();
+        store.mark_gone(chat, "m2", None, "").unwrap();
         store.clear().unwrap();
         // After logout/clear, a newly added message is neither pre-starred nor blocked as gone.
         let m1 = Message {

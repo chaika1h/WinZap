@@ -3,6 +3,16 @@
 
 use super::*;
 
+/// Who deleted a message for everyone.
+#[derive(Clone, Copy)]
+pub(super) enum Deleter<'a> {
+    Us,
+    /// A group's admin, as WhatsApp itself says.
+    Admin,
+    /// Somebody who can delete what they wrote themselves.
+    Sender(&'a str),
+}
+
 impl Engine {
     /// What WhatsApp needs to find a message again: its chat, its author
     /// in a group (or status), and whether it is ours.
@@ -45,7 +55,9 @@ impl Engine {
                 actions.unstar_message(&target).await
             };
             if let Err(error) = result {
-                let _ = inputs.send(Input::Error(format!("Couldn't star or unstar the message: {error}")));
+                let _ = inputs.send(Input::Error(format!(
+                    "Couldn't star or unstar the message: {error}"
+                )));
             }
         });
     }
@@ -71,7 +83,9 @@ impl Engine {
                 return;
             };
             if let Err(error) = client.keep_message(&target, kept).await {
-                let _ = inputs.send(Input::Error(format!("Couldn't keep or unkeep the message: {error}")));
+                let _ = inputs.send(Input::Error(format!(
+                    "Couldn't keep or unkeep the message: {error}"
+                )));
             }
         });
     }
@@ -189,7 +203,9 @@ impl Engine {
                 None => client.unpin_message(&target).await,
             };
             if let Err(error) = result {
-                let _ = inputs.send(Input::Error(format!("Couldn't pin or unpin the message: {error}")));
+                let _ = inputs.send(Input::Error(format!(
+                    "Couldn't pin or unpin the message: {error}"
+                )));
             }
         });
     }
@@ -354,17 +370,22 @@ impl Engine {
         });
     }
 
-    /// A message deleted for everyone: by us, its sender, or a group's
-    /// admin (`by_admin`). One not here yet is kept from coming as it was.
-    pub(super) fn revoked(&mut self, chat: &str, id: &str, ours: bool, by_admin: bool) {
-        let text = if ours {
-            "You deleted this message"
-        } else if by_admin {
-            "This message was deleted by an admin"
-        } else {
-            "This message was deleted"
+    /// A message deleted for everyone. One not here yet is kept from coming as
+    /// it was. Somebody deleting what another wrote, which WhatsApp's own apps
+    /// don't, deletes nothing.
+    pub(super) fn revoked(&mut self, chat: &str, id: &str, by: Deleter) {
+        let (text, sender) = match by {
+            Deleter::Us => ("You deleted this message", ""),
+            Deleter::Admin => ("This message was deleted by an admin", ""),
+            Deleter::Sender(sender) => ("This message was deleted", sender),
         };
-        let _ = self.store.mark_gone(chat, id, Some(text));
+        if !sender.is_empty()
+            && let Ok(Some(original)) = self.store.original(chat, id)
+            && (original.from_me || (original.sender != sender && !original.sender.is_empty()))
+        {
+            return;
+        }
+        let _ = self.store.mark_gone(chat, id, Some(text), sender);
         if let Ok(true) = self.store.revoke(chat, id, text) {
             self.emit.emit(&Event::Revoked { chat, id, text });
             if self.store.pinned_message(chat).as_deref() == Some(id) {
@@ -378,7 +399,7 @@ impl Engine {
     /// A message deleted for us (here, or on the phone: its Delete for
     /// me): it goes, and can't come back later from the history.
     pub(super) fn deleted_for_me(&mut self, chat: &str, id: &str) {
-        let _ = self.store.mark_gone(chat, id, None);
+        let _ = self.store.mark_gone(chat, id, None, "");
         if let Ok(true) = self.store.delete_message(chat, id) {
             self.emit.emit(&Event::Deleted { chat, id });
             if self.store.pinned_message(chat).as_deref() == Some(id) {
@@ -397,7 +418,8 @@ impl Engine {
             return;
         };
         if everyone {
-            self.revoked(&chat, &id, from_me, !from_me);
+            let by = if from_me { Deleter::Us } else { Deleter::Admin };
+            self.revoked(&chat, &id, by);
         } else {
             self.deleted_for_me(&chat, &id);
         }
@@ -426,7 +448,9 @@ impl Engine {
                     .map(|e| e.to_string())
             };
             if let Some(error) = error {
-                let _ = inputs.send(Input::Error(format!("Couldn't delete the message: {error}")));
+                let _ = inputs.send(Input::Error(format!(
+                    "Couldn't delete the message: {error}"
+                )));
             }
         });
     }
