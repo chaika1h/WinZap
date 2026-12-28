@@ -355,15 +355,25 @@ public sealed partial class MainWindow
     private Border? _typingPill;
     private StackPanel? _typingAvatars;
     private StackPanel? _typingWave;
-    private FontIcon? _typingMicIcon;
+    private StackPanel? _typingSound;
     private TextBlock? _typingLabel;
     private readonly List<Microsoft.UI.Xaml.Shapes.Ellipse> _typingWaveDots = [];
     private readonly List<(string Id, PersonPicture Picture)> _typingAvatarControls = [];
     private Microsoft.UI.Xaml.Media.Animation.Storyboard? _typingDots;
-    private Microsoft.UI.Xaml.Media.Animation.Storyboard? _typingMicPulse;
+    private Microsoft.UI.Xaml.Media.Animation.Storyboard? _typingSounds;
     private Microsoft.UI.Xaml.Media.Animation.Storyboard? _typingSlide;
     private bool _typingShown;
     private bool _typingRecordingMode;
+
+    /// <summary>How high each of the bars is, one moment after the other, in
+    /// no order that is seen: speech, where the dots are a wave.</summary>
+    private static readonly double[][] TypingSoundHeights =
+    [
+        [0.35, 0.7, 0.45, 0.9, 0.5, 0.3, 0.6, 0.4],
+        [0.8, 0.4, 1, 0.55, 0.75, 1, 0.45, 0.65],
+        [0.5, 0.95, 0.6, 0.35, 1, 0.6, 0.85, 0.3],
+        [0.3, 0.55, 0.8, 0.5, 0.3, 0.75, 0.4, 0.6],
+    ];
 
     private static Brush? AccentTypingBrush() =>
         Res<Brush>("AccentTextFillColorPrimaryBrush") ?? Res<Brush>("AccentFillColorDefaultBrush");
@@ -457,27 +467,37 @@ public sealed partial class MainWindow
             _typingDots.Children.Add(yWave);
         }
 
-        _typingMicIcon = new FontIcon
+        // A sound's bars, for somebody who records.
+        _typingSound = new StackPanel
         {
-            Glyph = "\uE720",
-            FontSize = 12,
-            Foreground = accent,
+            Orientation = Orientation.Horizontal,
+            Spacing = 2,
             VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(1, 0, 1, 0),
             Visibility = Visibility.Collapsed,
         };
-        var micFade = new Microsoft.UI.Xaml.Media.Animation.DoubleAnimation
+        _typingSounds = new Microsoft.UI.Xaml.Media.Animation.Storyboard
         {
-            From = 0.45,
-            To = 1.0,
-            Duration = TimeSpan.FromMilliseconds(650),
-            AutoReverse = true,
             RepeatBehavior = Microsoft.UI.Xaml.Media.Animation.RepeatBehavior.Forever,
-            EasingFunction = new Microsoft.UI.Xaml.Media.Animation.SineEase { EasingMode = Microsoft.UI.Xaml.Media.Animation.EasingMode.EaseInOut },
         };
-        Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTarget(micFade, _typingMicIcon);
-        Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(micFade, "Opacity");
-        _typingMicPulse = new Microsoft.UI.Xaml.Media.Animation.Storyboard();
-        _typingMicPulse.Children.Add(micFade);
+        foreach (double[] heights in TypingSoundHeights)
+        {
+            // Without motion they stand as they begin.
+            var height = new ScaleTransform { ScaleY = heights[0] };
+            _typingSound.Children.Add(new Microsoft.UI.Xaml.Shapes.Rectangle
+            {
+                // Whole, as the space between is: all are as wide on the screen.
+                Width = 2,
+                Height = 13,
+                RadiusX = 1,
+                RadiusY = 1,
+                Fill = accent,
+                RenderTransform = height,
+                RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5),
+            });
+            // And back to where it began, for the next round.
+            _typingSounds.Children.Add(Motion.Along(height, "ScaleY", heights.Append(heights[0]), 150));
+        }
 
         _typingLabel = new TextBlock
         {
@@ -494,7 +514,7 @@ public sealed partial class MainWindow
             Orientation = Orientation.Horizontal,
             Spacing = 7,
             VerticalAlignment = VerticalAlignment.Center,
-            Children = { _typingAvatars, _typingWave, _typingMicIcon, _typingLabel },
+            Children = { _typingAvatars, _typingWave, _typingSound, _typingLabel },
         };
         var typingShadow = new ThemeShadow();
         typingShadow.Receivers.Add(MessageList);
@@ -529,9 +549,9 @@ public sealed partial class MainWindow
             {
                 dot.Fill = nextAccent;
             }
-            if (_typingMicIcon is not null)
+            foreach (Microsoft.UI.Xaml.Shapes.Rectangle bar in _typingSound.Children.OfType<Microsoft.UI.Xaml.Shapes.Rectangle>())
             {
-                _typingMicIcon.Foreground = nextAccent;
+                bar.Fill = nextAccent;
             }
             if (_typingPill is not null)
             {
@@ -547,7 +567,7 @@ public sealed partial class MainWindow
     /// the room itself (TakeTypingRoom).</param>
     private void UpdateTypingBarForOpenChat(bool animate, bool arrived = false)
     {
-        if (_typingBar is null || _typingPill is null || _typingLabel is null || _typingWave is null || _typingMicIcon is null)
+        if (_typingBar is null || _typingPill is null || _typingLabel is null || _typingWave is null || _typingSound is null)
         {
             return;
         }
@@ -573,7 +593,7 @@ public sealed partial class MainWindow
         bool recordingOnly = entries.All(entry => entry.State == "recording");
         _typingRecordingMode = recordingOnly;
         _typingWave.Visibility = recordingOnly ? Visibility.Collapsed : Visibility.Visible;
-        _typingMicIcon.Visibility = recordingOnly ? Visibility.Visible : Visibility.Collapsed;
+        _typingSound.Visibility = recordingOnly ? Visibility.Visible : Visibility.Collapsed;
 
         SyncTypingAvatars(_open.IsGroup ? entries : []);
 
@@ -583,11 +603,14 @@ public sealed partial class MainWindow
             if (recordingOnly)
             {
                 _typingDots?.Stop();
-                _typingMicPulse?.Begin();
+                if (Motion.Enabled)
+                {
+                    _typingSounds?.Begin();
+                }
             }
             else
             {
-                _typingMicPulse?.Stop();
+                _typingSounds?.Stop();
                 _typingDots?.Begin();
             }
         }
@@ -683,11 +706,14 @@ public sealed partial class MainWindow
             if (_typingRecordingMode)
             {
                 _typingDots?.Stop();
-                _typingMicPulse?.Begin();
+                if (Motion.Enabled)
+                {
+                    _typingSounds?.Begin();
+                }
             }
             else
             {
-                _typingMicPulse?.Stop();
+                _typingSounds?.Stop();
                 _typingDots?.Begin();
             }
         }
@@ -701,7 +727,7 @@ public sealed partial class MainWindow
             {
                 _typingBar.Visibility = Visibility.Collapsed;
                 _typingDots?.Stop();
-                _typingMicPulse?.Stop();
+                _typingSounds?.Stop();
             }
             return;
         }
@@ -739,7 +765,7 @@ public sealed partial class MainWindow
                 {
                     _typingBar.Visibility = Visibility.Collapsed;
                     _typingDots?.Stop();
-                    _typingMicPulse?.Stop();
+                    _typingSounds?.Stop();
                 }
             }
         };
