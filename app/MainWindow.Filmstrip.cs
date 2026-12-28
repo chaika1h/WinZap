@@ -1,26 +1,35 @@
 using System.ComponentModel;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 
 namespace WinZap;
 
 /// <summary>
-/// The viewer's filmstrip: a rounded tile for each photo and video, in a
-/// floating Fluent 2 card, the one showing framed in the accent. A chat's
-/// history can be long, so a tile is only its place until it comes near
-/// the part in view: then it gets what it shows, and its picture, a few
-/// at a time and from the middle out, so the photo on the stage and the
-/// viewer's motion are not kept waiting for them. The older photos that join
-/// it leave the tiles it has as they are.
+/// The viewer's filmstrip, in the middle of the line under the photo: a small
+/// tile for each photo and video, the one showing opened out to its own shape
+/// and always in the middle. A chat's history can be long, so a tile is only
+/// its place until it comes near the part in view: then it gets what it
+/// shows, and its picture, a few at a time and from the middle out, so the
+/// photo on the stage and the viewer's motion are not kept waiting for them.
+/// The older photos that join it leave the tiles it has as they are.
 /// </summary>
 public sealed partial class MainWindow
 {
-    /// <summary>A filmstrip tile's side, and from one tile's start to the next.</summary>
-    private const double FilmTile = 64;
+    /// <summary>A tile's height and width; the one showing is wider, as its
+    /// photo is. And from one tile's start to the next.</summary>
+    private const double FilmTall = 44, FilmNarrow = 34, FilmWidest = 78;
     private const double FilmGap = 4;
-    private const double FilmStride = FilmTile + FilmGap;
+    private const double FilmStride = FilmNarrow + FilmGap;
+
+    /// <summary>How long it takes from one to another, and how near the
+    /// strip's ends its tiles begin to fade.</summary>
+    private const double FilmMs = 380, FilmFades = 44;
+
+    /// <summary>A tile's picture when it isn't the one showing.</summary>
+    private const double FilmDim = 0.62;
 
     /// <summary>The width a tile's photo is decoded at.</summary>
     private const int FilmPixels = 144;
@@ -33,21 +42,26 @@ public sealed partial class MainWindow
     {
         public ViewerItem Item { get; } = item;
         public int Index { get; set; }
-        public Border Frame { get; } = new() { Width = FilmTile, Height = FilmTile };
+        public Border Frame { get; } = new() { Width = FilmNarrow, Height = FilmTall };
+        /// <summary>What is in it, dimmed while it isn't the one showing.</summary>
+        public Border? Inside { get; set; }
         /// <summary>Null while the tile is only its place.</summary>
         public Image? Picture { get; set; }
         /// <summary>The file its picture is of, once it is the photo's own.</summary>
         public string File { get; set; } = "";
         /// <summary>Its tick, shown while selecting (ViewerSelect).</summary>
         public Border? Mark { get; set; }
-        public FontIcon? Tick { get; set; }
+        public FrameworkElement? Tick { get; set; }
+        /// <summary>It answers the pointer: once, however often it is filled.</summary>
+        public bool Wired { get; set; }
         /// <summary>Stops listening to its bubble.</summary>
         public Action? Unwatch { get; set; }
     }
 
     private StackPanel _filmstrip = null!;
     private ScrollViewer _filmstripScroll = null!;
-    private Border _filmstripCard = null!;
+    /// <summary>Round the strip: unseen until the strip is in its place.</summary>
+    private Grid _filmstripCard = null!;
     /// <summary>One for each of the viewer's items, in their order.</summary>
     private readonly List<FilmstripTile> _filmTiles = [];
     private FilmstripTile? _filmHovered;
@@ -55,12 +69,17 @@ public sealed partial class MainWindow
     /// joined it: it had shown the few the chat has loaded, then grown.</summary>
     private bool _filmstripWaiting;
     private DispatcherQueueTimer? _filmstripWait;
+    /// <summary>Those that show something: near the part in view.</summary>
+    private readonly HashSet<FilmstripTile> _filmFilled = [];
+    /// <summary>How far from the part in view a tile keeps its picture.</summary>
+    private const int FilmKept = 60;
+    private FilmstripTile? _filmMarked;
     /// <summary>Tiles' photos are decoded this many at a time.</summary>
     private readonly SemaphoreSlim _filmDecoding = new(3);
 
-    private Border BuildFilmstripCard()
+    private Grid BuildFilmstrip()
     {
-        _filmstrip = new StackPanel { Orientation = Orientation.Horizontal, Spacing = FilmGap, Padding = new Thickness(2) };
+        _filmstrip = new StackPanel { Orientation = Orientation.Horizontal, Spacing = FilmGap, VerticalAlignment = VerticalAlignment.Center };
         _filmstripScroll = new ScrollViewer
         {
             Content = _filmstrip,
@@ -68,7 +87,6 @@ public sealed partial class MainWindow
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
             HorizontalScrollMode = ScrollMode.Enabled,
             VerticalScrollMode = ScrollMode.Disabled,
-            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
         };
         _filmstripScroll.PointerWheelChanged += (_, args) =>
         {
@@ -76,35 +94,48 @@ public sealed partial class MainWindow
             if (delta != 0)
             {
                 args.Handled = true;
+                EndFilm();
                 _filmstripScroll.ChangeView(_filmstripScroll.HorizontalOffset - delta * 0.75, null, null, false);
             }
         };
+        _filmstrip.PointerPressed += (_, _) => EndFilm();
         // Tiles filled as they come into view; the chat's older photos
         // asked for as the strip nears its start.
         _filmstripScroll.ViewChanged += (_, _) =>
         {
-            if (_filmstripWaiting)
+            if (_filmstripWaiting || !_viewerOpen)
             {
                 return;
             }
             LoadFilmstripNear(_filmstripScroll.HorizontalOffset);
-            if (_filmstripScroll.HorizontalOffset < FilmStride * 4)
+            FadeFilmEnds(_filmstripScroll.HorizontalOffset);
+            if (_filmstripScroll.HorizontalOffset - _filmstrip.Padding.Left < FilmStride * 4)
             {
                 AskOlderViewerHistory();
             }
         };
-        _filmstripScroll.SizeChanged += (_, _) =>
+        _filmstripScroll.SizeChanged += (_, _) => DispatcherQueue.TryEnqueue(() =>
         {
-            if (!_filmstripWaiting)
+            if (!_filmstripWaiting && _viewerOpen)
             {
-                LoadFilmstripNear(_filmstripScroll.HorizontalOffset);
+                PadFilmstrip();
+                LoadFilmstripNear(CenterFilmstrip(animate: false));
             }
-        };
-        _filmstripCard = FloatingCard(_filmstripScroll, 12);
-        _filmstripCard.Padding = new Thickness(8, 6, 8, 6);
-        _filmstripCard.HorizontalAlignment = HorizontalAlignment.Center;
-        _filmstripCard.Margin = new Thickness(16, 4, 16, 14);
+        });
+        _filmstripCard = new Grid { Children = { _filmstripScroll } };
         return _filmstripCard;
+    }
+
+    /// <summary>Half of the strip clear at each end, so that the first and the
+    /// last one get to its middle too.</summary>
+    private void PadFilmstrip()
+    {
+        double half = Math.Round(_filmstripScroll.ActualWidth / 2);
+        if (_filmstrip.Padding.Left != half)
+        {
+            _filmstrip.Padding = new Thickness(half, 0, half, 0);
+        }
+        _filmstripScroll.UpdateLayout();
     }
 
     // --- opening ----------------------------------------------------------------
@@ -152,7 +183,9 @@ public sealed partial class MainWindow
             return;
         }
         _filmstripScroll.UpdateLayout();
+        PadFilmstrip();
         LoadFilmstripNear(CenterFilmstrip(animate: false));
+        FadeFilmEnds(_filmTo);
         Motion.FadeIn(_filmstripCard);
     }
 
@@ -165,8 +198,12 @@ public sealed partial class MainWindow
         {
             tile.Unwatch?.Invoke();
         }
+        EndFilm();
+        _filmChanging.Clear();
         _filmTiles.Clear();
+        _filmFilled.Clear();
         _filmHovered = null;
+        _filmMarked = null;
         _filmstrip.Children.Clear();
         ForgetTiles("viewer");
     }
@@ -232,9 +269,15 @@ public sealed partial class MainWindow
             SettleFilmstrip();
             return;
         }
+        bool moving = _filmMoving;
+        EndFilm();
         double offset = _filmstripScroll.HorizontalOffset + before * FilmStride;
         _filmstripCard.Visibility = _viewerItems.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
         _filmstripScroll.UpdateLayout();
+        if (moving)
+        {
+            offset = CenterFilmstrip(animate: false);
+        }
         _filmstripScroll.ChangeView(offset, null, null, true);
         LoadFilmstripNear(offset);
     }
@@ -258,6 +301,14 @@ public sealed partial class MainWindow
                 FillNear(middle - away);
             }
         }
+        // A long way through a long history: those far back are let go.
+        if (_filmFilled.Count > last - first + 2 * FilmKept)
+        {
+            foreach (FilmstripTile far in _filmFilled.Where(tile => tile.Index < first - FilmKept || tile.Index > last + FilmKept).ToList())
+            {
+                EmptyFilmstripTile(far);
+            }
+        }
         void FillNear(int index)
         {
             if (index >= first && index <= last && _filmTiles[index].Picture is null)
@@ -267,31 +318,67 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>What a tile shows: its picture, a video's length in a compact
-    /// corner pill, the tick while selecting, and its frame.</summary>
+    /// <summary>Only its place again.</summary>
+    private void EmptyFilmstripTile(FilmstripTile tile)
+    {
+        _filmFilled.Remove(tile);
+        if (tile.Inside is Border inside)
+        {
+            Motion.Cancel(inside);
+        }
+        tile.Frame.Child = null;
+        (tile.Picture, tile.Inside, tile.Mark, tile.Tick, tile.File) = (null, null, null, null, "");
+    }
+
+    /// <summary>What a tile shows: its picture, a video's sign, the tick while
+    /// selecting, and the edge of a ticked one.</summary>
     private void FillFilmstripTile(FilmstripTile tile)
     {
         ViewerItem item = tile.Item;
-        var image = new Image { Stretch = Stretch.UniformToFill };
+        _filmFilled.Add(tile);
+        var image = new Image { Stretch = Stretch.UniformToFill, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         tile.Picture = image;
-        var inside = new Grid();
-        inside.Children.Add(image);
+        var inside = new Grid { Children = { image } };
         if (item.Kind is "video" or "audio")
         {
-            inside.Children.Add(FilmstripPill(item));
+            inside.Children.Add(new Border
+            {
+                Width = 22,
+                Height = 22,
+                CornerRadius = new CornerRadius(11),
+                Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0x80, 0, 0, 0)),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                IsHitTestVisible = false,
+                Child = FluentIcons.Make(item.Kind == "video" ? FluentIcons.Play : FluentIcons.Audio, 12, new SolidColorBrush(Microsoft.UI.Colors.White)),
+            });
         }
-        inside.Children.Add(FilmstripTick(tile));
-        Border frame = tile.Frame;
-        frame.Padding = new Thickness(2);
-        frame.CornerRadius = new CornerRadius(9);
-        frame.BorderThickness = new Thickness(2);
-        frame.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
-        frame.Child = new Border
+        tile.Inside = new Border
         {
-            CornerRadius = new CornerRadius(6),
+            CornerRadius = new CornerRadius(7),
             Background = Res<Brush>("SubtleFillColorSecondaryBrush"),
             Child = inside,
         };
+        tile.Frame.Child = new Grid { Children = { tile.Inside, FilmstripTick(tile) } };
+        WireFilmstripTile(tile);
+        PaintFilmstripFrame(tile, atOnce: true);
+        PaintFilmstripTick(tile);
+        LoadFilmstripTile(tile);
+    }
+
+    private void WireFilmstripTile(FilmstripTile tile)
+    {
+        if (tile.Wired)
+        {
+            return;
+        }
+        tile.Wired = true;
+        Border frame = tile.Frame;
+        frame.CornerRadius = new CornerRadius(8);
+        frame.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        // Pointed at, it lifts a little.
+        frame.TranslationTransition = new Vector3Transition { Duration = TimeSpan.FromMilliseconds(Motion.Fast) };
+        AutomationProperties.SetName(frame, tile.Item.Kind == "video" ? Strings.T("Video") : Strings.T("Photo"));
         Cursors.Clickable(frame);
         frame.PointerEntered += (_, _) =>
         {
@@ -314,45 +401,10 @@ public sealed partial class MainWindow
             {
                 TogglePicked(tile.Index);
             }
-            _viewerIndex = tile.Index;
-            ShowViewerItem();
-        };
-        PaintFilmstripFrame(tile);
-        PaintFilmstripTick(tile);
-        LoadFilmstripTile(tile);
-    }
-
-    private static Border FilmstripPill(ViewerItem item)
-    {
-        var white = new SolidColorBrush(Microsoft.UI.Colors.White);
-        var content = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 3,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        content.Children.Add(FluentIcons.Make(item.Kind == "video" ? FluentIcons.Video : FluentIcons.Audio, 11, white));
-        if (item.Duration > 0)
-        {
-            content.Children.Add(new TextBlock
+            if (tile.Index != _viewerIndex)
             {
-                Text = Format.Duration(item.Duration),
-                FontSize = 10,
-                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-                Foreground = white,
-                VerticalAlignment = VerticalAlignment.Center,
-            });
-        }
-        return new Border
-        {
-            Margin = new Thickness(3),
-            Padding = new Thickness(4, 1, 5, 2),
-            CornerRadius = new CornerRadius(4),
-            HorizontalAlignment = HorizontalAlignment.Left,
-            VerticalAlignment = VerticalAlignment.Bottom,
-            Background = new SolidColorBrush(Microsoft.UI.ColorHelper.FromArgb(0xB8, 0x10, 0x10, 0x10)),
-            IsHitTestVisible = false,
-            Child = content,
+                GoToViewerItem(tile.Index);
+            }
         };
     }
 
@@ -479,28 +531,40 @@ public sealed partial class MainWindow
 
     // --- the one showing --------------------------------------------------------
 
-    private void PaintFilmstripFrame(FilmstripTile? tile)
+    private void PaintFilmstripFrame(FilmstripTile? tile, bool atOnce = false)
     {
-        // One that is only its place has no frame to paint.
-        if (tile?.Picture is null)
+        // One that is only its place has nothing to paint.
+        if (tile?.Inside is not Border inside)
         {
             return;
         }
-        tile.Frame.BorderBrush = tile.Index == _viewerIndex
-            ? Res<Brush>("AccentFillColorDefaultBrush")
-            : ReferenceEquals(tile, _filmHovered)
-                ? Res<Brush>("ControlStrongStrokeColorDefaultBrush") ?? Res<Brush>("TextFillColorTertiaryBrush")
-                : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        bool hovered = ReferenceEquals(tile, _filmHovered), picked = _viewerSelecting && _viewerPicked.Contains(tile.Item);
+        double seen = tile.Index == _viewerIndex || hovered || _viewerSelecting ? 1 : FilmDim;
+        if (atOnce)
+        {
+            inside.Opacity = seen;
+        }
+        else if (inside.Opacity != seen)
+        {
+            Motion.Fade(inside, seen, Motion.Fast, Motion.EasyEase);
+        }
+        tile.Frame.Translation = new System.Numerics.Vector3(0, hovered && Motion.Enabled ? -3 : 0, 0);
+        tile.Frame.BorderThickness = new Thickness(picked ? 2 : 0);
+        tile.Frame.BorderBrush = picked ? Theme.Brush("AccentFillColorDefaultBrush") : null;
     }
 
-    /// <summary>The one showing framed in the accent (and with
-    /// <paramref name="bringIntoView"/>, brought to the middle).</summary>
+    /// <summary>The one showing bright (and with
+    /// <paramref name="bringIntoView"/>, opened out in the middle).</summary>
     private void MarkFilmstrip(bool bringIntoView = true)
     {
-        foreach (FilmstripTile tile in _filmTiles)
+        // Only the one it was and the one it is: there can be thousands.
+        FilmstripTile? was = _filmMarked;
+        _filmMarked = _viewerIndex < _filmTiles.Count ? _filmTiles[_viewerIndex] : null;
+        if (!ReferenceEquals(was, _filmMarked))
         {
-            PaintFilmstripFrame(tile);
+            PaintFilmstripFrame(was);
         }
+        PaintFilmstripFrame(_filmMarked);
         // Not while it waits to be seen: SettleFilmstrip puts it in its place.
         if (bringIntoView && !_filmstripWaiting)
         {
@@ -508,13 +572,108 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>The one showing brought to the strip's middle, or as near
-    /// as the strip goes. Where the strip will be.</summary>
+    // --- from one to another ------------------------------------------------------
+
+    /// <summary>The tiles on their way to another width: the one opened out,
+    /// and those that were.</summary>
+    private readonly List<(FilmstripTile Tile, double From, double To)> _filmChanging = [];
+    private double _filmFrom, _filmTo;
+    private long _filmSince;
+    private bool _filmMoving;
+
+    private static double FilmWidth(ViewerItem item) =>
+        item.Width > 0 && item.Height > 0 ? Math.Clamp(Math.Round(FilmTall * item.Width / item.Height), FilmTall, FilmWidest) : FilmTall;
+
+    /// <summary>The one showing opened out and brought to the strip's middle,
+    /// the last one closed: both with each frame, so that neither pulls the
+    /// strip away from the other. Returns where the strip will be.</summary>
     private double CenterFilmstrip(bool animate)
     {
-        double middle = _filmstrip.Padding.Left + _viewerIndex * FilmStride + FilmTile / 2;
-        double offset = Math.Clamp(middle - _filmstripScroll.ViewportWidth / 2, 0, Math.Max(0, _filmstripScroll.ScrollableWidth));
-        _filmstripScroll.ChangeView(offset, null, null, !animate);
-        return offset;
+        if (_viewerIndex >= _filmTiles.Count)
+        {
+            return _filmstripScroll.HorizontalOffset;
+        }
+        FilmstripTile showing = _filmTiles[_viewerIndex];
+        List<FilmstripTile> others = _filmChanging.Select(change => change.Tile).Where(tile => !ReferenceEquals(tile, showing)).ToList();
+        _filmChanging.Clear();
+        foreach (FilmstripTile tile in others.Where(tile => tile.Frame.Width != FilmNarrow))
+        {
+            _filmChanging.Add((tile, tile.Frame.Width, FilmNarrow));
+        }
+        double wide = FilmWidth(showing.Item);
+        _filmChanging.Add((showing, showing.Frame.Width, wide));
+        _filmFrom = _filmstripScroll.HorizontalOffset;
+        _filmTo = Math.Max(0, _filmstrip.Padding.Left + (_viewerIndex * FilmStride) + (wide / 2) - (_filmstripScroll.ActualWidth / 2));
+        if (!animate || !Motion.Enabled)
+        {
+            EndFilm();
+            PutFilm(1);
+            return _filmTo;
+        }
+        _filmSince = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (!_filmMoving)
+        {
+            _filmMoving = true;
+            CompositionTarget.Rendering += FilmFrame;
+        }
+        return _filmTo;
+    }
+
+    private void FilmFrame(object? sender, object args)
+    {
+        double moment = System.Diagnostics.Stopwatch.GetElapsedTime(_filmSince).TotalMilliseconds / FilmMs;
+        if (moment >= 1)
+        {
+            EndFilm();
+            PutFilm(1);
+            return;
+        }
+        PutFilm(Motion.At(Motion.DecelerateMax, moment));
+    }
+
+    private void PutFilm(double along)
+    {
+        foreach ((FilmstripTile tile, double from, double to) in _filmChanging)
+        {
+            tile.Frame.Width = from + ((to - from) * along);
+        }
+        if (along >= 1)
+        {
+            // As wide as it gets, before it is told how far to go.
+            _filmstripScroll.UpdateLayout();
+        }
+        _filmstripScroll.ChangeView(_filmFrom + ((_filmTo - _filmFrom) * along), null, null, true);
+    }
+
+    /// <summary>The strip is moved by something else now: the widths are what
+    /// they were to be.</summary>
+    private void EndFilm()
+    {
+        if (!_filmMoving)
+        {
+            return;
+        }
+        _filmMoving = false;
+        CompositionTarget.Rendering -= FilmFrame;
+        foreach ((FilmstripTile tile, _, double to) in _filmChanging)
+        {
+            tile.Frame.Width = to;
+        }
+    }
+
+    /// <summary>The strip's tiles fade towards its ends.</summary>
+    private void FadeFilmEnds(double offset)
+    {
+        double wide = _filmstripScroll.ActualWidth;
+        int first = Math.Max(0, (int)Math.Floor((offset - _filmstrip.Padding.Left) / FilmStride) - 2);
+        int last = Math.Min(_filmTiles.Count - 1, first + (int)Math.Ceiling(wide / FilmStride) + 4);
+        for (int index = first; index <= last; index++)
+        {
+            Border frame = _filmTiles[index].Frame;
+            // The one opened out pushes those after it on.
+            double pushed = index > _viewerIndex && _viewerIndex < _filmTiles.Count ? _filmTiles[_viewerIndex].Frame.Width - FilmNarrow : 0;
+            double middle = _filmstrip.Padding.Left + (index * FilmStride) + pushed + (frame.Width / 2) - offset;
+            frame.Opacity = Math.Clamp(Math.Min(middle, wide - middle) / FilmFades, 0, 1);
+        }
     }
 }

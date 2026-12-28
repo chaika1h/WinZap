@@ -46,7 +46,35 @@ internal static class InfoGlow
         {
             return made;
         }
-        byte[]? pixels = await Task.Run(() => DrawAsync(path));
+        byte[]? pixels = await Task.Run(async () =>
+        {
+            try
+            {
+                return await DrawAsync(await File.ReadAllBytesAsync(path), Fade);
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        });
+        return pixels is null ? null : Keep(key, pixels);
+    }
+
+    /// <summary>How much of the window's own ground a photo's light leaves,
+    /// and how light or dark it may be at most, for the words on it.</summary>
+    private const float Behindness = 0.4f, LightestInDark = 120, DarkestInLight = 165;
+
+    /// <summary>A photo's light over a whole window, behind it: the same all
+    /// the way down, and in either theme no nearer to the words' own colour
+    /// than they can be read on. Null when Windows can't read the picture.</summary>
+    public static async Task<WriteableBitmap?> Behind(string name, byte[] picture, bool dark)
+    {
+        string key = $"{(dark ? "dark" : "light")}|{name}";
+        if (Made.TryGetValue(key, out WriteableBitmap? made))
+        {
+            return made;
+        }
+        byte[]? pixels = await Task.Run(() => DrawAsync(picture, (light, across, round) => Even(light, across, round, dark)));
         return pixels is null ? null : Keep(key, pixels);
     }
 
@@ -127,12 +155,13 @@ internal static class InfoGlow
         Order.Clear();
     }
 
-    private static async Task<byte[]?> DrawAsync(string path)
+    /// <param name="paint">What is made of the blurred picture's colours.</param>
+    private static async Task<byte[]?> DrawAsync(byte[] file, Func<float[], int, int, byte[]> paint)
     {
         try
         {
             using var stream = new InMemoryRandomAccessStream();
-            await stream.WriteAsync((await File.ReadAllBytesAsync(path)).AsBuffer());
+            await stream.WriteAsync(file.AsBuffer());
             stream.Seek(0);
             BitmapDecoder decoder = await BitmapDecoder.CreateAsync(stream);
             // Over all of it, the picture's middle.
@@ -160,12 +189,34 @@ internal static class InfoGlow
                 }
             }
             PictureGlow.Soften(light, new float[light.Length], across, down, Channels, Reach);
-            return Fade(light, across, Round);
+            return paint(light, across, Round);
         }
         catch (Exception)
         {
             return null;
         }
+    }
+
+    /// <summary>The middle of it, livelier, the same amount of it all over.</summary>
+    private static byte[] Even(float[] light, int across, int round, bool dark)
+    {
+        var pixels = new byte[Wide * Tall * 4];
+        for (int y = 0; y < Tall; y++)
+        {
+            for (int x = 0; x < Wide; x++)
+            {
+                int from = (((y + round) * across) + x + round) * Channels, to = ((y * Wide) + x) * 4;
+                float grey = (0.0722f * light[from]) + (0.7152f * light[from + 1]) + (0.2126f * light[from + 2]);
+                float wanted = dark ? Math.Min(grey, LightestInDark) : Math.Max(grey, DarkestInLight);
+                for (int channel = 0; channel < Channels; channel++)
+                {
+                    float value = Math.Clamp(wanted + ((light[from + channel] - grey) * Lively), 0, 255);
+                    pixels[to + channel] = (byte)((value * Behindness) + 0.5f);
+                }
+                pixels[to + 3] = (byte)((255 * Behindness) + 0.5f);
+            }
+        }
+        return pixels;
     }
 
     /// <summary>The middle of it, livelier, and less of it the lower.</summary>

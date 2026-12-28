@@ -41,8 +41,9 @@ public sealed partial class MainWindow
             get => Message?.Picture ?? _preview;
             set => _preview = value;
         }
-        public int Width { get; init; }
-        public int Height { get; init; }
+        /// <summary>Its size: as the message says, or its file, once read.</summary>
+        public int Width { get; set; }
+        public int Height { get; set; }
         public string Path { get; set; } = "";
         public MessageItem? Message { get; init; }
         /// <summary>When it was sent: the filmstrip is in this order.</summary>
@@ -61,7 +62,6 @@ public sealed partial class MainWindow
     private TextBlock _viewerTitle = null!;
     private TextBlock _viewerTime = null!;
     private TextBlock _viewerCaption = null!;
-    private TextBlock _viewerStatus = null!;
     private Border _viewerFailed = null!;
     private Border _viewerFailedIcon = null!;
     /// <summary>What needs the file itself: copy it, save it, open it elsewhere.</summary>
@@ -69,7 +69,16 @@ public sealed partial class MainWindow
     private TextBlock _viewerFailedTitle = null!;
     private TextBlock _viewerFailedBody = null!;
     private Button _viewerRetry = null!;
+    /// <summary>On while the one showing waits for its file.</summary>
     private ProgressRing _viewerRing = null!;
+    private Border _viewerWait = null!;
+    private TextBlock _viewerPercent = null!;
+    /// <summary>The part of the stage kept for what shows, where a video, the
+    /// wait and what went wrong stand in the middle.</summary>
+    private Grid _viewerRoom = null!;
+    /// <summary>The last picture over the new one for a moment, as it clears.</summary>
+    private Image _viewerVeil = null!;
+    private Canvas _viewerMarks = null!;
     private ScrollViewer _viewerZoom = null!;
     /// <summary>What takes the photo closer, a part of the way each frame.</summary>
     private ZoomGlide _viewerGlide = null!;
@@ -88,6 +97,10 @@ public sealed partial class MainWindow
     private int _viewerIndex;
     private bool _viewerOpen;
 
+    /// <summary>The window's title bar, which the viewer leaves as it is.</summary>
+    private const double ViewerTitleHigh = 40;
+    private const int ViewerCaptionLines = 4;
+
     private void BuildViewer()
     {
         _viewer = new Grid
@@ -97,70 +110,44 @@ public sealed partial class MainWindow
             // shines through while _nav is hidden behind it.
             Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
         };
-        // The title bar's height, then the photo up to it: who and when, and
-        // what to do, float over it on cards (ViewerChrome).
-        _viewer.RowDefinitions.Add(new RowDefinition { Height = new GridLength(40) });
+        _viewer.RowDefinitions.Add(new RowDefinition { Height = new GridLength(ViewerTitleHigh) });
         _viewer.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        _viewer.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        _viewer.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Grid light = BuildViewerLight();
+        Grid.SetRowSpan(light, 2);
+        _viewer.Children.Add(light);
 
-        // Top left: who sent it and when. Top right: what to do with it.
-        var bar = new Grid { ColumnSpacing = 2 };
-        var who = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, VerticalAlignment = VerticalAlignment.Center };
-        _viewerPicture = new PersonPicture { Width = 32, Height = 32 };
-        var names = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        _viewerTitle = new TextBlock { Style = Res<Style>("BodyStrongTextBlockStyle") };
-        _viewerTime = new TextBlock { Style = Res<Style>("CaptionTextBlockStyle"), Foreground = Res<Brush>("TextFillColorSecondaryBrush") };
-        names.Children.Add(_viewerTitle);
-        names.Children.Add(_viewerTime);
-        who.Children.Add(_viewerPicture);
-        who.Children.Add(names);
-        int column = 0;
-        void Action(string icon, string tip, Action action, bool needsMessage)
-        {
-            bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            Button button = AddViewerButton(bar, column++, icon, tip, action);
-            if (needsMessage)
-            {
-                _viewerMessageActions.Add(button);
-            }
-        }
-        Action(FluentIcons.ToChat, Strings.T("Go to message"), ShowViewerInChat, false);
-        _viewerGoTo = (Button)bar.Children[^1];
-        Action(FluentIcons.Reply, Strings.T("Reply"), ReplyFromViewer, true);
-        Action(FluentIcons.Forward, Strings.T("Forward"), () => _ = ForwardFromViewerAsync(), true);
-        Action(FluentIcons.Emoji, Strings.T("React"), () => { }, true);
-        _viewerMessageActions[^1].Flyout = ReactFlyout(() =>
-            _viewerItems.Count > 0 && _viewerItems[_viewerIndex].Message is MessageItem message && CanReact(message) ? message : null);
-        Action(FluentIcons.ScanText, Strings.T("Copy text from image"), () => _ = ExtractViewerTextAsync(), false);
-        _viewerOcr = (Button)bar.Children[^1];
-        Action(FluentIcons.Copy, Strings.T("Copy"), () => _ = CopyViewerAsync(), false);
-        _viewerFileActions.Add((Button)bar.Children[^1]);
-        Action(FluentIcons.Download, Strings.T("Save as"), () => _ = SaveViewerAsync(), false);
-        _viewerFileActions.Add((Button)bar.Children[^1]);
-        Action(FluentIcons.Outside, Strings.T("Open with another app"), () => _ = OpenViewerExternallyAsync(), false);
-        _viewerFileActions.Add((Button)bar.Children[^1]);
-        // Ticking several in the filmstrip, to forward, star, save or delete.
-        Action(FluentIcons.Multiselect, Strings.T("Select"), StartViewerSelect, true);
-        bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        _viewerClose = AddViewerButton(bar, column, FluentIcons.Dismiss, Strings.T("Close (Esc)"), CloseViewer);
-        _viewerActionBar = bar;
-        // The actions, or in their place while selecting, the selection's.
-        _viewerWhoCard = ViewerCard(who, WhoPadding, HorizontalAlignment.Left);
-        _viewerActionsCard = ViewerCard(new Grid { Children = { bar, BuildViewerSelectBar() } }, new Thickness(4), HorizontalAlignment.Right);
-
-        // Middle: the photo, the player, or the download in progress.
-        _viewerStage = new Grid { Padding = new Thickness(88, 8, 88, 8) };
-        Grid.SetRow(_viewerStage, 1);
+        // The stage: the photo, the player, or the download in progress. The
+        // photo's view is all of it, so that one zoomed in fills the window;
+        // whole, its margins keep it clear of the line and the arrows.
+        _viewerStage = new Grid();
         _viewerImage = new Image { Stretch = Stretch.Uniform };
+        _viewerVeil = new Image { Stretch = Stretch.Uniform, IsHitTestVisible = false };
+        _viewerMarks = new Canvas();
+        _viewerFrame = new Grid
+        {
+            RenderTransform = _viewerMove,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                new Border
+                {
+                    CornerRadius = new CornerRadius(ViewerCorner),
+                    Shadow = new ThemeShadow(),
+                    Translation = new System.Numerics.Vector3(0, 0, 32),
+                    Child = new Grid { Children = { _viewerImage, _viewerVeil } },
+                },
+                _viewerMarks,
+            },
+        };
         _viewerZoom = new ScrollViewer
         {
-            Content = _viewerImage,
+            Content = _viewerFrame,
             ZoomMode = ZoomMode.Enabled,
             MinZoomFactor = 1,
             MaxZoomFactor = 8,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
             HorizontalScrollMode = ScrollMode.Auto,
             VerticalScrollMode = ScrollMode.Auto,
         };
@@ -170,7 +157,7 @@ public sealed partial class MainWindow
             ZoomViewerAt(args.GetPosition(_viewerZoom), _viewerZoom.ZoomFactor > 1.01f ? 1 : ZoomGlide.Tapped);
         _viewerZoom.SizeChanged += (_, _) =>
         {
-            FitViewerImage();
+            FitViewer();
             SharpenPhoto();
         };
         // The wheel zooms, around the pointer, as in WhatsApp: gliding
@@ -186,21 +173,10 @@ public sealed partial class MainWindow
             }
         };
         WatchViewerMouse();
-        Grid videoHost = BuildVideoPlayer();
-        _viewerStage.SizeChanged += (_, _) => FitPlayer();
-        _viewerRing = new ProgressRing { IsActive = false, Width = 48, Height = 48, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        _viewerStatus = new TextBlock
-        {
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 96, 0, 0),
-            Foreground = Res<Brush>("TextFillColorSecondaryBrush"),
-        };
+        _viewerRoom = new Grid { Children = { BuildVideoPlayer(), BuildViewerWait(), BuildViewerFailed() } };
         _viewerStage.Children.Add(_viewerZoom);
-        _viewerStage.Children.Add(videoHost);
-        _viewerStage.Children.Add(_viewerRing);
-        _viewerStage.Children.Add(_viewerStatus);
-        _viewerStage.Children.Add(BuildViewerFailed());
+        _viewerStage.Children.Add(_viewerRoom);
+        _viewerStage.Children.Add(BuildViewerGhost());
         // A click beside the photo or video goes back to the chat.
         _viewerStage.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
         _viewerStage.Tapped += (_, args) =>
@@ -223,32 +199,36 @@ public sealed partial class MainWindow
                 ShowViewerContextMenu(args.GetPosition(_viewerStage));
             }
         };
-        _viewer.Children.Add(_viewerStage);
-        _viewerPrevious = Arrow(FluentIcons.ChevronLeft, Strings.T("Previous (Left arrow)"), HorizontalAlignment.Left, VirtualKey.Left, () => StepViewer(-1));
-        _viewerNext = Arrow(FluentIcons.ChevronRight, Strings.T("Next (Right arrow)"), HorizontalAlignment.Right, VirtualKey.Right, () => StepViewer(1));
-        Grid.SetRow(_viewerPrevious, 1);
-        Grid.SetRow(_viewerNext, 1);
-        _viewer.Children.Add(_viewerPrevious);
-        _viewer.Children.Add(_viewerNext);
-        Grid.SetRow(_viewerWhoCard, 1);
-        Grid.SetRow(_viewerActionsCard, 1);
-        _viewer.Children.Add(_viewerWhoCard);
-        _viewer.Children.Add(_viewerActionsCard);
 
-        // The caption, then the filmstrip of the chat's media floating in an acrylic card.
         _viewerCaption = new TextBlock
         {
+            FontSize = 14.5,
             HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Bottom,
             TextAlignment = TextAlignment.Center,
             TextWrapping = TextWrapping.Wrap,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            MaxLines = ViewerCaptionLines,
             MaxWidth = 720,
-            Margin = new Thickness(16, 4, 16, 4),
+            Margin = new Thickness(20, 0, 20, ViewerLineUnder + ViewerLineHigh + 6),
         };
-        Grid.SetRow(_viewerCaption, 2);
-        _viewer.Children.Add(_viewerCaption);
-        BuildFilmstripCard();
-        Grid.SetRow(_filmstripCard, 3);
-        _viewer.Children.Add(_filmstripCard);
+        // A long one is cut short, and all there at a click.
+        _viewerCaption.Tapped += (_, _) =>
+        {
+            _viewerCaption.MaxLines = _viewerCaption.MaxLines == 0 ? ViewerCaptionLines : 0;
+            FitViewer();
+        };
+        _viewerBefore = ViewerArrow(FluentIcons.ChevronLeft, Strings.T("Previous (Left arrow)"), HorizontalAlignment.Left, VirtualKey.Left, -1);
+        _viewerAfter = ViewerArrow(FluentIcons.ChevronRight, Strings.T("Next (Right arrow)"), HorizontalAlignment.Right, VirtualKey.Right, 1);
+        _viewerClose = ViewerKey(FluentIcons.Dismiss, Strings.T("Close (Esc)"), CloseViewer);
+        _viewerShut = new ViewerPart(_viewerClose, ViewerKeySize, HorizontalAlignment.Right);
+        _viewerShut.View.VerticalAlignment = VerticalAlignment.Top;
+        _viewerShut.View.Margin = new Thickness(0, 8, 20, 0);
+        foreach (FrameworkElement part in new FrameworkElement[] { _viewerStage, _viewerCaption, _viewerBefore.View, _viewerAfter.View, _viewerShut.View, BuildViewerLine() })
+        {
+            Grid.SetRow(part, 1);
+            _viewer.Children.Add(part);
+        }
         WatchViewerChrome();
         if (!_viewerThemeHooked)
         {
@@ -257,7 +237,7 @@ public sealed partial class MainWindow
             {
                 if (_viewerOpen)
                 {
-                    MarkFilmstrip(bringIntoView: false);
+                    LightViewer(_viewerItems[_viewerIndex]);
                 }
             };
         }
@@ -267,27 +247,117 @@ public sealed partial class MainWindow
         Root.Children.Add(_viewer);
     }
 
-    private Button Arrow(string icon, string tip, HorizontalAlignment side, VirtualKey key, Action action)
+    /// <summary>What shows, and what stands beside it, in the space the
+    /// window and the caption leave.</summary>
+    private void FitViewer()
     {
-        var button = new Button
+        if (_viewer.Visibility != Visibility.Visible || _viewerItems.Count == 0)
         {
-            Content = FluentIcons.Sign(icon, 20),
-            Width = 44,
-            Height = 44,
-            CornerRadius = new CornerRadius(22),
-            Background = Res<Brush>("AcrylicInAppFillColorDefaultBrush") ?? Res<Brush>("CardBackgroundFillColorDefaultBrush"),
-            BorderBrush = Res<Brush>("CardStrokeColorDefaultBrush"),
-            BorderThickness = new Thickness(1),
-            // As far in as the cards and the filmstrip.
-            Margin = new Thickness(16, 0, 16, 0),
-            HorizontalAlignment = side,
+            return;
+        }
+        Windows.Foundation.Rect space = ViewerSpace;
+        double under = Math.Max(0, Root.ActualHeight - ViewerTitleHigh - space.Y - space.Height);
+        _viewerRoom.Margin = new Thickness(space.X, space.Y, space.X, under);
+        _viewerFrame.Margin = new Thickness(0, space.Y, 0, under);
+        foreach (ViewerPart arrow in new[] { _viewerBefore, _viewerAfter })
+        {
+            arrow.View.VerticalAlignment = VerticalAlignment.Top;
+            arrow.View.Margin = new Thickness(space.X < ViewerAside ? 8 : 18, Math.Max(0, space.Y + space.Height / 2 - 24), space.X < ViewerAside ? 8 : 18, 0);
+            arrow.OnPhoto(space.X < ViewerAside);
+        }
+        FitViewerLine(Root.ActualWidth);
+        FitViewerImage();
+        FitPlayer();
+    }
+
+    // --- waiting for the file -----------------------------------------------------
+
+    private Border BuildViewerWait()
+    {
+        var white = new SolidColorBrush(Microsoft.UI.Colors.White);
+        _viewerRing = new ProgressRing
+        {
+            IsActive = false,
+            Width = 68,
+            Height = 68,
+            Foreground = white,
+            Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)),
+        };
+        _viewerPercent = new TextBlock
+        {
+            FontSize = 14,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            Foreground = white,
+            HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        ToolTipService.SetToolTip(button, tip);
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, tip);
-        button.KeyboardAccelerators.Add(new KeyboardAccelerator { Key = key });
-        button.Click += (_, _) => action();
-        return button;
+        Microsoft.UI.Xaml.Documents.Typography.SetNumeralAlignment(_viewerPercent, FontNumeralAlignment.Tabular);
+        _viewerWait = new Border
+        {
+            Width = 78,
+            Height = 78,
+            CornerRadius = new CornerRadius(39),
+            Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0xA6, 0x14, 0x12, 0x12)),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false,
+            Visibility = Visibility.Collapsed,
+            RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5),
+            RenderTransform = new ScaleTransform(),
+            Child = new Grid { Children = { _viewerRing, _viewerPercent } },
+        };
+        return _viewerWait;
+    }
+
+    /// <summary>How far its file is; below 0, not known yet.</summary>
+    private void ShowViewerWait(int percent)
+    {
+        if (_viewerWait.Visibility != Visibility.Visible || !_viewerRing.IsActive)
+        {
+            Motion.Cancel(_viewerWait);
+            _viewerWait.Opacity = 1;
+            _viewerWait.Visibility = Visibility.Visible;
+        }
+        _viewerRing.IsActive = true;
+        _viewerRing.Maximum = 100;
+        _viewerRing.IsIndeterminate = percent < 0;
+        _viewerRing.Value = Math.Max(0, percent);
+        _viewerPercent.Text = percent < 0 ? "" : Strings.F($"{percent}%");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_viewerWait, percent < 0 ? Strings.T("Downloading…") : Strings.F($"Downloading… {percent}%"));
+    }
+
+    /// <summary>Its file is here: the ring is let go, larger, as the photo
+    /// clears under it. Or it isn't waited for any more, and just goes.</summary>
+    private void EndViewerWait(bool here)
+    {
+        bool waited = _viewerRing.IsActive;
+        _viewerRing.IsActive = false;
+        if (_viewerWait.Visibility != Visibility.Visible)
+        {
+            return;
+        }
+        if (!here || !waited || !Motion.Enabled)
+        {
+            Motion.Cancel(_viewerWait);
+            _viewerWait.Visibility = Visibility.Collapsed;
+            return;
+        }
+        _viewerPercent.Text = Strings.F($"{100}%");
+        _viewerWait.Opacity = 0;
+        var gone = new Storyboard();
+        foreach (string axis in new[] { "ScaleX", "ScaleY" })
+        {
+            gone.Children.Add(Motion.Tween(_viewerWait.RenderTransform, axis, 1, 1.35, Motion.Slower, Motion.DecelerateMid));
+        }
+        gone.Children.Add(Motion.Tween(_viewerWait, "Opacity", 1, 0, Motion.Slow, Motion.EasyEase));
+        gone.Completed += (_, _) =>
+        {
+            if (!_viewerRing.IsActive)
+            {
+                _viewerWait.Visibility = Visibility.Collapsed;
+            }
+        };
+        Motion.Play(_viewerWait, gone);
     }
 
     // --- opening ---------------------------------------------------------------
@@ -337,9 +407,8 @@ public sealed partial class MainWindow
         ShowViewer();
     }
 
-    /// <summary>The viewer, on the item at its index. Where it ends is set
-    /// first and its motion let go once it is laid out (Motion.Play), with
-    /// the chat's behind it: begun before, most of it passed unseen.</summary>
+    /// <summary>The viewer, on the item at its index: out of its bubble
+    /// (FlyIn), as the chat goes behind it.</summary>
     private void ShowViewer(bool preservePlayback = false, bool history = false)
     {
         if (_viewerItems.Count == 0)
@@ -351,24 +420,18 @@ public sealed partial class MainWindow
             ClosePip(stop: true);
         }
         HideReactBar();
-        OpenFilmstrip(history);
-        ShowViewerItem(preservePlayback);
         _viewerOpen = true;
         _viewer.IsHitTestVisible = true;
         _viewer.Visibility = Visibility.Visible;
-        _viewer.Opacity = 1;
-        SyncMicaOverlayBackdrop(fadeMs: 160);
-        var scale = new ScaleTransform();
-        _viewerStage.RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5);
-        _viewerStage.RenderTransform = scale;
-        var storyboard = new Storyboard();
-        storyboard.Children.Add(Motion.Tween(_viewer, "Opacity", 0, 1, Motion.Fast, Motion.DecelerateMin));
-        storyboard.Children.Add(Motion.Tween(scale, "ScaleX", 0.94, 1, Motion.Gentle, Motion.DecelerateMax));
-        storyboard.Children.Add(Motion.Tween(scale, "ScaleY", 0.94, 1, Motion.Gentle, Motion.DecelerateMax));
-        Motion.Play(_viewer, storyboard);
+        Motion.Cancel(_viewer);
+        ResetViewerChrome();
+        OpenFilmstrip(history);
+        ShowViewerItem(preservePlayback);
+        SyncMicaOverlayBackdrop(fadeMs: Motion.Normal);
+        FlyIn();
         // Out of the message box behind, so the arrow keys step through media.
         _viewerClose.Focus(FocusState.Programmatic);
-        // Its cards shown, then over a photo or video gone after a rest.
+        // Its line shown, then over a photo or video gone after a rest.
         ViewerActivity();
     }
 
@@ -376,45 +439,38 @@ public sealed partial class MainWindow
 
     private void CloseViewer(bool keepPlaying)
     {
-        if (_viewer.Visibility != Visibility.Visible)
+        // Not again while it is on its way out.
+        if (!_viewerOpen)
         {
             return;
         }
-        bool wasVideo = _videoHost.Visibility == Visibility.Visible;
         EndViewerSelect(animate: false);
-        ResetViewerChrome();
+        EndViewerText();
         StopViewerHistory();
+        _viewerChromeTimer?.Stop();
+        ViewerItem closing = _viewerItems[_viewerIndex];
+        // Played on in its small window, it is gone from here.
+        (ImageSource Picture, Windows.Foundation.Rect Place)? leaving = keepPlaying ? null : ViewerLeaving();
+        Windows.Foundation.Rect? bubble = leaving is null || _viewerBackToMedia ? null : BubblePlace(closing, PhotoPlace(closing));
         if (!keepPlaying)
         {
             StopPlayer();
         }
         HideVideoHost();
         // Closed while it waited for the file: not left turning unseen.
-        _viewerRing.IsActive = false;
+        EndViewerWait(here: false);
+        FollowViewerReaction(null);
         _viewerOpen = false;
         _viewer.IsHitTestVisible = false;
-        if (wasVideo)
+        SyncMicaOverlayBackdrop(fadeMs: Motion.Normal);
+        FlyOut(leaving, bubble, () =>
         {
-            // MediaPlayerElement renders on a DirectComposition SwapChain that punches a
-            // rectangular hole through _nav while fading out; collapsing immediately avoids
-            // both the punch-through rectangle and any empty Mica frame.
-            Motion.Cancel(_viewer);
-            _viewer.Visibility = Visibility.Collapsed;
-            ReleaseViewer();
-            SyncMicaOverlayBackdrop();
-        }
-        else
-        {
-            SyncMicaOverlayBackdrop(fadeMs: 150);
-            Motion.Fade(_viewer, 0, Motion.Fast, Motion.DecelerateMin, () =>
+            if (!_viewerOpen)
             {
-                if (!_viewerOpen)
-                {
-                    _viewer.Visibility = Visibility.Collapsed;
-                    ReleaseViewer();
-                }
-            });
-        }
+                _viewer.Visibility = Visibility.Collapsed;
+                ReleaseViewer();
+            }
+        });
         // Opened from the Media window: back to it.
         if (_viewerBackToMedia)
         {
@@ -427,17 +483,19 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>Closed and gone from sight: its photo and the filmstrip's
-    /// pictures are not kept.</summary>
+    /// <summary>Closed and gone from sight: its photo, its light and the
+    /// filmstrip's pictures are not kept.</summary>
     private void ReleaseViewer()
     {
         ClearPhoto();
+        _photosBeside.Clear();
+        DropViewerLight();
         ClearFilmstrip();
     }
 
     private void StepViewer(int step)
     {
-        if (_viewer.Visibility != Visibility.Visible)
+        if (!_viewerOpen)
         {
             return;
         }
@@ -446,8 +504,7 @@ public sealed partial class MainWindow
         {
             return;
         }
-        _viewerIndex = next;
-        ShowViewerItem();
+        GoToViewerItem(next);
     }
 
     /// <summary>Links whose full preview picture was asked for, by message.</summary>
@@ -508,8 +565,8 @@ public sealed partial class MainWindow
 
     private void UpdateViewerArrows()
     {
-        _viewerPrevious.Visibility = _viewerIndex > 0 ? Visibility.Visible : Visibility.Collapsed;
-        _viewerNext.Visibility = _viewerIndex < _viewerItems.Count - 1 ? Visibility.Visible : Visibility.Collapsed;
+        _viewerBefore.View.Visibility = _viewerIndex > 0 ? Visibility.Visible : Visibility.Collapsed;
+        _viewerAfter.View.Visibility = _viewerIndex < _viewerItems.Count - 1 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void ShowViewerItem(bool preservePlayback = false)
@@ -535,13 +592,15 @@ public sealed partial class MainWindow
         {
             action.Visibility = item.Message is null ? Visibility.Collapsed : Visibility.Visible;
         }
-        // From the open chat (its bubbles, or its media gallery): its message is there to go to.
-        _viewerGoTo.Visibility = item.Id.Length > 0 && (_open?.Id == item.Chat || _viewerBackToMedia) ? Visibility.Visible : Visibility.Collapsed;
+        FollowViewerReaction(item.Message);
         _viewerCaption.Text = item.Caption;
+        _viewerCaption.MaxLines = ViewerCaptionLines;
         _viewerCaption.Visibility = item.Caption.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        EndViewerText();
+        FitViewer();
         UpdateViewerArrows();
         MarkFilmstrip();
-        _viewerStatus.Text = "";
+        LightViewer(item);
         _viewerFailed.Visibility = Visibility.Collapsed;
         bool ready = item.Path.Length > 0 && File.Exists(item.Path);
         _viewerOcr.Visibility = item.Kind == "image" && ready ? Visibility.Visible : Visibility.Collapsed;
@@ -549,19 +608,13 @@ public sealed partial class MainWindow
         {
             action.Visibility = Visibility.Visible;
         }
-        _viewerRing.IsActive = !ready;
-        _viewerRing.Visibility = ready ? Visibility.Collapsed : Visibility.Visible;
         if (!ready)
         {
             // The preview while the file downloads.
             item.Message?.LoadVisuals();
             ShowPhoto(item, ready: false);
             HideVideoHost();
-            int known = item.Message is { IsDownloading: true, DownloadPercent: >= 0 } ? item.Message.DownloadPercent : -1;
-            _viewerRing.Maximum = 100;
-            _viewerRing.IsIndeterminate = known < 0;
-            _viewerRing.Value = Math.Max(0, known);
-            _viewerStatus.Text = known < 0 ? Strings.T("Downloading…") : Strings.F($"Downloading… {known}%");
+            ShowViewerWait(item.Message is { IsDownloading: true, DownloadPercent: >= 0 } ? item.Message.DownloadPercent : -1);
             if (item.Message is not null)
             {
                 item.Message.FileState = Strings.T("Downloading…");
@@ -571,6 +624,8 @@ public sealed partial class MainWindow
             Engine.GetMedia(item.Chat, item.Id);
             return;
         }
+        // Waited for, or another one gone to meanwhile.
+        EndViewerWait(here: ReferenceEquals(_photo, item));
         if (item.Kind == "image")
         {
             HideVideoHost();
@@ -583,6 +638,7 @@ public sealed partial class MainWindow
             // Its poster until it plays.
             item.Message?.LoadVisuals();
             StartViewerMedia(item, preservePlayback);
+            ReadyPhotosBeside(_photoTurn);
         }
     }
 
@@ -592,6 +648,7 @@ public sealed partial class MainWindow
         for (; node is not null && !ReferenceEquals(node, _viewerStage); node = VisualTreeHelper.GetParent(node))
         {
             if (ReferenceEquals(node, _viewerImage)
+                || ReferenceEquals(node, _viewerMarks)
                 || ReferenceEquals(node, _viewerFailed)
                 || ReferenceEquals(node, _videoFrame)
                 || ReferenceEquals(node, _videoAudioCard)
@@ -642,7 +699,7 @@ public sealed partial class MainWindow
             }
             // The photo follows the pointer: dragged left, it shows more of its right.
             Windows.Foundation.Point at = args.GetCurrentPoint(_viewerZoom).Position;
-            _viewerZoom.ChangeView(Math.Max(0, _panFromX - (at.X - from.X)), Math.Max(0, _panFromY - (at.Y - from.Y)), null, true);
+            _viewerZoom.ChangeView(Math.Max(0, _panFromX - (at.X - from.X)), WithinPhoto(_panFromY - (at.Y - from.Y), _viewerZoom.ZoomFactor), null, true);
             args.Handled = true;
         };
         void EndPan()
@@ -661,6 +718,7 @@ public sealed partial class MainWindow
                 _panCursor = zoomed;
                 Cursors.Move(_viewerImage, zoomed);
             }
+            SyncViewerNear();
             SharpenPhoto();
         };
         // The keyboard's zoom: +, - (or the keypad's), and 0 for the whole photo.
@@ -677,14 +735,13 @@ public sealed partial class MainWindow
             };
             _viewer.KeyboardAccelerators.Add(accelerator);
         }
-        Windows.Foundation.Point Middle() => new(_viewerZoom.ViewportWidth / 2, _viewerZoom.ViewportHeight / 2);
-        void Step(double by) => ZoomViewerBy(Middle(), by);
+        void Step(double by) => ZoomViewerBy(ViewerMiddle, by);
         Key(VirtualKey.Add, () => Step(ZoomGlide.Step));
         Key((VirtualKey)187 /* = and + */, () => Step(ZoomGlide.Step));
         Key(VirtualKey.Subtract, () => Step(1 / ZoomGlide.Step));
         Key((VirtualKey)189 /* - */, () => Step(1 / ZoomGlide.Step));
-        Key(VirtualKey.Number0, () => ZoomViewerAt(Middle(), 1));
-        Key(VirtualKey.NumberPad0, () => ZoomViewerAt(Middle(), 1));
+        Key(VirtualKey.Number0, () => ZoomViewerAt(ViewerMiddle, 1));
+        Key(VirtualKey.NumberPad0, () => ZoomViewerAt(ViewerMiddle, 1));
 
         // Ctrl+C copies the current photo or media file when no dialog or text box owns focus.
         var copyKey = new KeyboardAccelerator { Key = VirtualKey.C, Modifiers = VirtualKeyModifiers.Control };
@@ -733,8 +790,20 @@ public sealed partial class MainWindow
 
     private (double Width, double Height) ViewerRoom => (_viewerZoom.ViewportWidth, _viewerZoom.ViewportHeight);
 
-    /// <summary>The photo's size when all of it is seen.</summary>
-    private (double Width, double Height) ViewerPhotoSize => (_viewerImage.ActualWidth, _viewerImage.ActualHeight);
+    /// <summary>The photo's size when all of it is seen, with what is kept
+    /// clear over and under it, which grows as it does.</summary>
+    private (double Width, double Height) ViewerPhotoSize =>
+        (_viewerFrame.ActualWidth, _viewerFrame.ActualHeight + _viewerFrame.Margin.Top + _viewerFrame.Margin.Bottom);
+
+    /// <summary>An offset that shows no more over or under a zoomed photo than
+    /// was clear of it whole.</summary>
+    private double WithinPhoto(double y, double scale)
+    {
+        Thickness clear = _viewerFrame.Margin;
+        double first = clear.Top * (scale - 1);
+        double last = (ViewerPhotoSize.Height * scale) - ViewerRoom.Height - (clear.Bottom * (scale - 1));
+        return last > first ? Math.Clamp(y, first, last) : Math.Max(0, y);
+    }
 
     /// <summary>Where the photo stands now, from the view's own numbers.</summary>
     private ZoomSpot ViewerSpot()
@@ -756,14 +825,16 @@ public sealed partial class MainWindow
         bool whole = spot == ZoomSpot.Whole;
         double x = whole ? 0 : (((ViewerPhotoSize.Width * spot.Scale) - ViewerRoom.Width) / 2) - spot.X;
         double y = whole ? 0 : (((ViewerPhotoSize.Height * spot.Scale) - ViewerRoom.Height) / 2) - spot.Y;
-        _viewerZoom.ChangeView(Math.Max(0, x), Math.Max(0, y), (float)spot.Scale, disableAnimation: true);
+        _viewerZoom.ChangeView(Math.Max(0, x), whole ? 0 : WithinPhoto(y, spot.Scale), (float)spot.Scale, disableAnimation: true);
     }
 
-    /// <summary>The photo fills the stage at zoom 1.</summary>
+    /// <summary>The photo in its space, whole.</summary>
     private void FitViewerImage()
     {
-        _viewerImage.MaxWidth = Math.Max(1, _viewerZoom.ViewportWidth);
-        _viewerImage.MaxHeight = Math.Max(1, _viewerZoom.ViewportHeight);
+        Windows.Foundation.Rect place = PhotoPlace(_photo);
+        _viewerFrame.Width = place.Width;
+        _viewerFrame.Height = place.Height;
+        PlaceViewerMarks();
     }
 
     /// <summary>The player at the video's shape, as large as the stage
@@ -775,13 +846,14 @@ public sealed partial class MainWindow
             return;
         }
         ViewerItem item = _viewerItems[_viewerIndex];
-        double room = Math.Max(1, _viewerStage.ActualWidth - _viewerStage.Padding.Left - _viewerStage.Padding.Right);
+        Windows.Foundation.Rect space = ViewerSpace;
+        double room = space.Width;
         if (item.Kind == "audio")
         {
             FitVideoBar(room, null);
             return;
         }
-        double height = Math.Max(1, _viewerStage.ActualHeight - _viewerStage.Padding.Top - _viewerStage.Padding.Bottom);
+        double height = space.Height;
         // The size the video says it has, else what the message said.
         double width = _player.PlaybackSession.NaturalVideoWidth;
         double tall = _player.PlaybackSession.NaturalVideoHeight;
@@ -826,7 +898,7 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>Updates the viewer's progress ring and caption while its file downloads.</summary>
+    /// <summary>The viewer's ring goes on as its file downloads.</summary>
     private void ViewerDownloading(string chat, string id, int percent)
     {
         if (_viewer.Visibility != Visibility.Visible || _viewerItems.Count == 0)
@@ -838,11 +910,7 @@ public sealed partial class MainWindow
         {
             return;
         }
-        int clamped = Math.Clamp(percent, 0, 99);
-        _viewerRing.Maximum = 100;
-        _viewerRing.IsIndeterminate = false;
-        _viewerRing.Value = clamped;
-        _viewerStatus.Text = Strings.F($"Downloading… {clamped}%");
+        ShowViewerWait(Math.Clamp(percent, 0, 99));
     }
 
     /// <summary>A file arrived: the viewer shows it if it waits for it.</summary>
@@ -858,7 +926,7 @@ public sealed partial class MainWindow
                 {
                     PreviewChanged(index);
                 }
-                if (index == _viewerIndex && _viewer.Visibility == Visibility.Visible)
+                if (index == _viewerIndex && _viewerOpen)
                 {
                     ShowViewerItem();
                 }
@@ -870,15 +938,7 @@ public sealed partial class MainWindow
     /// preview with why, and Try again when a later try can bring it.</summary>
     private Border BuildViewerFailed()
     {
-        _viewerFailedIcon = new Border
-        {
-            Width = 56,
-            Height = 56,
-            CornerRadius = new CornerRadius(28),
-            Margin = new Thickness(0, 0, 0, 4),
-            HorizontalAlignment = HorizontalAlignment.Center,
-            Background = Res<Brush>("SubtleFillColorSecondaryBrush"),
-        };
+        _viewerFailedIcon = new Border { Margin = new Thickness(0, 0, 0, 4), HorizontalAlignment = HorizontalAlignment.Center };
         _viewerFailedTitle = new TextBlock
         {
             Style = Res<Style>("SubtitleTextBlockStyle"),
@@ -912,7 +972,7 @@ public sealed partial class MainWindow
             MaxWidth = 420,
             Margin = new Thickness(24),
             Padding = new Thickness(32, 28, 32, 28),
-            CornerRadius = new CornerRadius(8),
+            CornerRadius = new CornerRadius(16),
             BorderThickness = new Thickness(1),
             BorderBrush = Res<Brush>("SurfaceStrokeColorDefaultBrush"),
             Background = Res<Brush>("AcrylicInAppFillColorDefaultBrush") ?? Res<Brush>("SolidBackgroundFillColorBaseBrush"),
@@ -926,7 +986,7 @@ public sealed partial class MainWindow
 
     private void ViewerMediaFailed(string chat, string id, string why)
     {
-        if (_viewer.Visibility != Visibility.Visible || _viewerItems.Count == 0)
+        if (!_viewerOpen || _viewerItems.Count == 0)
         {
             return;
         }
@@ -935,9 +995,7 @@ public sealed partial class MainWindow
         {
             return;
         }
-        _viewerRing.IsActive = false;
-        _viewerRing.Visibility = Visibility.Collapsed;
-        _viewerStatus.Text = "";
+        EndViewerWait(here: false);
         (string title, string body) = UnavailableWords(why, item.Kind, item.SenderId.Length == 0, item.Title.Split(" • ")[0]);
         _viewerFailedTitle.Text = title;
         _viewerFailedBody.Text = body;
@@ -951,6 +1009,7 @@ public sealed partial class MainWindow
         }
         _viewerRetry.Visibility = why is "offline" or "phone" ? Visibility.Visible : Visibility.Collapsed;
         _viewerFailed.Visibility = Visibility.Visible;
+        Motion.SlideUp(_viewerFailed, 14, Motion.Gentle);
     }
 
     /// <summary>Why a photo, video or file didn't download, and what can be
@@ -983,7 +1042,6 @@ public sealed partial class MainWindow
 
     // --- the message's actions --------------------------------------------------
 
-    private Button _viewerGoTo = null!;
 
     /// <summary>Go to message: the viewer closes and the chat shows the
     /// message, tinted, loading the stretch around it when it isn't loaded.</summary>
@@ -1074,7 +1132,7 @@ public sealed partial class MainWindow
         Add(FluentIcons.Share, Strings.T("Share"), () => _ = ShareViewerAsync(), ready);
         Add(FluentIcons.Outside, Strings.T("Open with"), () => _ = OpenViewerWithAsync(), ready);
 
-        bool hasGoTo = item.Id.Length > 0 && (_open?.Id == item.Chat || _viewerBackToMedia);
+        bool hasGoTo = ViewerCanGoTo(item);
         bool hasMessage = item.Message is not null;
         if (hasGoTo || hasMessage)
         {
@@ -1160,6 +1218,7 @@ public sealed partial class MainWindow
         if (target is not null)
         {
             File.Copy(item.Path, target.Path, overwrite: true);
+            TickViewerSave();
         }
     }
 
@@ -1185,172 +1244,6 @@ public sealed partial class MainWindow
             StopPlayer();
             await OpenFile(item.Path);
         }
-    }
-
-    private async Task ExtractViewerTextAsync()
-    {
-        if (_ocrBusy || _viewerItems.Count == 0)
-        {
-            return;
-        }
-        ViewerItem item = _viewerItems[_viewerIndex];
-        if (item.Kind != "image" || item.Path.Length == 0 || !File.Exists(item.Path))
-        {
-            return;
-        }
-
-        _ocrBusy = true;
-        _viewerOcr.IsEnabled = false;
-        try
-        {
-            IReadOnlyList<Windows.Globalization.Language> available = OcrEngine.AvailableRecognizerLanguages;
-            OcrEngine? engine = OcrEngine.TryCreateFromUserProfileLanguages();
-            if (engine is null && available.Count > 0)
-            {
-                engine = OcrEngine.TryCreateFromLanguage(available[0]);
-            }
-            if (engine is null)
-            {
-                Toast(Strings.T("No Windows OCR language pack installed"), ToastKind.Error);
-                return;
-            }
-
-            string text = await RecognizeImageTextAsync(item.Path, engine);
-            if (string.IsNullOrWhiteSpace(text))
-            {
-                Toast(Strings.T("No text found in image"), ToastKind.Info);
-                return;
-            }
-
-            // AcceptsReturn MUST be set before Text; otherwise WinUI 3 TextBox
-            // strips everything after the first newline during Text assignment.
-            var box = new TextBox
-            {
-                AcceptsReturn = true,
-                TextWrapping = TextWrapping.Wrap,
-                IsReadOnly = true,
-                MinHeight = 160,
-                MaxHeight = 360,
-                Width = 460,
-            };
-            ScrollViewer.SetVerticalScrollBarVisibility(box, ScrollBarVisibility.Auto);
-            box.Text = text;
-            box.SelectionStart = 0;
-            box.SelectionLength = 0;
-
-            UIElement dialogContent = box;
-            if (available.Count > 1)
-            {
-                var panel = new StackPanel { Spacing = 8 };
-                var langBox = new ComboBox { MinWidth = 200 };
-                int initialIdx = 0;
-                for (int i = 0; i < available.Count; i++)
-                {
-                    Windows.Globalization.Language lang = available[i];
-                    langBox.Items.Add(new ComboBoxItem { Content = lang.DisplayName, Tag = lang });
-                    if (lang.LanguageTag.Equals(engine.RecognizerLanguage.LanguageTag, StringComparison.OrdinalIgnoreCase))
-                    {
-                        initialIdx = i;
-                    }
-                }
-                langBox.SelectedIndex = initialIdx;
-                langBox.SelectionChanged += async (_, _) =>
-                {
-                    if (langBox.SelectedItem is ComboBoxItem { Tag: Windows.Globalization.Language picked }
-                        && OcrEngine.TryCreateFromLanguage(picked) is OcrEngine switched)
-                    {
-                        langBox.IsEnabled = false;
-                        try
-                        {
-                            string refreshed = await RecognizeImageTextAsync(item.Path, switched);
-                            text = refreshed;
-                            box.Text = string.IsNullOrWhiteSpace(refreshed) ? Strings.T("No text found in image") : refreshed;
-                            box.SelectionStart = 0;
-                            box.SelectionLength = 0;
-                        }
-                        catch (Exception)
-                        {
-                        }
-                        finally
-                        {
-                            langBox.IsEnabled = true;
-                        }
-                    }
-                };
-                panel.Children.Add(langBox);
-                panel.Children.Add(box);
-                dialogContent = panel;
-            }
-
-            var dialog = new ContentDialog
-            {
-                Title = Strings.T("Text in image"),
-                Content = dialogContent,
-                PrimaryButtonText = Strings.T("Copy all"),
-                CloseButtonText = Strings.T("Close"),
-                DefaultButton = ContentDialogButton.Primary,
-                XamlRoot = Content.XamlRoot,
-                RequestedTheme = Theme.Current,
-            };
-            if (await HeadedDialog.AskAsync(dialog) == ContentDialogResult.Primary)
-            {
-                CopyToClipboard(text);
-                Toast(Strings.T("Text copied"), ToastKind.Success);
-            }
-        }
-        catch (Exception)
-        {
-            Toast(Strings.T("Couldn't read text from image"), ToastKind.Error);
-        }
-        finally
-        {
-            _ocrBusy = false;
-            _viewerOcr.IsEnabled = true;
-        }
-    }
-
-    private static async Task<string> RecognizeImageTextAsync(string path, OcrEngine engine)
-    {
-        StorageFile file = await StorageFile.GetFileFromPathAsync(path);
-        using var stream = await file.OpenAsync(FileAccessMode.Read);
-        BitmapDecoder decoder = await BitmapDecoder.CreateAsync(stream);
-
-        uint width = decoder.OrientedPixelWidth;
-        uint height = decoder.OrientedPixelHeight;
-        uint maxDim = OcrEngine.MaxImageDimension;
-        var transform = new BitmapTransform();
-        if (width > maxDim || height > maxDim)
-        {
-            double scale = Math.Min((double)maxDim / width, (double)maxDim / height);
-            transform.ScaledWidth = Math.Max(1u, (uint)Math.Round(decoder.PixelWidth * scale));
-            transform.ScaledHeight = Math.Max(1u, (uint)Math.Round(decoder.PixelHeight * scale));
-            transform.InterpolationMode = BitmapInterpolationMode.Fant;
-        }
-        else if (Math.Max(width, height) < 1600 && width > 0 && height > 0)
-        {
-            // WhatsApp compresses screenshots; modest upscaling improves small-font OCR accuracy.
-            double up = Math.Min(2.0, Math.Min((double)maxDim / width, (double)maxDim / height));
-            if (up > 1.1)
-            {
-                transform.ScaledWidth = Math.Max(1u, (uint)Math.Round(decoder.PixelWidth * up));
-                transform.ScaledHeight = Math.Max(1u, (uint)Math.Round(decoder.PixelHeight * up));
-                transform.InterpolationMode = BitmapInterpolationMode.Cubic;
-            }
-        }
-
-        using SoftwareBitmap bitmap = await decoder.GetSoftwareBitmapAsync(
-            BitmapPixelFormat.Bgra8,
-            BitmapAlphaMode.Premultiplied,
-            transform,
-            ExifOrientationMode.RespectExifOrientation,
-            ColorManagementMode.DoNotColorManage);
-
-        OcrResult result = await engine.RecognizeAsync(bitmap);
-        if (result.Lines is null || result.Lines.Count == 0)
-        {
-            return "";
-        }
-        return string.Join(Environment.NewLine, result.Lines.Select(line => line.Text).Where(line => !string.IsNullOrWhiteSpace(line)));
     }
 
     // --- clicks on bubbles ----------------------------------------------------

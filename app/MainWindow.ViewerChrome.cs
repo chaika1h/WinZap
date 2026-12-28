@@ -6,18 +6,14 @@ using Microsoft.UI.Xaml.Media;
 namespace WinZap;
 
 /// <summary>
-/// The viewer's top, as Windows 11's Photos and Media Player have it: no
-/// band across the window, the photo up to the title bar, and two cards of
-/// in-app acrylic floating over it, who sent it and when at the left, what
-/// to do with it at the right. Over a photo or a video they fade away when
-/// the pointer rests a moment, the arrows at the sides with them, and come
-/// back as it moves, so the picture is left alone; not while the pointer is
-/// on them, a menu of theirs is open, or photos are being selected.
+/// What lies round the photo: the line under it with its caption, the arrows
+/// at its sides and the cross. Over a photo or a video they fade away when the
+/// pointer rests a moment, and come back as it moves, so the picture is left
+/// alone; not while the pointer is on them, a menu of theirs is open, photos
+/// are being selected, or its text is picked out.
 /// </summary>
 public sealed partial class MainWindow
 {
-    private Border _viewerWhoCard = null!;
-    private Border _viewerActionsCard = null!;
     private DispatcherTimer? _viewerChromeTimer;
     private bool _viewerChromeShown = true;
     private bool _viewerOverChrome;
@@ -25,22 +21,22 @@ public sealed partial class MainWindow
     /// <summary>On an arrow that is there: the one at the last photo goes from
     /// under the pointer, and may still think it is on it.</summary>
     private bool OverViewerArrow =>
-        _viewerPrevious is { IsPointerOver: true, Visibility: Visibility.Visible }
-        || _viewerNext is { IsPointerOver: true, Visibility: Visibility.Visible };
+        (_viewerPrevious.IsPointerOver && _viewerBefore.View.Visibility == Visibility.Visible)
+        || (_viewerNext.IsPointerOver && _viewerAfter.View.Visibility == Visibility.Visible);
 
     private void WatchViewerChrome()
     {
         // Any move over the viewer brings them back (handled or not: the
         // photo's own panning takes the pointer).
         _viewer.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler((_, _) => ViewerActivity()), true);
-        foreach (Border card in new[] { _viewerWhoCard, _viewerActionsCard, _filmstripCard })
+        foreach (FrameworkElement part in new FrameworkElement[] { _viewerLine, _viewerShut.View })
         {
-            card.PointerEntered += (_, _) => _viewerOverChrome = true;
-            card.PointerExited += (_, _) => _viewerOverChrome = false;
+            part.PointerEntered += (_, _) => _viewerOverChrome = true;
+            part.PointerExited += (_, _) => _viewerOverChrome = false;
         }
     }
 
-    /// <summary>The pointer moved, or the viewer opened: the cards shown,
+    /// <summary>The pointer moved, or the viewer opened: all of it shown,
     /// and over a photo or video, gone again after a rest.</summary>
     private void ViewerActivity()
     {
@@ -69,7 +65,7 @@ public sealed partial class MainWindow
             }
             // Kept while in use: the pointer on them, a menu of theirs, selecting.
             bool menuOpen = Root.XamlRoot is not null && VisualTreeHelper.GetOpenPopupsForXamlRoot(Root.XamlRoot).Count > 0;
-            if (_viewerOverChrome || OverViewerArrow || menuOpen || _viewerSelecting)
+            if (_viewerOverChrome || OverViewerArrow || menuOpen || _viewerSelecting || _viewerReading)
             {
                 timer.Start();
                 return;
@@ -86,16 +82,21 @@ public sealed partial class MainWindow
             return;
         }
         _viewerChromeShown = true;
-        foreach (Border card in new[] { _viewerWhoCard, _viewerActionsCard })
+        foreach (FrameworkElement part in ViewerParts)
         {
-            card.IsHitTestVisible = true;
-            Motion.Fade(card, 1, Motion.Fast, Motion.DecelerateMid);
+            part.IsHitTestVisible = true;
+            Motion.Fade(part, 1, Motion.Fast, Motion.DecelerateMid);
         }
-        foreach (Button arrow in new[] { _viewerPrevious, _viewerNext })
+        if (!_viewerNear)
         {
-            Motion.Fade(arrow, 1, Motion.Fast, Motion.DecelerateMid);
+            Motion.Fade(_viewerCaption, 1, Motion.Fast, Motion.DecelerateMid);
         }
+        ShowViewerArrows();
     }
+
+    /// <summary>What fades with a rest, the caption and the arrows aside: they
+    /// aren't there over a zoomed photo either.</summary>
+    private FrameworkElement[] ViewerParts => [_viewerLine, _viewerShut.View];
 
     private void HideViewerChrome()
     {
@@ -105,35 +106,32 @@ public sealed partial class MainWindow
         }
         _viewerChromeShown = false;
         _viewerOverChrome = false;
-        foreach (Border card in new[] { _viewerWhoCard, _viewerActionsCard })
+        foreach (FrameworkElement part in ViewerParts)
         {
-            card.IsHitTestVisible = false;
-            Motion.Fade(card, 0, Motion.Normal, Motion.AccelerateMid);
+            part.IsHitTestVisible = false;
+            Motion.Fade(part, 0, Motion.Slow, Motion.EasyEase);
         }
+        Motion.Fade(_viewerCaption, 0, Motion.Slow, Motion.EasyEase);
         // Still there to a finger, which has no pointer to bring them back
         // with, and to the arrow keys.
-        foreach (Button arrow in new[] { _viewerPrevious, _viewerNext })
+        foreach (ViewerPart arrow in new[] { _viewerBefore, _viewerAfter })
         {
-            Motion.Fade(arrow, 0, Motion.Normal, Motion.AccelerateMid);
+            Motion.Fade(arrow.View, 0, Motion.Slow, Motion.EasyEase);
         }
     }
 
-    /// <summary>The viewer closed: the cards as they start, shown.</summary>
+    /// <summary>The viewer opens: all of it shown, the photo whole.</summary>
     private void ResetViewerChrome()
     {
         _viewerChromeTimer?.Stop();
         _viewerChromeShown = true;
         _viewerOverChrome = false;
-        foreach (Border card in new[] { _viewerWhoCard, _viewerActionsCard })
+        _viewer.Opacity = 1;
+        foreach (FrameworkElement part in ViewerParts.Concat(new FrameworkElement[] { _viewerFrame, _viewerLight, _viewerCaption, _viewerBefore.View, _viewerAfter.View }))
         {
-            Motion.Cancel(card);
-            card.Opacity = 1;
-            card.IsHitTestVisible = true;
-        }
-        foreach (Button arrow in new[] { _viewerPrevious, _viewerNext })
-        {
-            Motion.Cancel(arrow);
-            arrow.Opacity = 1;
+            Motion.Cancel(part);
+            part.Opacity = 1;
+            part.IsHitTestVisible = !ReferenceEquals(part, _viewerLight);
         }
     }
 }

@@ -29,9 +29,8 @@ public sealed partial class MainWindow
     /// <summary>The video and its controls, which lie on its lower edge.</summary>
     private Grid _videoStack = null!;
     private Grid _videoBar = null!;
-    /// <summary>The dark the controls stand on, rising into the picture.</summary>
-    private Border _videoScrim = null!;
-    private StackPanel _videoControls = null!;
+    /// <summary>The dark, round bar the controls stand on.</summary>
+    private Border _videoPill = null!;
     /// <summary>The thin line the seek slider is until the pointer is on it.</summary>
     private Grid _videoLine = null!;
     private ScaleTransform _videoLineFill = null!;
@@ -43,8 +42,6 @@ public sealed partial class MainWindow
     private bool _videoVolumeOpen;
     private bool _videoVolumeHovered;
     private bool _videoVolumeDragging;
-    private StackPanel _videoTime = null!;
-    private StackPanel _videoRight = null!;
     private readonly Playhead _videoHead = new();
     private bool _videoFramesOn;
     /// <summary>The viewer's video is a GIF: looped, without the bar.</summary>
@@ -228,6 +225,7 @@ public sealed partial class MainWindow
         {
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
+            RenderTransform = _videoMove,
         };
         _videoStack.Children.Add(_videoFrame);
         _videoStack.Children.Add(_videoBar);
@@ -340,32 +338,35 @@ public sealed partial class MainWindow
     /// <summary>What stands on a video is white in either theme.</summary>
     private static SolidColorBrush OnVideo(byte alpha = 0xFF) => new(ColorHelper.FromArgb(alpha, 0xFF, 0xFF, 0xFF));
 
-    /// <summary>The video's controls: the line it is at from side to side,
-    /// and under it the buttons, white on a dark that rises softly into the
-    /// picture. For a sound, which has no picture, on a small dark card.</summary>
+    /// <summary>The video's controls in one line, white on a dark round bar
+    /// over its foot: play, 5 seconds back and on, where it is, the volume,
+    /// the speed, its small window. A sound, which has no picture, has them
+    /// under its card.</summary>
     private Grid BuildVideoControlBar()
     {
-        Brush accent = Res<Brush>("AccentFillColorDefaultBrush") ?? OnVideo();
-        TextBlock Time(byte alpha)
+        TextBlock Time()
         {
             var text = new TextBlock
             {
                 Text = "0:00",
-                Style = Res<Style>("CaptionTextBlockStyle"),
-                Foreground = OnVideo(alpha),
+                FontSize = 13,
+                MinWidth = 32,
+                Margin = new Thickness(8, 0, 8, 1),
+                TextAlignment = TextAlignment.Center,
+                Foreground = OnVideo(),
                 VerticalAlignment = VerticalAlignment.Center,
             };
             Microsoft.UI.Xaml.Documents.Typography.SetNumeralAlignment(text, FontNumeralAlignment.Tabular);
             return text;
         }
-        _videoElapsed = Time(0xFF);
-        _videoDuration = Time(0xC7);
+        _videoElapsed = Time();
+        _videoDuration = Time();
 
         // Where it is: a thin line; under the pointer (or the keyboard's
         // focus), the slider it is, with its thumb.
         _videoLineFill = new ScaleTransform { ScaleX = 0 };
-        _videoLine = new Grid { Height = 3, CornerRadius = new CornerRadius(1.5), Background = OnVideo(0x59), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
-        _videoLine.Children.Add(new Border { Background = accent, RenderTransform = _videoLineFill });
+        _videoLine = new Grid { Height = 4, CornerRadius = new CornerRadius(2), Background = OnVideo(0x59), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+        _videoLine.Children.Add(new Border { Background = OnVideo(), RenderTransform = _videoLineFill });
         _videoSeek = new Slider
         {
             Minimum = 0,
@@ -377,7 +378,7 @@ public sealed partial class MainWindow
             // Taller than its row, which it would be cut to.
             Margin = new Thickness(0, -6, 0, -6),
         };
-        SliderOnVideo(_videoSeek, accent);
+        SliderOnVideo(_videoSeek, OnVideo());
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_videoSeek, Strings.T("Position"));
         SetupSeekHoverPopup(_videoSeek);
         _videoSeek.PointerEntered += (_, _) =>
@@ -412,11 +413,10 @@ public sealed partial class MainWindow
                 _videoElapsed.Text = FormatMediaTime(total * (args.NewValue / 1000.0));
             }
         };
-        var seekRow = new Grid { Height = 20, Margin = new Thickness(4, 0, 4, 0) };
+        var seekRow = new Grid { Height = 20, Margin = new Thickness(4, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center };
         seekRow.Children.Add(_videoLine);
         seekRow.Children.Add(_videoSeek);
 
-        // Left: play, 5 seconds back and on, the volume, the time.
         _videoPlayIcon = FluentIcons.Sign(FluentIcons.Play);
         _videoPlayBtn = CompactBarButton(_videoPlayIcon, Strings.T("Play"), () => ToggleVideoPlay(showCenterBadge: false));
         _videoBackBtn = CompactBarButton(SkipSecondsIcon(forward: false), Strings.T("Back 5 seconds"), () => SeekRelative(-5));
@@ -441,68 +441,30 @@ public sealed partial class MainWindow
             _videoVolumeHovered = false;
             SyncInlineVolume();
         };
-        _videoTime = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Margin = new Thickness(8, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
-        _videoTime.Children.Add(_videoElapsed);
-        _videoTime.Children.Add(_videoDuration);
-        var left = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
-        left.Children.Add(_videoPlayBtn);
-        left.Children.Add(_videoBackBtn);
-        left.Children.Add(_videoForwardBtn);
-        left.Children.Add(volume);
-        left.Children.Add(_videoTime);
-
-        // Right: the speed and picture-in-picture.
         _videoSpeedBtn = CompactBarButton(new TextBlock { Text = "1×", FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = OnVideo() },
             Strings.T("Playback speed"), CyclePlaybackSpeed);
         _videoPipBtn = CompactBarButton(FluentIcons.Sign(FluentIcons.PipIn), Strings.T("Picture-in-picture"), EnterPip);
-        _videoRight = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, HorizontalAlignment = HorizontalAlignment.Right };
-        _videoRight.Children.Add(_videoSpeedBtn);
-        _videoRight.Children.Add(_videoPipBtn);
 
-        var buttons = new Grid();
-        buttons.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        buttons.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        // Over the right ones' place too: the volume's slider may take it.
-        Grid.SetColumnSpan(left, 2);
-        buttons.Children.Add(left);
-        Grid.SetColumn(_videoRight, 1);
-        buttons.Children.Add(_videoRight);
-
-        _videoControls = new StackPanel
+        // What the volume's slider takes as it opens, the line gives.
+        Grid controls = InfoPieces.Columns(2, (_videoPlayBtn, false), (_videoBackBtn, false), (_videoForwardBtn, false), (_videoElapsed, false),
+            (seekRow, true), (_videoDuration, false), (volume, false), (_videoSpeedBtn, false), (_videoPipBtn, false));
+        controls.Padding = new Thickness(0);
+        _videoPill = new Border
         {
-            Spacing = 2,
+            Height = 48,
+            MaxWidth = 860,
+            Padding = new Thickness(6, 0, 6, 0),
+            CornerRadius = new CornerRadius(24),
+            Background = new SolidColorBrush(ColorHelper.FromArgb(0xB3, 0x14, 0x12, 0x12)),
+            BorderBrush = OnVideo(0x1F),
+            BorderThickness = new Thickness(1),
             VerticalAlignment = VerticalAlignment.Bottom,
-            Background = new SolidColorBrush(Colors.Transparent),
-        };
-        _videoControls.Children.Add(seekRow);
-        _videoControls.Children.Add(buttons);
-
-        // Inside the frame's line, down to the video's own corners.
-        _videoScrim = new Border
-        {
-            Height = 136,
-            Margin = new Thickness(1, 0, 1, 1),
-            VerticalAlignment = VerticalAlignment.Bottom,
-            IsHitTestVisible = false,
-            Background = new LinearGradientBrush
-            {
-                StartPoint = new Windows.Foundation.Point(0, 0),
-                EndPoint = new Windows.Foundation.Point(0, 1),
-                GradientStops =
-                {
-                    new GradientStop { Color = ColorHelper.FromArgb(0x00, 0, 0, 0), Offset = 0 },
-                    new GradientStop { Color = ColorHelper.FromArgb(0x14, 0, 0, 0), Offset = 0.18 },
-                    new GradientStop { Color = ColorHelper.FromArgb(0x59, 0, 0, 0), Offset = 0.4 },
-                    new GradientStop { Color = ColorHelper.FromArgb(0xA6, 0, 0, 0), Offset = 0.62 },
-                    new GradientStop { Color = ColorHelper.FromArgb(0xCC, 0, 0, 0), Offset = 1 },
-                },
-            },
+            Child = controls,
         };
 
         // No background of its own: a click over the controls is the video's.
         var bar = new Grid { VerticalAlignment = VerticalAlignment.Bottom };
-        bar.Children.Add(_videoScrim);
-        bar.Children.Add(_videoControls);
+        bar.Children.Add(_videoPill);
         bar.PointerEntered += (_, _) =>
         {
             _videoBarHovered = true;
@@ -611,7 +573,7 @@ public sealed partial class MainWindow
             Width = 36,
             Height = 36,
             Padding = new Thickness(0),
-            CornerRadius = new CornerRadius(4),
+            CornerRadius = new CornerRadius(18),
             Background = new SolidColorBrush(Colors.Transparent),
             Foreground = OnVideo(),
             BorderThickness = new Thickness(0),
@@ -629,14 +591,13 @@ public sealed partial class MainWindow
 
     private void SetupSeekHoverPopup(Slider seek)
     {
-        _seekTimeText = new TextBlock { Style = Res<Style>("CaptionTextBlockStyle") };
+        _seekTimeText = new TextBlock { FontSize = 12.5, Foreground = OnVideo() };
+        Microsoft.UI.Xaml.Documents.Typography.SetNumeralAlignment(_seekTimeText, FontNumeralAlignment.Tabular);
         _seekTime = new Border
         {
-            Padding = new Thickness(8, 3, 8, 3),
-            CornerRadius = new CornerRadius(4),
-            Background = Res<Brush>("SolidBackgroundFillColorTertiaryBrush"),
-            BorderBrush = Res<Brush>("CardStrokeColorDefaultBrush"),
-            BorderThickness = new Thickness(1),
+            Padding = new Thickness(10, 3, 10, 4),
+            CornerRadius = new CornerRadius(12),
+            Background = new SolidColorBrush(ColorHelper.FromArgb(0xE0, 0x14, 0x12, 0x12)),
             Child = _seekTimeText,
             IsHitTestVisible = false,
         };
@@ -650,16 +611,13 @@ public sealed partial class MainWindow
             }
             double x = Math.Clamp(args.GetCurrentPoint(seek).Position.X, 0, seek.ActualWidth);
             TimeSpan at = length * (x / seek.ActualWidth);
-            _seekTime.RequestedTheme = Root.ActualTheme;
-            _seekTime.Background = Res<Brush>("SolidBackgroundFillColorTertiaryBrush");
-            _seekTime.BorderBrush = Res<Brush>("CardStrokeColorDefaultBrush");
             _seekTimeText.Text = FormatMediaTime(at);
             _seekTime.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
             Windows.Foundation.Point pointer = args.GetCurrentPoint(null).Position;
             Windows.Foundation.Point top = seek.TransformToVisual(null).TransformPoint(new Windows.Foundation.Point(0, 0));
             _seekPopup.XamlRoot = seek.XamlRoot;
             _seekPopup.HorizontalOffset = pointer.X - _seekTime.DesiredSize.Width / 2;
-            _seekPopup.VerticalOffset = top.Y - _seekTime.DesiredSize.Height - 6;
+            _seekPopup.VerticalOffset = top.Y - _seekTime.DesiredSize.Height - 18;
             _seekPopup.IsOpen = true;
         };
         seek.PointerExited += (_, _) => _seekPopup.IsOpen = false;
@@ -703,7 +661,7 @@ public sealed partial class MainWindow
                 ClosePip(stop: false);
             }
             _videoElapsed.Text = "0:00";
-            _videoDuration.Text = "/ 0:00";
+            _videoDuration.Text = "0:00";
             _videoHead.Reset();
             _videoLineFill.ScaleX = 0;
             _videoSyncingSlider = true;
@@ -979,7 +937,7 @@ public sealed partial class MainWindow
         if (!_videoScrubbing)
         {
             _videoElapsed.Text = FormatMediaTime(TimeSpan.FromSeconds(at));
-            _videoDuration.Text = "/ " + FormatMediaTime(total);
+            _videoDuration.Text = FormatMediaTime(total);
             _videoLineFill.ScaleX = val / 1000.0;
             _videoSyncingSlider = true;
             _videoSeek.Value = val;
@@ -993,29 +951,24 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>The controls as wide as the video they lie on (a sound's, on
-    /// their own card under it), with what fits: on a narrow one, first the
-    /// 5-second buttons go (J and L on the keyboard), then the length, the
-    /// speed. The volume's slider has what is left (MainWindow.VideoVolume.cs).</summary>
+    /// <summary>The controls over the foot of the video (a sound's, under its
+    /// card), with what fits: on a narrow one the 5-second buttons go first
+    /// (J and L on the keyboard), then the length, the speed, the time.</summary>
     private void FitVideoBar(double stageWidth, double? videoWidth)
     {
         bool onVideo = videoWidth is not null;
-        double width = videoWidth ?? Math.Round(Math.Clamp(stageWidth - 24, Math.Min(260, stageWidth), 480));
+        double width = videoWidth ?? Math.Round(Math.Clamp(stageWidth - 24, Math.Min(260, stageWidth), 560));
+        double clear = !onVideo ? 0 : width < 420 ? 8 : 14;
         _videoStack.Width = width;
         _videoStack.VerticalAlignment = onVideo ? VerticalAlignment.Center : VerticalAlignment.Bottom;
-        _videoScrim.Visibility = onVideo ? Visibility.Visible : Visibility.Collapsed;
-        _videoControls.Background = new SolidColorBrush(onVideo ? Colors.Transparent : ColorHelper.FromArgb(0xFF, 0x2C, 0x2C, 0x2C));
-        _videoControls.CornerRadius = new CornerRadius(onVideo ? 0 : 8);
-        _videoControls.Margin = new Thickness(0, 0, 0, onVideo ? 0 : 12);
-        _videoControls.Padding = width < 300 ? new Thickness(8, 4, 8, 6) : new Thickness(12, 6, 12, 8);
-
-        Visibility From(double least) => width >= least ? Visibility.Visible : Visibility.Collapsed;
-        _videoBackBtn.Visibility = _videoForwardBtn.Visibility = From(340);
-        _videoDuration.Visibility = From(260);
-        _videoSpeedBtn.Visibility = From(210);
-        int leftButtons = width >= 340 ? 4 : 2, rightButtons = width >= 210 ? 2 : 1;
-        FitInlineVolume(width - _videoControls.Padding.Left - _videoControls.Padding.Right
-            - (leftButtons + rightButtons) * BarButtonSpace, rightButtons);
+        _videoPill.Margin = new Thickness(clear, 0, clear, onVideo ? clear : 12);
+        double inside = width - 2 * clear;
+        Visibility From(double least) => inside >= least ? Visibility.Visible : Visibility.Collapsed;
+        _videoBackBtn.Visibility = _videoForwardBtn.Visibility = From(520);
+        _videoDuration.Visibility = From(380);
+        _videoSpeedBtn.Visibility = From(330);
+        _videoElapsed.Visibility = From(270);
+        FitInlineVolume(inside);
     }
 
     private void ShowVideoBar()

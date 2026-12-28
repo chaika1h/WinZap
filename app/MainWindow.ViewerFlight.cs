@@ -1,0 +1,375 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.Foundation;
+
+namespace WinZap;
+
+/// <summary>
+/// How a photo comes to the viewer and leaves it: out of its bubble in the
+/// chat, growing to its place, and back into it as the viewer closes; from
+/// one to the next, the last one goes to its side as the new one comes from
+/// the other. And the light behind it, of its own colours.
+/// </summary>
+public sealed partial class MainWindow
+{
+    private const double ViewerCorner = 10;
+    /// <summary>How far aside the photos before and after wait, of the
+    /// window's width, and how much smaller they are.</summary>
+    private const double ViewerWaits = 0.62, ViewerWaitsSmall = 0.86;
+
+    /// <summary>What the photo shows in: placed and zoomed whole, with what
+    /// is picked out on it.</summary>
+    private Grid _viewerFrame = null!;
+    private readonly CompositeTransform _viewerMove = new();
+    private readonly CompositeTransform _videoMove = new();
+
+    /// <summary>One on its way out: a picture of it, since what showed it
+    /// shows the next one already, or nothing.</summary>
+    private Border _viewerGhost = null!;
+    private Image _viewerGhostImage = null!;
+    private readonly CompositeTransform _viewerGhostMove = new();
+
+    private Border BuildViewerGhost()
+    {
+        _viewerGhostImage = new Image { Stretch = Stretch.UniformToFill };
+        _viewerGhost = new Border
+        {
+            CornerRadius = new CornerRadius(ViewerCorner),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Top,
+            IsHitTestVisible = false,
+            Visibility = Visibility.Collapsed,
+            RenderTransform = _viewerGhostMove,
+            Child = _viewerGhostImage,
+        };
+        return _viewerGhost;
+    }
+
+    // --- places -------------------------------------------------------------------
+
+    /// <summary>What lies under the photo: the line, and its caption.</summary>
+    private double ViewerFoot
+    {
+        get
+        {
+            double foot = ViewerLineUnder + ViewerLineHigh + 12;
+            if (_viewerCaption.Text.Length > 0)
+            {
+                Thickness round = _viewerCaption.Margin;
+                _viewerCaption.Measure(new Size(Math.Max(100, Root.ActualWidth), double.PositiveInfinity));
+                foot += Math.Max(20, _viewerCaption.DesiredSize.Height - round.Top - round.Bottom) + 4;
+            }
+            return foot;
+        }
+    }
+
+    /// <summary>What there is for the photo, on the stage: known before the
+    /// viewer is laid out, which it isn't as it opens.</summary>
+    private Rect ViewerSpace
+    {
+        get
+        {
+            double wide = Root.ActualWidth, high = Root.ActualHeight - ViewerTitleHigh;
+            double aside = wide < ViewerNarrow ? ViewerAsideNarrow : ViewerAside;
+            return new Rect(aside, ViewerAbove, Math.Max(1, wide - 2 * aside), Math.Max(1, high - ViewerAbove - ViewerFoot));
+        }
+    }
+
+    /// <summary>In the middle of the space, as large as it goes; one smaller
+    /// than it (<paramref name="most"/>), as large as it is.</summary>
+    private static Rect Within(Rect space, double wide, double high, double most = double.PositiveInfinity)
+    {
+        double scale = Math.Min(most, Math.Min(space.Width / wide, space.Height / high));
+        (wide, high) = (Math.Max(1, Math.Round(wide * scale)), Math.Max(1, Math.Round(high * scale)));
+        return new Rect(space.X + (space.Width - wide) / 2, space.Y + (space.Height - high) / 2, wide, high);
+    }
+
+    /// <summary>Where a photo stands when it is whole.</summary>
+    private Rect PhotoPlace(ViewerItem? item)
+    {
+        Rect space = ViewerSpace;
+        double wide = item?.Width ?? 0, high = item?.Height ?? 0;
+        if (wide > 0 && high > 0)
+        {
+            return Within(space, wide, high, most: 1);
+        }
+        // Not known yet: the shape of the small picture it came with, but not
+        // its size.
+        return _viewerImage.Source is BitmapImage { PixelWidth: > 0 } shown ? Within(space, shown.PixelWidth, shown.PixelHeight) : space;
+    }
+
+    /// <summary>Where a message's picture is seen in the chat, on the stage's
+    /// own measure, as the whole photo would lie over it (a bubble shows the
+    /// middle of a tall one); null when it isn't in sight.</summary>
+    private Rect? BubblePlace(ViewerItem item, Rect photo)
+    {
+        if (item.Message is not MessageItem message || _open?.Id != item.Chat)
+        {
+            return null;
+        }
+        MessageItem? row = Messages.FirstOrDefault(each => ReferenceEquals(each, message) || (each.IsAlbum && each.AlbumItems.Contains(message)));
+        if (row is null || MessageList.ContainerFromItem(row) is not ListViewItem { ActualHeight: > 0 } shown)
+        {
+            return null;
+        }
+        int tile = row.IsAlbum ? Math.Clamp(row.AlbumItems.ToList().IndexOf(message), 0, 3) : -1;
+        if (FindTagged(shown, tile < 0 ? "picture" : $"album{tile}") is not FrameworkElement { ActualWidth: > 0, ActualHeight: > 0 } picture)
+        {
+            return null;
+        }
+        Rect Of(FrameworkElement element) =>
+            element.TransformToVisual(Root).TransformBounds(new Rect(0, 0, element.ActualWidth, element.ActualHeight));
+        Rect place, seen;
+        try
+        {
+            (place, seen) = (Of(picture), Of(MessageList));
+        }
+        catch (ArgumentException)
+        {
+            // Just taken off the window.
+            return null;
+        }
+        seen.Intersect(place);
+        if (seen.IsEmpty || seen.Height < place.Height * 0.3)
+        {
+            return null;
+        }
+        double scale = Math.Max(place.Width / photo.Width, place.Height / photo.Height);
+        (double wide, double high) = (photo.Width * scale, photo.Height * scale);
+        return new Rect(place.X + (place.Width - wide) / 2, place.Y - ViewerTitleHigh + (place.Height - high) / 2, wide, high);
+    }
+
+    /// <summary>A place beside the photo's, where the one before (-1) or
+    /// after (1) waits.</summary>
+    private Rect Beside(Rect photo, int side) => Shrunk(new Rect(photo.X + side * Root.ActualWidth * ViewerWaits, photo.Y, photo.Width, photo.Height), ViewerWaitsSmall);
+
+    private static Rect Shrunk(Rect place, double by) =>
+        new(place.X + place.Width * (1 - by) / 2, place.Y + place.Height * (1 - by) / 2, place.Width * by, place.Height * by);
+
+    // --- motion --------------------------------------------------------------------
+
+    /// <summary>An element that lies at <paramref name="lies"/> seen going
+    /// from one place to another. Its own values must be where it ends.</summary>
+    private static Storyboard Fly(FrameworkElement element, CompositeTransform move, Rect lies, Rect from, Rect to,
+        double seenFrom, double seenTo, int milliseconds, (double, double, double, double) curve)
+    {
+        var story = new Storyboard();
+        void Go(string property, double start, double end) => story.Children.Add(Motion.Tween(move, property, start, end, milliseconds, curve));
+        Go("TranslateX", from.X - lies.X, to.X - lies.X);
+        Go("TranslateY", from.Y - lies.Y, to.Y - lies.Y);
+        Go("ScaleX", from.Width / lies.Width, to.Width / lies.Width);
+        Go("ScaleY", from.Height / lies.Height, to.Height / lies.Height);
+        if (seenFrom != seenTo)
+        {
+            story.Children.Add(Motion.Tween(element, "Opacity", seenFrom, seenTo, Math.Min(milliseconds, Motion.Gentle), Motion.DecelerateMin));
+        }
+        return story;
+    }
+
+    /// <summary>What shows the item now, its transform, and where it is.</summary>
+    private (FrameworkElement Element, CompositeTransform Move, Rect Lies)? ViewerShown()
+    {
+        if (_videoHost.Visibility == Visibility.Visible)
+        {
+            return _videoIsAudio ? null : (_videoStack, _videoMove, Within(ViewerSpace, _videoFrame.Width, _videoFrame.Height, most: 1));
+        }
+        return _viewerZoom.Visibility == Visibility.Visible && _viewerImage.Source is not null ? (_viewerFrame, _viewerMove, PhotoPlace(_photo)) : null;
+    }
+
+    /// <summary>A picture of what shows now, and where, to be sent off once
+    /// something else shows; null when there is none.</summary>
+    private (ImageSource Picture, Rect Place)? ViewerLeaving()
+    {
+        if (ViewerShown() is not { } shown)
+        {
+            return null;
+        }
+        ImageSource? picture = ReferenceEquals(shown.Element, _viewerFrame) ? _viewerImage.Source : _videoPoster.Source;
+        if (picture is null)
+        {
+            return null;
+        }
+        Rect place = shown.Lies;
+        if (_viewerNear && shown.Element.ActualWidth > 0)
+        {
+            place = shown.Element.TransformToVisual(_viewerStage).TransformBounds(new Rect(0, 0, shown.Element.ActualWidth, shown.Element.ActualHeight));
+        }
+        return (picture, place);
+    }
+
+    private void SendGhost((ImageSource Picture, Rect Place) leaving, Rect to, double seen, int milliseconds, Action? done = null)
+    {
+        DropGhost();
+        if (!Motion.Enabled)
+        {
+            done?.Invoke();
+            return;
+        }
+        _viewerGhostImage.Source = leaving.Picture;
+        _viewerGhost.Width = to.Width;
+        _viewerGhost.Height = to.Height;
+        _viewerGhost.Margin = new Thickness(to.X, to.Y, -to.Width, -to.Height);
+        _viewerGhost.Opacity = seen;
+        _viewerGhost.Visibility = Visibility.Visible;
+        Storyboard story = Fly(_viewerGhost, _viewerGhostMove, to, leaving.Place, to, 1, seen, milliseconds, Motion.DecelerateMax);
+        int turn = _viewerGhostTurn;
+        story.Completed += (_, _) =>
+        {
+            if (turn == _viewerGhostTurn)
+            {
+                done?.Invoke();
+                DropGhost();
+            }
+        };
+        Motion.Play(_viewerGhost, story);
+    }
+
+    /// <summary>Counts those sent, so the end of one doesn't take the next.</summary>
+    private int _viewerGhostTurn;
+
+    private void DropGhost()
+    {
+        _viewerGhostTurn++;
+        Motion.Cancel(_viewerGhost);
+        _viewerGhost.Visibility = Visibility.Collapsed;
+        _viewerGhostImage.Source = null;
+    }
+
+    /// <summary>The viewer opens: what it shows grows out of its bubble, or
+    /// with none in sight a little out of the middle, and the rest comes in
+    /// round it.</summary>
+    private void FlyIn()
+    {
+        DropGhost();
+        if (!Motion.Enabled)
+        {
+            return;
+        }
+        if (ViewerShown() is { } shown)
+        {
+            Rect? bubble = _viewerBackToMedia ? null : BubblePlace(_viewerItems[_viewerIndex], shown.Lies);
+            Motion.Play(shown.Element, Fly(shown.Element, shown.Move, shown.Lies, bubble ?? Shrunk(shown.Lies, 0.94), shown.Lies,
+                bubble is null ? 0 : 1, 1, bubble is null ? Motion.Gentle : Motion.Slower, Motion.DecelerateMax));
+        }
+        Motion.FadeIn(_viewerLight);
+        Motion.SlideUp(_viewerLine, 14, Motion.Slow);
+        foreach (FrameworkElement part in new FrameworkElement[] { _viewerCaption, _viewerShut.View, _viewerBefore.View, _viewerAfter.View })
+        {
+            Motion.FadeIn(part);
+        }
+    }
+
+    /// <summary>The viewer closes: what it showed goes back into its bubble,
+    /// or fades a little smaller where it is; then <paramref name="gone"/>.</summary>
+    private void FlyOut((ImageSource Picture, Rect Place)? leaving, Rect? bubble, Action gone)
+    {
+        if (!Motion.Enabled)
+        {
+            gone();
+            return;
+        }
+        if (leaving is not { } last)
+        {
+            Motion.Fade(_viewer, 0, Motion.Fast, Motion.DecelerateMin, gone);
+            return;
+        }
+        foreach (FrameworkElement part in new FrameworkElement[] { _viewerLight, _viewerLine, _viewerCaption, _viewerShut.View, _viewerBefore.View, _viewerAfter.View })
+        {
+            Motion.Fade(part, 0, Motion.Fast, Motion.EasyEase);
+        }
+        // Unseen, but there: a view that isn't can't be told to be whole again,
+        // and the next photo would open zoomed in.
+        _viewerFrame.Opacity = 0;
+        _viewerGlide.Set(ZoomSpot.Whole);
+        SendGhost(last, bubble ?? Shrunk(last.Place, 0.9), bubble is null ? 0 : 1, bubble is null ? Motion.Normal : Motion.Slow, gone);
+    }
+
+    /// <summary>To another one, by an arrow or its small picture.</summary>
+    private void GoToViewerItem(int index)
+    {
+        int way = Math.Sign(index - _viewerIndex);
+        (ImageSource Picture, Rect Place)? leaving = way == 0 ? null : ViewerLeaving();
+        _viewerIndex = index;
+        ShowViewerItem();
+        if (way == 0 || !Motion.Enabled)
+        {
+            return;
+        }
+        if (leaving is { } last)
+        {
+            SendGhost(last, Beside(last.Place, -way), 0, Motion.Slower);
+        }
+        if (ViewerShown() is { } shown)
+        {
+            Motion.Play(shown.Element, Fly(shown.Element, shown.Move, shown.Lies, Beside(shown.Lies, way), shown.Lies, 0, 1, Motion.Slower, Motion.DecelerateMax));
+        }
+        Motion.SlideUp(_viewerNames, 5);
+    }
+
+    // --- the light behind it ---------------------------------------------------------
+
+    /// <summary>Two, so that one's light goes as the next one's comes.</summary>
+    private readonly Image[] _viewerLights = [NewViewerLight(), NewViewerLight()];
+    private Grid _viewerLight = null!;
+    private int _viewerLightOn;
+    private int _viewerLightTurn;
+
+    private static Image NewViewerLight() => new() { Stretch = Stretch.Fill, Opacity = 0 };
+
+    private Grid BuildViewerLight()
+    {
+        _viewerLight = new Grid { IsHitTestVisible = false, Children = { _viewerLights[0], _viewerLights[1] } };
+        return _viewerLight;
+    }
+
+    /// <summary>The colours of what shows, on the window behind it: from the
+    /// small picture it came with, which is there before its file is.</summary>
+    private async void LightViewer(ViewerItem item)
+    {
+        int turn = ++_viewerLightTurn;
+        WriteableBitmap? light = null;
+        try
+        {
+            byte[]? small = item.Message?.PreviewBytes ?? (item.Thumb.Length > 0 ? Convert.FromBase64String(item.Thumb) : null);
+            bool dark = Theme.Current != ElementTheme.Light;
+            if (small is { Length: > 0 })
+            {
+                light = await InfoGlow.Behind($"{item.Chat}/{item.Id}", small, dark);
+            }
+            else if (item.Kind == "image" && item.Path.Length > 0 && File.Exists(item.Path))
+            {
+                light = await InfoGlow.Behind(item.Path, await File.ReadAllBytesAsync(item.Path), dark);
+            }
+        }
+        catch (Exception)
+        {
+            // Without a light the window's own ground is behind it.
+        }
+        if (turn != _viewerLightTurn || !_viewerOpen)
+        {
+            return;
+        }
+        Image was = _viewerLights[_viewerLightOn];
+        _viewerLightOn = 1 - _viewerLightOn;
+        Image now = _viewerLights[_viewerLightOn];
+        Motion.Cancel(now);
+        now.Opacity = 0;
+        now.Source = light;
+        Motion.Fade(now, light is null ? 0 : 1, Motion.Slower, Motion.EasyEase);
+        Motion.Fade(was, 0, Motion.Slower, Motion.EasyEase);
+    }
+
+    private void DropViewerLight()
+    {
+        _viewerLightTurn++;
+        foreach (Image light in _viewerLights)
+        {
+            Motion.Cancel(light);
+            light.Opacity = 0;
+            light.Source = null;
+        }
+    }
+}

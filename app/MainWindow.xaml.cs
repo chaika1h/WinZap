@@ -2056,7 +2056,11 @@ public sealed partial class MainWindow : Window
         else if (EndViewerSelect())
         {
         }
-        else if (_viewer.Visibility == Visibility.Visible)
+        else if (_viewerReading)
+        {
+            EndViewerText();
+        }
+        else if (_viewerOpen)
         {
             CloseViewer();
         }
