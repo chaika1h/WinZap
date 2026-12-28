@@ -52,6 +52,8 @@ internal sealed partial class TrayMenuWindow : Window
 {
     private const double MinMenuWidthDip = 256;
     private const double MaxMenuWidthDip = 320;
+    private const double MostActionWidthDip = 440;
+    private const string ActionTag = "action";
     private const int ScreenMarginDip = 8;
 
     private const int GwlExStyle = -20;
@@ -249,6 +251,10 @@ internal sealed partial class TrayMenuWindow : Window
         _body.UpdateLayout();
         _body.Measure(new Windows.Foundation.Size(double.PositiveInfinity, 1200));
         double widthDip = Math.Clamp(Math.Ceiling(_body.DesiredSize.Width), MinMenuWidthDip, MaxMenuWidthDip);
+        // A chat's name may be cut short, but not what a row does: some
+        // languages need more for that.
+        double actions = _body.Children.Where(row => row is FrameworkElement { Tag: ActionTag }).Select(row => row.DesiredSize.Width).DefaultIfEmpty().Max();
+        widthDip = Math.Max(widthDip, Math.Min(Math.Ceiling(actions + _body.Padding.Left + _body.Padding.Right), MostActionWidthDip));
         _body.Measure(new Windows.Foundation.Size(widthDip, 1200));
         double measured = _body.DesiredSize.Height > 0 ? _body.DesiredSize.Height : _body.ActualHeight;
         double heightDip = Math.Clamp(Math.Ceiling(measured), 64, 580);
@@ -717,7 +723,9 @@ internal sealed partial class TrayMenuWindow : Window
             grid.Children.Add(right);
         }
 
-        return MenuButton(grid, new Thickness(10, 6, 10, 6), click);
+        Button row = MenuButton(grid, new Thickness(10, 6, 10, 6), click);
+        row.Tag = ActionTag;
+        return row;
     }
 
     private static Button MenuButton(FrameworkElement content, Thickness padding, Action click)
