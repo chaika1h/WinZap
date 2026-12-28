@@ -1688,6 +1688,7 @@ impl Store {
                      OR EXISTS(SELECT 1 FROM reactions WHERE chat = ?1)
                      OR EXISTS(SELECT 1 FROM star_marks WHERE chat = ?1)
                      OR EXISTS(SELECT 1 FROM gone_messages WHERE chat = ?1)
+                     OR EXISTS(SELECT 1 FROM outbox WHERE chat = ?1)
                      OR EXISTS(SELECT 1 FROM edit_ids WHERE chat = ?1)
                      OR EXISTS(SELECT 1 FROM poll_votes WHERE chat = ?1)
                      OR EXISTS(SELECT 1 FROM calls WHERE peer = ?1)
@@ -1795,7 +1796,13 @@ impl Store {
                          ELSE (SELECT ephemeral_since FROM chats WHERE id = ?1) END,
                      ephemeral = CASE WHEN ephemeral > 0 THEN ephemeral
                          ELSE (SELECT ephemeral FROM chats WHERE id = ?1) END,
-                     history_whole = MAX(history_whole, (SELECT history_whole FROM chats WHERE id = ?1))
+                     history_whole = MAX(history_whole, (SELECT history_whole FROM chats WHERE id = ?1)),
+                     marked_unread = MAX(marked_unread, (SELECT marked_unread FROM chats WHERE id = ?1)),
+                     read_sync = MAX(read_sync, (SELECT read_sync FROM chats WHERE id = ?1)),
+                     pinned_message_until = CASE WHEN pinned_message <> '' THEN pinned_message_until
+                         ELSE (SELECT pinned_message_until FROM chats WHERE id = ?1) END,
+                     pinned_message = CASE WHEN pinned_message <> '' THEN pinned_message
+                         ELSE (SELECT pinned_message FROM chats WHERE id = ?1) END
                  WHERE id = ?2",
                 params![from, into],
             )?;
@@ -8603,6 +8610,33 @@ mod tests {
         assert_eq!(found("duong"), ["b"]);
         assert_eq!(found("smorrebrod"), ["c"]);
         assert_eq!(searchable("Łódź"), "lodz");
+    }
+
+    #[test]
+    fn a_moved_chat_keeps_its_pin_and_what_is_unread() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let (lid, pn) = ("100000000000099@lid", "905551112233@s.whatsapp.net");
+        store.touch_chat(lid, Some("Ada"), 100, 0).unwrap();
+        store.touch_chat(pn, Some("Ada"), 90, 0).unwrap();
+        store.set_pinned_message(lid, "m1", i64::MAX).unwrap();
+        store.queue_read_sync(lid, 95).unwrap();
+        store
+            .db
+            .execute("UPDATE chats SET marked_unread = 1 WHERE id = ?1", [lid])
+            .unwrap();
+        store.outbox_add("m2", lid, 100, b"x").unwrap();
+        store.merge_chat(lid, pn).unwrap();
+        assert_eq!(store.pinned_message(pn).as_deref(), Some("m1"));
+        let (unread, sync): (bool, i64) = store
+            .db
+            .query_row(
+                "SELECT marked_unread, read_sync FROM chats WHERE id = ?1",
+                [pn],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!((unread, sync), (true, 95));
+        assert_eq!(store.outbox().unwrap()[0].chat, pn);
     }
 
     #[test]
