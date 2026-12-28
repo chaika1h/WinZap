@@ -100,6 +100,22 @@ internal static partial class Strings
         _ => pattern,
     };
 
+    /// <summary>A day in full, as it is said here: "Monday, 28 December",
+    /// "lundi 28 décembre", "28 Aralık Pazartesi".</summary>
+    public static string Day(DateTime day, bool year)
+    {
+        string date = Dates(year ? "d MMMM yyyy" : "d MMMM");
+        return day.ToString(Current switch
+        {
+            "tr" => $"{date} dddd",
+            "fr" or "it" or "nl" => $"dddd {date}",
+            _ => $"dddd, {date}",
+        });
+    }
+
+    /// <summary>A word that begins a line where it stands alone, for within one.</summary>
+    public static string Within(string word) => word.Length == 0 ? word : char.ToLower(word[0], CultureInfo.CurrentCulture) + word[1..];
+
     private static bool Known(string code) => Languages.Any(language => language.Code == code && code.Length > 0);
 
     /// <summary>The language there is for one of Windows': a country's own

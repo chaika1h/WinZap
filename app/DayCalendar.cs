@@ -361,7 +361,7 @@ internal sealed class DayCalendar
                 : today ? "TextOnAccentFillColorPrimaryBrush" : "TextFillColorPrimaryBrush");
             _number.FontWeight = today ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
             View.IsEnabled = count > 0;
-            Said = $"{day.ToString(Strings.Dates("d MMMM dddd"))} · " + (count == 1 ? Strings.T("1 message") : Strings.F($"{count} messages"));
+            Said = $"{Strings.Day(day, year: false)} · " + (count == 1 ? Strings.T("1 message") : Strings.F($"{count} messages"));
             AutomationProperties.SetName(View, Said);
         }
     }

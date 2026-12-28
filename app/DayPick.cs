@@ -108,18 +108,18 @@ internal sealed class DayPick
         };
     }
 
-    /// <summary>"Today", "Tomorrow", else "28 December Monday", with the year
+    /// <summary>"Today", "Tomorrow", else "Monday, 28 December", with the year
     /// when it is another.</summary>
     public static string Said(DateTime day) =>
         day == DateTime.Today ? Strings.T("Today")
         : day == DateTime.Today.AddDays(1) ? Strings.T("Tomorrow")
-        : day.ToString(day.Year == DateTime.Today.Year ? "d MMMM dddd" : "d MMMM yyyy dddd");
+        : Strings.Day(day, day.Year != DateTime.Today.Year);
 
     public void Show(DateTime day)
     {
         Day = day.Date;
         _words.Text = Says(Day);
-        AutomationProperties.SetName(View, $"{_name}: {Day.ToString(Strings.Dates("d MMMM yyyy dddd"))}");
+        AutomationProperties.SetName(View, $"{_name}: {Strings.Day(Day, year: true)}");
     }
 
     private Button Step(string icon, string name, int way)
@@ -187,7 +187,7 @@ internal sealed class DayPick
             ground.Opacity = chosen ? 1 : 0;
             ring.Opacity = day == DateTime.Today && !chosen ? 1 : 0;
             view.IsEnabled = can;
-            AutomationProperties.SetName(view, day.ToString(Strings.Dates("d MMMM yyyy dddd")));
+            AutomationProperties.SetName(view, Strings.Day(day, year: true));
             day = day.AddDays(1);
         }
     }

@@ -698,7 +698,7 @@ public sealed partial class MainWindow
         bool made = group.Any(call => call.FromMe), taken = group.Any(call => !call.FromMe);
         string way = Strings.T(made && taken ? "Incoming and outgoing" : made ? "Outgoing" : "Incoming");
         string kind = Strings.T(first.Video ? "video" : "voice", "call");
-        string more = group.Count > 1 ? Strings.F($"{group.Count} calls") : CallOutcome(first).ToLower(System.Globalization.CultureInfo.CurrentCulture);
+        string more = group.Count > 1 ? Strings.F($"{group.Count} calls") : Strings.Within(CallOutcome(first));
         return more.Length > 0 ? $"{way} · {kind} · {more}" : $"{way} · {kind}";
     }
 

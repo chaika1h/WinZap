@@ -246,7 +246,7 @@ internal sealed class EventMaker
         return times.Select(minutes =>
         {
             string lasts = Length(TimeSpan.FromMinutes(minutes - begins));
-            return (minutes, days <= 1 && minutes >= Day ? $"{lasts}, {Strings.T("Next day").ToLower(CultureInfo.CurrentCulture)}" : lasts);
+            return (minutes, days <= 1 && minutes >= Day ? $"{lasts}, {Strings.Within(Strings.T("Next day"))}" : lasts);
         }).ToList();
     }
 
