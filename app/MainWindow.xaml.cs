@@ -2283,6 +2283,17 @@ public sealed partial class MainWindow : Window
 
     private void NotHere()
     {
+        // The list was out of sight for the way there, and maybe nothing in it
+        // yet: the chat as it is, at its end.
+        ShowMessages(_hiddenFor);
+        if (_open is not null && Messages.Count == 0)
+        {
+            Engine.GetMessages(_open.Id);
+        }
+        else if (_hiddenFor == -1 && !_moreNewer)
+        {
+            GoToLatest();
+        }
         Toast(Strings.T("That message isn't on this computer. It may have been deleted, or sent before this computer was linked."), ToastKind.Info);
     }
 
