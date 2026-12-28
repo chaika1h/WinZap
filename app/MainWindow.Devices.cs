@@ -289,7 +289,10 @@ public sealed partial class MainWindow
         void Refresh()
         {
             bool installed = VoiceTranscriber.IsInstalled(pack);
-            row.Under = installed ? $"{Strings.T("Downloaded")}, {Format.Size(pack.Size)}" : Format.Size(pack.Size);
+            // The model of another language here can have this one in it too:
+            // there is nothing more to download then.
+            row.Under = installed ? $"{Strings.T("Downloaded")}, {Format.Size(pack.Size)}"
+                : VoiceTranscriber.IsHere(pack) ? "" : Format.Size(pack.Size);
             string does = installed ? Strings.T("Remove") : Strings.T("Download");
             button.Content = does;
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, $"{does}: {pack.Name}");

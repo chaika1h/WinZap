@@ -11,8 +11,9 @@ namespace WinZap;
 
 /// <summary>
 /// Voice messages written out on this PC, offline, a language pack each:
-/// a small speech model of about 70 MB (Spanish: 155) that needs one core,
-/// run by sherpa-onnx. The engine and the packs are downloaded once
+/// a small speech model of its own (about 70 MB) that sherpa-onnx runs, or a
+/// share of one of Telegram's (47 MB, two to four languages in it), and one
+/// core while it listens. The engine and the packs are downloaded once
 /// into <c>%LOCALAPPDATA%\WinZap\speech\</c>, every file checked against its
 /// pinned SHA-256. They run in a process of their own (WinZap.exe started
 /// as <see cref="SpeechWorker"/>), kept warm for a few minutes: its memory
@@ -38,6 +39,10 @@ internal static class VoiceTranscriber
 
         /// <summary>Each file's name there, its name here, and its digest.</summary>
         public required (string Name, string SavedAs, string Sha256)[] Files { get; init; }
+
+        /// <summary>The folder of a model that has other languages too, and is
+        /// here once for them all; empty for a language with its own.</summary>
+        public string Shared { get; init; } = "";
 
         /// <summary>The language's name, in the app's.</summary>
         public string Name => Strings.T(EnglishName);
@@ -68,22 +73,50 @@ internal static class VoiceTranscriber
             "455ba38466fce8d5a57e7db68a323b684079ca4d9e1dd93a740d9b2429aae3b1",
             "d406f616736350e2a7df3e39398b78eb2fc1a2ca6973a19d3853fa3227e25b52",
             "396dbeb5f4858875690716084f54e90d339679d0ba3e6b5b584f3d7589254d2d"),
-        Kroko("de", "German", "887db3d083240198c2d2b99fb66cfcfe6948ced8", 71_051_469,
-            "6e83993d6967ec7a3498b055b7e85ace85b5d64d1b1e8773cb29a43a11f5edb5",
-            "94a29592b403c53fa2231b478637da1ab4abcef7f5e46e432098416a4a3ed562",
-            "28356bff070aea51ab1d725a3278e81d19f9300f860d3248a7014292264df15a",
-            "86e8370994ff2c01149ba8c4f8709aa93cdc18914b27a717e291e96faf39a6eb"),
-        Kroko("fr", "French", "08b84b7b7cf519be9817e9c16919d96a7a8bad91", 71_052_319,
-            "e02facae1daf6f1f13da67ea3ace7c722516d0868d1768d78c0580bc22cc0c5b",
-            "6aed547570e3ab5afc05429a017cedd3a056c16df3baa5703f02461cefa25bac",
-            "a51eec759bcdcaae2614686fa2a8b57417b2d420dd55a5a5558b388d35a9b2b6",
-            "fedfb9c844bfb2bf14171f8184863e3d617b815a8667bdd9fc9a3149fde73298"),
-        Kroko("es", "Spanish", "20cf7a4921613397841d31168796cade5b866585", 155_838_792,
-            "2d9f5ef87d1a5257f8a6687e21501c56f3aa2fcbfcfab9364dcc4ce4e06ae81b",
-            "d4ce176b94b25f7acc88717bc3f704fcf5d6e131aaac2e0cabab3885541181ee",
-            "dae35df88d676e320fcdb99217328e66dcf722bf11b0f2459e14ddb5b982ded5",
-            "1be5e0a58e05d06d327df4c6b7b5e4f8aba01da6981eb016fcaceafc6a56680f"),
+        .. Telegram("fr-de", 47_468_743,
+            "20d2048a7291cc2d9d4522b49a5471656aca42b13b41d3882ce56065a82cb439",
+            "4314a10251836a69df759c1fc965037adcf38b9abd6656bc2f873e674af8d19d",
+            "2f3085f456aaa720a5dee637f4da9e0de6e74d30975a87304d7e483dc96f52f8",
+            "9a5f5da9d45c8379c7256940be33547310a60463857e37a880441e780b7a6669",
+            "88a176a91f1a4a45920778779d171014255dc53e2e54fc18c944f21bad1e83f6",
+            ("fr", "French"), ("de", "German")),
+        .. Telegram("en-es-it-pt", 47_200_694,
+            "5bedde8ca40dfc3d89088d703a093bddfd95fa8470a99584963779bc44f869a0",
+            "f774b87357e47877a2e50aa7138149f5cdd176782087a0927b10535b4cbf5868",
+            "fe8ee2bb7cc35ed28dadae3dfa564c506fde9a0e5013fdd9d776a8b74150e77d",
+            "cc4e4f55f92782678576ee99898a2fe25e55600481f00598aa5e147254223d37",
+            "84e9976e83fb10e49deca8e855de152e66a8e7d78d0d984babd184fa8ed19bee",
+            ("es", "Spanish"), ("it", "Italian"), ("pt", "Portuguese")),
+        .. Telegram("en-ru-uk", 48_542_751,
+            "46fd78760260fc07bbcd66c828fc7fe6e2ffcd646cff1886cf94e639c515d46d",
+            "daca3c56f4c2d6807368d39b694fe90f44b900836d1a097e91ceb5db7c8f0506",
+            "8553e6e724ae635bb8ef9360fbea320c79b69f75fbadb8f9830cf3edb9155ca8",
+            "008f37348ae8075df2ba0ad6a0772d5a924dfe54da2c23948d9e34cc4032093d",
+            "c19f92c4e9ebf6dea728dfa53639c0431627e06af61721121f76056006aafb3b",
+            ("ru", "Russian")),
     ];
+
+    /// <summary>One of Telegram's TinyASR models (GPL-3.0, kept beside it), as
+    /// istupakov's ONNX files, and the languages taken from it.</summary>
+    private static IEnumerable<Pack> Telegram(string model, long size, string encoder, string decoder, string joiner, string tokens, string config,
+        params (string Code, string Name)[] languages) => languages.Select(language => new Pack
+    {
+        Code = language.Code,
+        EnglishName = language.Name,
+        Shared = model,
+        BaseUrl = "https://huggingface.co/istupakov/tinyasr-onnx/resolve/",
+        Revision = "b44810a30581f3a3f79a278b5219b3b9337ee1fb",
+        Size = size,
+        Files =
+        [
+            ($"{model}/encoder.int4.onnx", "encoder.onnx", encoder),
+            ($"{model}/decoder.int4.onnx", "decoder.onnx", decoder),
+            ($"{model}/joiner.int4.onnx", "joiner.onnx", joiner),
+            ($"{model}/tokens.json", "tokens.json", tokens),
+            ($"{model}/config.json", "config.json", config),
+            ("LICENSE", "NOTICE", "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"),
+        ],
+    });
 
     /// <summary>One of Banafo's Kroko community models (CC BY-SA), as
     /// sherpa-onnx's files.</summary>
@@ -137,7 +170,11 @@ internal static class VoiceTranscriber
 
     private static string RootDir => Path.Combine(App.DataDir, "speech");
     private static string EngineDir => SpeechWorker.EngineDir;
-    private static string PackDir(Pack pack) => Path.Combine(RootDir, pack.Code);
+    private static string PackDir(Pack pack) => Path.Combine(RootDir, pack.Shared.Length > 0 ? pack.Shared : pack.Code);
+
+    /// <summary>In a shared model's folder, for each language wanted of it.</summary>
+    private static string PackMark(Pack pack) => Path.Combine(PackDir(pack), pack.Code + ".wanted");
+
     private static string CachePath => Path.Combine(RootDir, "transcripts.dat");
     private static string LegacyCachePath => Path.Combine(RootDir, "transcripts.json");
 
@@ -172,7 +209,10 @@ internal static class VoiceTranscriber
     }
 
     /// <summary>Whether a language can be written out without a download.</summary>
-    public static bool IsInstalled(Pack pack) => HoldsVersion(PackDir(pack), pack.Revision);
+    public static bool IsInstalled(Pack pack) => IsHere(pack) && (pack.Shared.Length == 0 || File.Exists(PackMark(pack)));
+
+    /// <summary>Whether its files are here, be it for another language.</summary>
+    public static bool IsHere(Pack pack) => HoldsVersion(PackDir(pack), pack.Revision);
 
     /// <summary>Whether voice messages can be written out without a download.</summary>
     public static bool IsReady => Packs.Any(IsInstalled) && IsEngineInstalled;
@@ -209,7 +249,7 @@ internal static class VoiceTranscriber
             }
             Directory.CreateDirectory(RootDir);
             string names = string.Join(", ", (missing.Length > 0 ? missing : packs).Select(pack => pack.Name));
-            long total = missing.Sum(pack => pack.Size) + (engine ? EngineSize : 0);
+            long total = missing.Where(pack => !IsHere(pack)).DistinctBy(PackDir).Sum(pack => pack.Size) + (engine ? EngineSize : 0);
             long before = 0;
             void Report(long done, double speed)
             {
@@ -324,6 +364,11 @@ internal static class VoiceTranscriber
         // The process running now, if there is one, doesn't know this language,
         // so it goes on with its own; the next transcript starts one that does.
         string dir = PackDir(pack);
+        if (IsHere(pack))
+        {
+            File.WriteAllText(PackMark(pack), "");
+            return 0;
+        }
         Directory.CreateDirectory(dir);
         TryDeleteFile(Path.Combine(dir, VersionFile));
         long before = 0;
@@ -335,11 +380,16 @@ internal static class VoiceTranscriber
             File.Move(part, path, overwrite: true);
             before += FileLength(path);
         }
+        if (pack.Shared.Length > 0)
+        {
+            File.WriteAllText(PackMark(pack), "");
+        }
         File.WriteAllText(Path.Combine(dir, VersionFile), pack.Revision);
         return pack.Size;
     }
 
-    /// <summary>Takes a language off this PC (once a transcript under way is done).</summary>
+    /// <summary>Takes a language off this PC (once a transcript under way is
+    /// done). A model others are still wanted of stays.</summary>
     public static async Task RemoveAsync(Pack pack)
     {
         await SetupGate.WaitAsync();
@@ -349,8 +399,15 @@ internal static class VoiceTranscriber
             try
             {
                 StopWorker(andWait: true);
-                TryDeleteFile(Path.Combine(PackDir(pack), VersionFile));
-                TryDeleteDirectory(PackDir(pack));
+                if (pack.Shared.Length > 0)
+                {
+                    TryDeleteFile(PackMark(pack));
+                }
+                if (!Packs.Any(other => other != pack && other.Shared == pack.Shared && pack.Shared.Length > 0 && IsInstalled(other)))
+                {
+                    TryDeleteFile(Path.Combine(PackDir(pack), VersionFile));
+                    TryDeleteDirectory(PackDir(pack));
+                }
             }
             finally
             {
@@ -455,7 +512,7 @@ internal static class VoiceTranscriber
         start.ArgumentList.Add(SpeechWorker.Argument);
         foreach (Pack pack in packs)
         {
-            start.ArgumentList.Add(PackDir(pack));
+            start.ArgumentList.Add(pack.Shared.Length > 0 ? $"{PackDir(pack)}{SpeechWorker.In}{pack.Code}" : PackDir(pack));
         }
         Process worker = Process.Start(start) ?? throw new InvalidOperationException("The speech worker didn't start.");
         try

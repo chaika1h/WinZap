@@ -8,15 +8,19 @@ namespace WinZap;
 
 /// <summary>
 /// WinZap.exe started as the speech process (see <see cref="VoiceTranscriber"/>):
-/// no window, only sherpa-onnx and the languages it was given. It reads a WAV
+/// no window, only sherpa-onnx, or the onnxruntime.dll it brings
+/// (<see cref="TinyAsr"/>), and the languages it was given. It reads a WAV
 /// file's path a line and answers each with a line of JSON, {"text":…} or
 /// {"error":…}, until its input closes, as it does when WinZap ends.
 /// </summary>
 internal static unsafe class SpeechWorker
 {
-    /// <summary>Followed by each language's folder. The engine is only ever
-    /// WinZap's own.</summary>
+    /// <summary>Followed by each language's folder, or that of a model with
+    /// several and which of them it is. The engine is only ever WinZap's own.</summary>
     public const string Argument = "--speech-worker";
+
+    /// <summary>Between a folder and a language in it: no path has one.</summary>
+    public const char In = '?';
 
     public const string RuntimeDll = "onnxruntime.dll";
     public const string ApiDll = "sherpa-onnx-c-api.dll";
@@ -63,13 +67,14 @@ internal static unsafe class SpeechWorker
         return 0;
     }
 
-    private static Speech[] Load(string[] packDirs)
+    private static Speech[] Load(string[] packs)
     {
         // By its whole path, before the one that needs it: Windows then takes
         // this onnxruntime.dll, not another of that name.
         // Held as they are while they are checked and loaded: what runs is
         // what was checked, not what was put there since it was installed.
         var held = new List<FileStream>();
+        nint runtime;
         Api api;
         try
         {
@@ -82,34 +87,65 @@ internal static unsafe class SpeechWorker
                     throw new InvalidDataException($"{name} isn't the speech engine's.");
                 }
             }
-            NativeLibrary.Load(Path.Combine(EngineDir, RuntimeDll));
+            runtime = NativeLibrary.Load(Path.Combine(EngineDir, RuntimeDll));
             api = new Api(NativeLibrary.Load(Path.Combine(EngineDir, ApiDll)));
         }
         finally
         {
             held.ForEach(file => file.Dispose());
         }
-        var languages = new Speech[packDirs.Length];
-        Parallel.For(0, packDirs.Length, i => languages[i] = new Speech(api, packDirs[i]));
+        var onnx = new Lazy<OnnxRuntime>(() => new OnnxRuntime(runtime));
+        Dictionary<string, Lazy<TinyAsr>> shared = packs.Where(pack => pack.Contains(In))
+            .Select(pack => pack[..pack.IndexOf(In)]).Distinct()
+            .ToDictionary(dir => dir, dir => new Lazy<TinyAsr>(() => new TinyAsr(onnx.Value, dir)));
+        var languages = new Speech[packs.Length];
+        Parallel.For(0, packs.Length, i =>
+        {
+            int mark = packs[i].IndexOf(In);
+            languages[i] = mark < 0
+                ? new SherpaSpeech(api, packs[i])
+                : new TinySpeech(shared[packs[i][..mark]].Value, packs[i][(mark + 1)..]);
+        });
         return languages;
     }
 
-    /// <summary>What the English model's sureness is raised by. The German and
-    /// the Spanish one have learned English too, and are surer of it than the
-    /// English one is: without this, two of three recordings in English were
-    /// taken for German. Measured with all five; to be looked at again with
-    /// another language or another version of a model.</summary>
-    private const double EnglishLead = 0.3;
+    /// <summary>What a model's sureness is raised by: Telegram's are surer of
+    /// themselves than the Turkish and the English one. Measured with each of
+    /// the other languages beside these two, on recordings of 2 and 5 seconds;
+    /// to be looked at again with another language or another version of a
+    /// model.</summary>
+    private static double Lead(string code) => code switch
+    {
+        "tr" => 0.35,
+        "en" => 0.55,
+        _ => 0,
+    };
 
     /// <summary>Heard in each language, a core each; the one surest of its
     /// words is the one that was spoken.</summary>
     private static string Transcribe(Speech[] languages, string path)
     {
         (float[] samples, int rate) = ReadWav(File.ReadAllBytes(path));
+        var sound = new Sound(samples, rate);
         var heard = new (string Text, double Sureness)[languages.Length];
-        Parallel.For(0, languages.Length, i => heard[i] = languages[i].Hear(samples, rate));
-        return heard.Select((one, i) => (one.Text, Sureness: one.Sureness + (languages[i].Code == "en" ? EnglishLead : 0)))
-            .MaxBy(one => one.Sureness).Text;
+        Parallel.For(0, languages.Length, i => heard[i] = languages[i].Hear(sound));
+        (string text, int best) = heard.Select((one, i) => (one.Text, Index: i))
+            .MaxBy(one => heard[one.Index].Sureness + Lead(languages[one.Index].Code));
+        // Some sentences come without their capital.
+        return text.Length > 0 ? char.ToUpper(text[0], CultureInfo.GetCultureInfo(languages[best].Code)) + text[1..] : "";
+    }
+
+    /// <summary>A recording, and what Telegram's models hear of it, worked out
+    /// once for all of them.</summary>
+    private sealed class Sound(float[] samples, int rate)
+    {
+        private readonly Lazy<List<float[]>> _features = new(() => TinyAsr.Listen(samples, rate));
+
+        public float[] Samples => samples;
+
+        public int Rate => rate;
+
+        public List<float[]> Features => _features.Value;
     }
 
     /// <summary>A 16-bit PCM WAV file's sound, its channels mixed into one.</summary>
@@ -159,23 +195,34 @@ internal static unsafe class SpeechWorker
         throw new InvalidDataException("Not a 16-bit PCM WAV file.");
     }
 
-    /// <summary>A language's model, loaded.</summary>
-    private sealed class Speech
+    /// <summary>A language that can be heard.</summary>
+    private abstract class Speech(string code)
+    {
+        public string Code => code;
+
+        /// <summary>What it makes of the sound, and how sure it is of that:
+        /// its pieces' mean log-probability (lowest for nothing heard).</summary>
+        public abstract (string Text, double Sureness) Hear(Sound sound);
+    }
+
+    /// <summary>One of Telegram's, in a model with others.</summary>
+    private sealed class TinySpeech(TinyAsr model, string code) : Speech(code)
+    {
+        public override (string Text, double Sureness) Hear(Sound sound) => model.Hear(sound.Features, Code);
+    }
+
+    /// <summary>A language with a model of its own, which sherpa-onnx runs.</summary>
+    private sealed class SherpaSpeech : Speech
     {
         // Silence after the end, so the last word comes out too.
         private const double Tail = 1.5;
 
         private readonly Api _api;
         private readonly nint _recognizer;
-        private readonly CultureInfo _culture;
 
-        public string Code { get; }
-
-        public Speech(Api api, string dir)
+        public SherpaSpeech(Api api, string dir) : base(Path.GetFileName(dir))
         {
             _api = api;
-            Code = Path.GetFileName(dir);
-            _culture = CultureInfo.GetCultureInfo(Code);
             var texts = new List<nint>();
             nint Text(string text)
             {
@@ -210,10 +257,10 @@ internal static unsafe class SpeechWorker
             }
         }
 
-        /// <summary>What it makes of the sound, and how sure it is of that:
-        /// its tokens' mean log-probability (lowest for nothing heard).</summary>
-        public (string Text, double Sureness) Hear(float[] samples, int rate)
+        public override (string Text, double Sureness) Hear(Sound recording)
         {
+            float[] samples = recording.Samples;
+            int rate = recording.Rate;
             nint stream = _api.CreateStream(_recognizer);
             try
             {
@@ -248,7 +295,7 @@ internal static unsafe class SpeechWorker
             }
         }
 
-        private (string Text, double Sureness) Read(ReadOnlySpan<byte> result)
+        private static (string Text, double Sureness) Read(ReadOnlySpan<byte> result)
         {
             using JsonDocument json = JsonDocument.Parse(result.ToArray());
             string text = json.RootElement.GetProperty("text").GetString()?.Trim() ?? "";
@@ -263,8 +310,6 @@ internal static unsafe class SpeechWorker
                 sum += one.GetDouble();
                 count++;
             }
-            // Some sentences come without their capital.
-            text = char.ToUpper(text[0], _culture) + text[1..];
             return (text, count > 0 ? sum / count : double.MinValue);
         }
     }
