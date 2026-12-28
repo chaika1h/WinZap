@@ -20,9 +20,34 @@ public sealed partial class MainWindow
 {
     /// <summary>A tile's height and width; the one showing is wider, as its
     /// photo is. And from one tile's start to the next.</summary>
-    private const double FilmTall = 44, FilmNarrow = 34, FilmWidest = 78;
-    private const double FilmGap = 4;
-    private const double FilmStride = FilmNarrow + FilmGap;
+    private const double FilmTall = 44, FilmThin = 34, FilmWidest = 78, FilmSpace = 4;
+
+    /// <summary>The same in whole pixels of the screen it is on. Windows lays
+    /// a row out in those: at 125 % each tile was 0.4 wider than was reckoned
+    /// here, and at 150 % a little was left to scroll past the last one.</summary>
+    private double _filmNarrow = FilmThin, _filmGap = FilmSpace;
+    private double FilmStride => _filmNarrow + _filmGap;
+
+    private double FilmWhole(double length)
+    {
+        double scale = Root.XamlRoot?.RasterizationScale ?? 1;
+        return Math.Round(length * scale) / scale;
+    }
+
+    /// <summary>The tiles as wide as this screen draws them.</summary>
+    private void MeasureFilm()
+    {
+        (double was, _filmNarrow, _filmGap) = (_filmNarrow, FilmWhole(FilmThin), FilmWhole(FilmSpace));
+        _filmstrip.Spacing = _filmGap;
+        if (was == _filmNarrow)
+        {
+            return;
+        }
+        foreach (FilmstripTile tile in _filmTiles.Where(tile => tile.Frame.Width == was))
+        {
+            tile.Frame.Width = _filmNarrow;
+        }
+    }
 
     /// <summary>How long it takes from one to another, and how near the
     /// strip's ends its tiles begin to fade.</summary>
@@ -38,11 +63,11 @@ public sealed partial class MainWindow
     /// for the filmstrip.</summary>
     private const int FilmstripFetch = 12;
 
-    private sealed class FilmstripTile(ViewerItem item)
+    private sealed class FilmstripTile(ViewerItem item, double wide)
     {
         public ViewerItem Item { get; } = item;
         public int Index { get; set; }
-        public Border Frame { get; } = new() { Width = FilmNarrow, Height = FilmTall };
+        public Border Frame { get; } = new() { Width = wide, Height = FilmTall };
         /// <summary>What is in it, dimmed while it isn't the one showing.</summary>
         public Border? Inside { get; set; }
         /// <summary>Null while the tile is only its place.</summary>
@@ -79,7 +104,7 @@ public sealed partial class MainWindow
 
     private Grid BuildFilmstrip()
     {
-        _filmstrip = new StackPanel { Orientation = Orientation.Horizontal, Spacing = FilmGap, VerticalAlignment = VerticalAlignment.Center };
+        _filmstrip = new StackPanel { Orientation = Orientation.Horizontal, Spacing = FilmSpace, VerticalAlignment = VerticalAlignment.Center };
         _filmstripScroll = new ScrollViewer
         {
             Content = _filmstrip,
@@ -118,6 +143,7 @@ public sealed partial class MainWindow
         {
             if (!_filmstripWaiting && _viewerOpen)
             {
+                MeasureFilm();
                 LoadFilmstripNear(CenterFilmstrip(animate: false));
             }
         });
@@ -141,7 +167,7 @@ public sealed partial class MainWindow
         }
     }
 
-    private static double FilmClear(double half, double wide) => Math.Max(0, half - (wide / 2));
+    private double FilmClear(double half, double wide) => FilmWhole(Math.Max(0, half - (wide / 2)));
 
     // --- opening ----------------------------------------------------------------
 
@@ -152,6 +178,7 @@ public sealed partial class MainWindow
     private void OpenFilmstrip(bool history)
     {
         ClearFilmstrip();
+        MeasureFilm();
         MergeFilmstrip();
         _filmstripWaiting = true;
         Motion.Cancel(_filmstripCard);
@@ -247,7 +274,7 @@ public sealed partial class MainWindow
 
     private FilmstripTile NewFilmstripTile(ViewerItem item)
     {
-        var tile = new FilmstripTile(item);
+        var tile = new FilmstripTile(item, _filmNarrow);
         if (item.Message is MessageItem message)
         {
             PropertyChangedEventHandler handler = (_, args) =>
@@ -587,8 +614,8 @@ public sealed partial class MainWindow
     private long _filmSince;
     private bool _filmMoving;
 
-    private static double FilmWidth(ViewerItem item) =>
-        item.Width > 0 && item.Height > 0 ? Math.Clamp(Math.Round(FilmTall * item.Width / item.Height), FilmTall, FilmWidest) : FilmTall;
+    private double FilmWidth(ViewerItem item) =>
+        FilmWhole(item.Width > 0 && item.Height > 0 ? Math.Clamp(FilmTall * item.Width / item.Height, FilmTall, FilmWidest) : FilmTall);
 
     /// <summary>The one showing opened out and brought to the strip's middle,
     /// the last one closed: both with each frame, so that neither pulls the
@@ -602,15 +629,15 @@ public sealed partial class MainWindow
         FilmstripTile showing = _filmTiles[_viewerIndex];
         List<FilmstripTile> others = _filmChanging.Select(change => change.Tile).Where(tile => !ReferenceEquals(tile, showing)).ToList();
         _filmChanging.Clear();
-        foreach (FilmstripTile tile in others.Where(tile => tile.Frame.Width != FilmNarrow))
+        foreach (FilmstripTile tile in others.Where(tile => tile.Frame.Width != _filmNarrow))
         {
-            _filmChanging.Add((tile, tile.Frame.Width, FilmNarrow));
+            _filmChanging.Add((tile, tile.Frame.Width, _filmNarrow));
         }
         double wide = FilmWidth(showing.Item);
         _filmChanging.Add((showing, showing.Frame.Width, wide));
         _filmFrom = _filmstripScroll.HorizontalOffset;
         double half = _filmstripScroll.ActualWidth / 2;
-        _filmTo = Math.Max(0, FilmClear(half, _viewerIndex == 0 ? wide : FilmNarrow) + (_viewerIndex * FilmStride) + (wide / 2) - half);
+        _filmTo = Math.Max(0, FilmClear(half, _viewerIndex == 0 ? wide : _filmNarrow) + (_viewerIndex * FilmStride) + (wide / 2) - half);
         if (!animate || !Motion.Enabled)
         {
             EndFilm();
@@ -647,8 +674,14 @@ public sealed partial class MainWindow
         PadFilmstrip();
         if (along >= 1)
         {
-            // As wide as it gets, before it is told how far to go.
+            // As wide as it gets, before it is told how far to go; with the
+            // last one in the middle all the way, so that nothing is left for
+            // the wheel to move.
             _filmstripScroll.UpdateLayout();
+            if (_viewerIndex == _filmTiles.Count - 1)
+            {
+                _filmTo = _filmstripScroll.ScrollableWidth;
+            }
         }
         _filmstripScroll.ChangeView(_filmFrom + ((_filmTo - _filmFrom) * along), null, null, true);
     }
@@ -680,7 +713,7 @@ public sealed partial class MainWindow
         {
             Border frame = _filmTiles[index].Frame;
             // The one opened out pushes those after it on.
-            double pushed = index > _viewerIndex && _viewerIndex < _filmTiles.Count ? _filmTiles[_viewerIndex].Frame.Width - FilmNarrow : 0;
+            double pushed = index > _viewerIndex && _viewerIndex < _filmTiles.Count ? _filmTiles[_viewerIndex].Frame.Width - _filmNarrow : 0;
             double middle = _filmstrip.Padding.Left + (index * FilmStride) + pushed + (frame.Width / 2) - offset;
             frame.Opacity = Math.Clamp(Math.Min(middle, wide - middle) / FilmFades, 0, 1);
         }
