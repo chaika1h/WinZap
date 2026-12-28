@@ -402,6 +402,9 @@ internal static class Notifier
         }
     }
 
+    /// <summary>The most a picture may have, as the engine's (shape.rs).</summary>
+    private const ulong MostPixels = 50_000_000;
+
     private static async Task<byte[]?> EncodeToastJpegAsync(BitmapDecoder decoder, uint maxSide)
     {
         uint srcW = decoder.OrientedPixelWidth;
@@ -410,14 +413,24 @@ internal static class Notifier
         {
             return null;
         }
+        if ((ulong)srcW * srcH > MostPixels)
+        {
+            return null;
+        }
+        // Made small as it is decoded: whole, a large one takes hundreds of
+        // megabytes for a moment.
         double scale = Math.Min(1.0, (double)maxSide / Math.Max(srcW, srcH));
-        uint dstW = (uint)Math.Max(1, Math.Round(srcW * scale));
-        uint dstH = (uint)Math.Max(1, Math.Round(srcH * scale));
+        var small = new BitmapTransform
+        {
+            ScaledWidth = (uint)Math.Max(1, Math.Round(decoder.PixelWidth * scale)),
+            ScaledHeight = (uint)Math.Max(1, Math.Round(decoder.PixelHeight * scale)),
+            InterpolationMode = BitmapInterpolationMode.Fant,
+        };
 
         using SoftwareBitmap pixels = await decoder.GetSoftwareBitmapAsync(
             BitmapPixelFormat.Bgra8,
             BitmapAlphaMode.Ignore,
-            new BitmapTransform(),
+            small,
             ExifOrientationMode.RespectExifOrientation,
             ColorManagementMode.ColorManageToSRgb);
 
@@ -428,12 +441,6 @@ internal static class Notifier
         };
         BitmapEncoder encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.JpegEncoderId, output, options);
         encoder.SetSoftwareBitmap(pixels);
-        if (dstW != srcW || dstH != srcH)
-        {
-            encoder.BitmapTransform.ScaledWidth = dstW;
-            encoder.BitmapTransform.ScaledHeight = dstH;
-            encoder.BitmapTransform.InterpolationMode = BitmapInterpolationMode.Fant;
-        }
         await encoder.FlushAsync();
 
         var bytes = new byte[output.Size];

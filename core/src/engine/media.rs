@@ -94,12 +94,16 @@ fn limits(said: Option<u64>) -> DownloadLimits {
     DownloadLimits::new(most.saturating_add(4096), most)
 }
 
-/// A photo or sticker that would take gigabytes to show isn't kept.
+/// A photo or sticker that would take gigabytes to show isn't kept, nor one
+/// of a kind that can't be told; but for a sticker that is a drawing, a ZIP,
+/// which nothing here decodes as a picture.
 fn check_shape(bytes: &[u8]) -> Result<(), String> {
-    if crate::shape::bearable(bytes, crate::shape::MOST_PIXELS) {
+    if bytes.starts_with(b"PK\x03\x04")
+        || crate::shape::known_and_bearable(bytes, crate::shape::MOST_PIXELS)
+    {
         Ok(())
     } else {
-        Err("the picture has too many pixels".to_owned())
+        Err("the picture has too many pixels, or isn't one".to_owned())
     }
 }
 

@@ -14,6 +14,14 @@ pub(crate) fn bearable(bytes: &[u8], most: u64) -> bool {
     size(bytes).is_none_or(|(wide, high)| u64::from(wide) * u64::from(high) <= most)
 }
 
+/// The same of what somebody sent as a photo or a sticker, which Windows
+/// decodes by what is in it, not by what it is called: one of a kind
+/// WhatsApp's don't have (a TIFF of a few kilobytes and a billion pixels)
+/// isn't bearable.
+pub(crate) fn known_and_bearable(bytes: &[u8], most: u64) -> bool {
+    size(bytes).is_some() && bearable(bytes, most)
+}
+
 /// A JPEG's, PNG's, WebP's, GIF's or BMP's width and height.
 pub(crate) fn size(bytes: &[u8]) -> Option<(u32, u32)> {
     if bytes.starts_with(&[0xFF, 0xD8]) {
@@ -23,7 +31,7 @@ pub(crate) fn size(bytes: &[u8]) -> Option<(u32, u32)> {
         return Some((big32(bytes, 16)?, big32(bytes, 20)?));
     }
     if bytes.starts_with(b"GIF8") {
-        return Some((little16(bytes, 6)?, little16(bytes, 8)?));
+        return gif(bytes);
     }
     if bytes.starts_with(b"BM") {
         let wide = little32(bytes, 18)? as i32;
@@ -60,6 +68,51 @@ fn jpeg(bytes: &[u8]) -> Option<(u32, u32)> {
             _ => at += big16(bytes, at)? as usize,
         }
     }
+}
+
+/// The largest of its screen and its pictures: one may be larger than the
+/// screen it is to be shown on, and is decoded whole all the same.
+fn gif(bytes: &[u8]) -> Option<(u32, u32)> {
+    let (mut wide, mut high) = (little16(bytes, 6)?, little16(bytes, 8)?);
+    // How long the colours after a header or a picture's own are.
+    let colours = |packed: u8| {
+        if packed & 0x80 == 0 {
+            0
+        } else {
+            3 << ((packed & 7) + 1)
+        }
+    };
+    let mut at = 13 + bytes.get(10).map_or(0, |packed| colours(*packed));
+    // Cut short, what there is of it says enough.
+    let blocks = |mut at: usize| loop {
+        match bytes.get(at) {
+            Some(0) => break Some(at + 1),
+            Some(long) => at += 1 + usize::from(*long),
+            None => break None,
+        }
+    };
+    loop {
+        let next = match bytes.get(at) {
+            Some(0x21) => blocks(at + 2),
+            Some(0x2C) => {
+                let (Some(w), Some(h), Some(packed)) = (
+                    little16(bytes, at + 5),
+                    little16(bytes, at + 7),
+                    bytes.get(at + 9),
+                ) else {
+                    break;
+                };
+                (wide, high) = (wide.max(w), high.max(h));
+                blocks(at + 10 + colours(*packed) + 1)
+            }
+            _ => None,
+        };
+        match next {
+            Some(next) => at = next,
+            None => break,
+        }
+    }
+    Some((wide, high))
 }
 
 fn webp(bytes: &[u8]) -> Option<(u32, u32)> {
@@ -127,5 +180,21 @@ mod tests {
         assert!(bearable(&webp[..20], MOST_PIXELS));
         assert!(bearable(b"", MOST_PIXELS));
         assert!(bearable(&[0xFF, 0xD8, 0xFF], MOST_PIXELS));
+        // Not so of what is sent as a photo.
+        assert!(!known_and_bearable(b"II*\0\x08\0\0\0", MOST_PIXELS));
+        assert!(!known_and_bearable(&webp, MOST_PIXELS));
+        assert!(known_and_bearable(b"GIF89a\x40\x01\xF0\x00", MOST_PIXELS));
+    }
+
+    #[test]
+    fn a_gifs_pictures_count_too() {
+        // A small screen with three colours, a comment, then two pictures.
+        let mut gif = b"GIF89a\x0A\0\x0A\0\x80\0\0".to_vec();
+        gif.extend_from_slice(&[0; 6]);
+        gif.extend_from_slice(&[0x21, 0xFE, 2, b'h', b'i', 0]);
+        gif.extend_from_slice(&[0x2C, 0, 0, 0, 0, 5, 0, 5, 0, 0, 2, 1, 0, 0]);
+        gif.extend_from_slice(&[0x2C, 0, 0, 0, 0, 0x60, 0xEA, 0x60, 0xEA, 0x80]);
+        assert_eq!(size(&gif), Some((60000, 60000)));
+        assert!(!bearable(&gif, MOST_PIXELS));
     }
 }
