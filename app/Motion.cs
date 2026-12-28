@@ -383,6 +383,35 @@ internal static class Motion
         Play(element, storyboard);
     }
 
+    /// <summary>Let go of (a star taken from a message): it swells, and falls
+    /// turning until it is gone. Then <paramref name="gone"/>.</summary>
+    public static void LetFall(FrameworkElement icon, Action gone)
+    {
+        if (!Enabled)
+        {
+            gone();
+            return;
+        }
+        var fall = new CompositeTransform();
+        icon.RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5);
+        icon.RenderTransform = fall;
+        var storyboard = new Storyboard();
+        foreach (string axis in new[] { "ScaleX", "ScaleY" })
+        {
+            storyboard.Children.Add(Along(fall, axis, new double[] { 1, 1.22, 1.35, 1.2, 0.95, 0.7, 0.5, 0.3 }, 45));
+        }
+        storyboard.Children.Add(Along(fall, "Rotation", new double[] { 0, -8, -10, 5, 25, 45, 65, 80 }, 45));
+        storyboard.Children.Add(Along(fall, "TranslateY", new double[] { 0, 0, 0, 2, 5, 9, 13, 18 }, 45));
+        storyboard.Children.Add(Along(icon, "Opacity", new double[] { 1, 1, 1, 1, 0.85, 0.6, 0.3, 0 }, 45));
+        storyboard.Completed += (_, _) =>
+        {
+            icon.Opacity = 0;
+            storyboard.Stop();
+            gone();
+        };
+        storyboard.Begin();
+    }
+
     /// <summary>What goes on by itself (<see cref="Ripple"/>,
     /// <see cref="Ring"/>) stops, and is as it was.</summary>
     public static void Settle(FrameworkElement element)

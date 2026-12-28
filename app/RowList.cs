@@ -174,8 +174,15 @@ internal sealed class RowList
         }
     }
 
+    /// <summary>Rows on their way out (<see cref="Close"/>).</summary>
+    private Storyboard? _closing;
+    private readonly HashSet<string> _closed = new();
+
     public void Show(IEnumerable<ListRow> rows)
     {
+        _closing?.Stop();
+        _closing = null;
+        _closed.Clear();
         var known = new Dictionary<(string, string), ListRow>();
         foreach (ListRow row in _rows)
         {
@@ -223,6 +230,40 @@ internal sealed class RowList
             ListOrder.Apply(_rows, now, keep: null);
         }
         Mark();
+    }
+
+    /// <summary>These rows close up, those under them following, and
+    /// <paramref name="then"/> they are to be left out of the list. At once for
+    /// those not on screen.</summary>
+    public void Close(IEnumerable<string> keys, Action then)
+    {
+        // Those still closing go on with these, from their whole height.
+        _closing?.Stop();
+        _closed.UnionWith(keys);
+        List<ListViewItem> going = _rows.Where(row => _closed.Contains(row.Key))
+            .Select(row => View.ContainerFromItem(row)).OfType<ListViewItem>().Where(row => row.ActualHeight > 0).ToList();
+        if (going.Count == 0 || !Motion.Enabled)
+        {
+            then();
+            return;
+        }
+        var storyboard = new Storyboard();
+        foreach (ListViewItem row in going)
+        {
+            storyboard.Children.Add(Motion.Tween(row, "Height", row.ActualHeight, 0, Motion.Gentle, Motion.DecelerateMax, layout: true));
+            storyboard.Children.Add(Motion.Tween(row, "Opacity", 1, 0, Motion.Fast, Motion.DecelerateMin));
+        }
+        storyboard.Completed += (_, _) =>
+        {
+            // The containers are used again: left as they were.
+            storyboard.Stop();
+            if (ReferenceEquals(_closing, storyboard))
+            {
+                then();
+            }
+        };
+        _closing = storyboard;
+        storyboard.Begin();
     }
 
     /// <summary>Scrolled as little as it takes to see that row.</summary>

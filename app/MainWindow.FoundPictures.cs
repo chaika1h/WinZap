@@ -147,5 +147,7 @@ public sealed partial class MainWindow
         JsonElement items = json.GetProperty("items");
         _findPictures.Arrived(chat, items);
         _foundPictures.Arrived(chat, items);
+        _starredAll.Pictures.Arrived(chat, items);
+        _starredOne.Pictures.Arrived(chat, items);
     }
 }
