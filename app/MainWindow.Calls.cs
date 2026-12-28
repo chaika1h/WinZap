@@ -673,10 +673,12 @@ public sealed partial class MainWindow
             TextBlock words = InfoPieces.Words(line, 12.5);
             words.Foreground = ink;
             under.Add((words, true));
+            Grid below = InfoPieces.Columns(5, under.ToArray());
+            below.Padding = new Thickness(0);
             FrameworkElement when = InfoPieces.Words(time, 12, second: true);
             bool callable = !several && (Callable(first.Peer, "person") || Callable(first.Peer, "group"));
             return CallLine(several ? PeopleAvatar(first.People, CallFace) : CallAvatar(first.Peer, name, CallFace),
-                NameWithBadge(InfoPieces.Words(name, 14.5), verified), InfoPieces.Columns(5, under.ToArray()), when, callable ? () => CallTools(first.Peer, hovering: true) : null);
+                NameWithBadge(InfoPieces.Words(name, 14.5), verified), below, when, callable ? () => CallTools(first.Peer, hovering: true) : null);
         }, () => ShowCallInfo(first, key), $"{name}, {line}, {time}");
     }
 
