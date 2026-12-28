@@ -28,7 +28,7 @@ public sealed partial class MainWindow
     /// photo or the viewer's end, says nothing.</summary>
     private int _viewerTextTurn;
     private string _viewerText = "";
-    private readonly List<(Button View, Rect Place)> _viewerLines = [];
+    private readonly List<(Grid View, Rect Place)> _viewerLines = [];
     private Border _viewerTextBar = null!;
     private Button _viewerTextAll = null!;
     private TextBlock _viewerTextAllWords = null!;
@@ -58,7 +58,7 @@ public sealed partial class MainWindow
             _viewerTextAllWords.Opacity = 0;
             _viewerTextAllTick.Visibility = Visibility.Visible;
             Motion.Draw(_viewerTextAllTick, 18);
-            foreach ((Button line, _) in _viewerLines)
+            foreach ((Grid line, _) in _viewerLines)
             {
                 TickViewerLine(line);
             }
@@ -251,7 +251,7 @@ public sealed partial class MainWindow
         _viewerMarks.RenderTransform = new RotateTransform { Angle = turned };
         foreach (ReadLine line in lines)
         {
-            Button mark = ViewerLineMark(line.Text);
+            Grid mark = ViewerLineMark(line.Text);
             _viewerLines.Add((mark, line.Place));
             _viewerMarks.Children.Add(mark);
         }
@@ -265,7 +265,9 @@ public sealed partial class MainWindow
         }
     }
 
-    private static Button ViewerLineMark(string text)
+    /// <summary>A line's frame, a button; and its tick over the frame's corner,
+    /// beside the button, which would cut it off there.</summary>
+    private static Grid ViewerLineMark(string text)
     {
         FrameworkElement tick = FluentIcons.MakeSmall(FluentIcons.Small.Tick, 14, Res<Brush>("TextOnAccentFillColorPrimaryBrush"));
         var badge = new Border
@@ -292,7 +294,7 @@ public sealed partial class MainWindow
         };
         var button = new Button
         {
-            Content = new Grid { Children = { edge, badge } },
+            Content = edge,
             Padding = new Thickness(0),
             MinWidth = 0,
             MinHeight = 0,
@@ -301,31 +303,36 @@ public sealed partial class MainWindow
             Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             VerticalContentAlignment = VerticalAlignment.Stretch,
-            Tag = badge,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
         };
         button.Resources["ButtonBackgroundPointerOver"] = new SolidColorBrush(Windows.UI.Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF));
         button.Resources["ButtonBackgroundPressed"] = new SolidColorBrush(Windows.UI.Color.FromArgb(0x1F, 0xFF, 0xFF, 0xFF));
         CallKey.Say(button, Strings.T("Copy"));
         AutomationProperties.SetName(button, text);
+        var mark = new Grid { Children = { Cursors.Hand(button), badge }, Tag = badge };
         button.Click += (_, _) =>
         {
             CopyToClipboard(text);
-            TickViewerLine(button);
+            TickViewerLine(mark);
         };
-        return Cursors.Hand(button);
+        return mark;
     }
 
     /// <summary>Copied: a tick at its corner for a moment.</summary>
-    private static async void TickViewerLine(Button line)
+    private static async void TickViewerLine(Grid line)
     {
         if (line.Tag is not Border badge || badge.Visibility == Visibility.Visible)
         {
             return;
         }
+        // Over the lines beside it, too.
+        Canvas.SetZIndex(line, 1);
         badge.Visibility = Visibility.Visible;
         Motion.PopIn(badge);
         await Task.Delay(1300);
         badge.Visibility = Visibility.Collapsed;
+        Canvas.SetZIndex(line, 0);
     }
 
     /// <summary>The lines where they are on the photo, at its size now.</summary>
@@ -338,7 +345,7 @@ public sealed partial class MainWindow
         }
         (_viewerMarks.Width, _viewerMarks.Height) = (wide, high);
         const double round = 4;
-        foreach ((Button view, Rect place) in _viewerLines)
+        foreach ((Grid view, Rect place) in _viewerLines)
         {
             view.Width = (place.Width * wide) + (2 * round);
             view.Height = (place.Height * high) + (2 * round);

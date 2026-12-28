@@ -118,7 +118,6 @@ public sealed partial class MainWindow
         {
             if (!_filmstripWaiting && _viewerOpen)
             {
-                PadFilmstrip();
                 LoadFilmstripNear(CenterFilmstrip(animate: false));
             }
         });
@@ -126,17 +125,23 @@ public sealed partial class MainWindow
         return _filmstripCard;
     }
 
-    /// <summary>Half of the strip clear at each end, so that the first and the
-    /// last one get to its middle too.</summary>
+    /// <summary>As much clear at each end as brings the first and the last one
+    /// to the strip's middle, and no further.</summary>
     private void PadFilmstrip()
     {
-        double half = Math.Round(_filmstripScroll.ActualWidth / 2);
-        if (_filmstrip.Padding.Left != half)
+        if (_filmTiles.Count == 0)
         {
-            _filmstrip.Padding = new Thickness(half, 0, half, 0);
+            return;
         }
-        _filmstripScroll.UpdateLayout();
+        double half = _filmstripScroll.ActualWidth / 2;
+        var clear = new Thickness(FilmClear(half, _filmTiles[0].Frame.Width), 0, FilmClear(half, _filmTiles[^1].Frame.Width), 0);
+        if (_filmstrip.Padding != clear)
+        {
+            _filmstrip.Padding = clear;
+        }
     }
+
+    private static double FilmClear(double half, double wide) => Math.Max(0, half - (wide / 2));
 
     // --- opening ----------------------------------------------------------------
 
@@ -183,7 +188,6 @@ public sealed partial class MainWindow
             return;
         }
         _filmstripScroll.UpdateLayout();
-        PadFilmstrip();
         LoadFilmstripNear(CenterFilmstrip(animate: false));
         FadeFilmEnds(_filmTo);
         Motion.FadeIn(_filmstripCard);
@@ -271,7 +275,9 @@ public sealed partial class MainWindow
         }
         bool moving = _filmMoving;
         EndFilm();
-        double offset = _filmstripScroll.HorizontalOffset + before * FilmStride;
+        double was = _filmstrip.Padding.Left;
+        PadFilmstrip();
+        double offset = _filmstripScroll.HorizontalOffset + (before * FilmStride) + (_filmstrip.Padding.Left - was);
         _filmstripCard.Visibility = _viewerItems.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
         _filmstripScroll.UpdateLayout();
         if (moving)
@@ -603,7 +609,8 @@ public sealed partial class MainWindow
         double wide = FilmWidth(showing.Item);
         _filmChanging.Add((showing, showing.Frame.Width, wide));
         _filmFrom = _filmstripScroll.HorizontalOffset;
-        _filmTo = Math.Max(0, _filmstrip.Padding.Left + (_viewerIndex * FilmStride) + (wide / 2) - (_filmstripScroll.ActualWidth / 2));
+        double half = _filmstripScroll.ActualWidth / 2;
+        _filmTo = Math.Max(0, FilmClear(half, _viewerIndex == 0 ? wide : FilmNarrow) + (_viewerIndex * FilmStride) + (wide / 2) - half);
         if (!animate || !Motion.Enabled)
         {
             EndFilm();
@@ -637,6 +644,7 @@ public sealed partial class MainWindow
         {
             tile.Frame.Width = from + ((to - from) * along);
         }
+        PadFilmstrip();
         if (along >= 1)
         {
             // As wide as it gets, before it is told how far to go.
@@ -659,6 +667,7 @@ public sealed partial class MainWindow
         {
             tile.Frame.Width = to;
         }
+        PadFilmstrip();
     }
 
     /// <summary>The strip's tiles fade towards its ends.</summary>
