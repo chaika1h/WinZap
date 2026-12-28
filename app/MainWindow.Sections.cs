@@ -91,7 +91,7 @@ public sealed partial class MainWindow
         }
         try
         {
-            _powerWatch = new PowerWatch(hwnd, OnSystemSuspend, OnSystemResume, OnNetworkRecovered);
+            _powerWatch = new PowerWatch(hwnd, OnSystemSuspend, OnSystemResume, OnNetworkRecovered, LeaveDraft);
         }
         catch (Exception)
         {

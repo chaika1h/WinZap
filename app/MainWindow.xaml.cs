@@ -2648,6 +2648,12 @@ public sealed partial class MainWindow : Window
         if (_editing is not null)
         {
             _editing = null;
+            if (_open is not null && !atOnce)
+            {
+                // What was being written before is there again.
+                TakeDraft(_open);
+                return;
+            }
             _composeMentions.Clear();
             Composer.Text = "";
         }
@@ -2662,6 +2668,12 @@ public sealed partial class MainWindow : Window
     private void StartEdit(MessageItem message)
     {
         CancelReply();
+        // What is in the box waits, and is back once this is done with.
+        LeaveDraft();
+        if (_open is not null)
+        {
+            _open.Draft = "";
+        }
         _editing = message;
         // Its mentions stay mentions: "@Name" goes back as WhatsApp's.
         _composeMentions.Clear();

@@ -92,14 +92,13 @@ public sealed partial class MainWindow
     /// <summary>Logged out: nothing of it stays.</summary>
     private void ClearThreadOnLogout()
     {
-        _threadDrafts.Clear();
-        if (_threadPane is null)
+        if (_threadPane is not null)
         {
-            return;
+            HideThreadPane();
+            EmptyThread();
+            _threadChat = _threadFor = "";
         }
-        HideThreadPane();
-        EmptyThread();
-        _threadChat = _threadFor = "";
+        _threadDrafts.Clear();
     }
 
     /// <summary>Out of sight: the thread's rows go, its drafts stay.</summary>
@@ -118,6 +117,7 @@ public sealed partial class MainWindow
 
     private void EmptyThread()
     {
+        LeaveThreadDraft();
         _threadRows.Children.Clear();
         _threadLines.Clear();
         _threadMade.Clear();

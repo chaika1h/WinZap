@@ -13,6 +13,7 @@ namespace WinZap;
 internal sealed class PowerWatch : IDisposable
 {
     private const uint WmPowerBroadcast = 0x0218;
+    private const uint WmEndSession = 0x0016;
     private const int PbtApmSuspend = 0x0004;
     private const int PbtApmResumeSuspend = 0x0007;
     private const int PbtApmResumeAutomatic = 0x0012;
@@ -24,17 +25,19 @@ internal sealed class PowerWatch : IDisposable
     private readonly Action _onSuspend;
     private readonly Action _onResume;
     private readonly Action _onNetworkUp;
+    private readonly Action _onSessionEnds;
     private IntPtr _powerNotify;
     private bool _disposed;
     private bool _suspended;
     private long _lastResumeTick;
 
-    public PowerWatch(IntPtr window, Action onSuspend, Action onResume, Action onNetworkUp)
+    public PowerWatch(IntPtr window, Action onSuspend, Action onResume, Action onNetworkUp, Action onSessionEnds)
     {
         _window = window;
         _onSuspend = onSuspend;
         _onResume = onResume;
         _onNetworkUp = onNetworkUp;
+        _onSessionEnds = onSessionEnds;
         _proc = WindowProc;
         SetWindowSubclass(_window, _proc, SubclassId, IntPtr.Zero);
         try
@@ -88,6 +91,11 @@ internal sealed class PowerWatch : IDisposable
                     _onResume();
                 }
             }
+        }
+        else if (message == WmEndSession && wParam != IntPtr.Zero)
+        {
+            // Windows closes: there is no other word of it, and little time.
+            _onSessionEnds();
         }
         return DefSubclassProc(hwnd, message, wParam, lParam);
     }

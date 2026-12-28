@@ -613,6 +613,7 @@ public sealed partial class MainWindow
 
     private void CleanUp()
     {
+        LeaveDraft();
         _quitting = true;
         // The camera, the microphone or a sound it has going.
         LeaveSettings();

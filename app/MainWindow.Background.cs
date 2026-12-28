@@ -23,6 +23,7 @@ public sealed partial class MainWindow
     private ChatItem? _backgroundChat;
     private MessageItem? _backgroundReply;
     private MessageItem? _backgroundEdit;
+    private string _backgroundEdited = "";
 
     private static readonly TimeSpan HiddenBeforeBackground = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan MinimizedBeforeBackground = TimeSpan.FromSeconds(60);
@@ -162,6 +163,7 @@ public sealed partial class MainWindow
             _backgroundChat = _open;
             _backgroundReply = _replyTo;
             _backgroundEdit = _editing;
+            _backgroundEdited = Composer.Text;
             CloseChat();
         }
         // CloseChat and AppWindow.Changed schedule a trim 20 s out; we do the
@@ -226,6 +228,10 @@ public sealed partial class MainWindow
             if (edit is not null && edit.Chat == chat.Id)
             {
                 StartEdit(edit);
+                // As far as it had got.
+                _composerPlaced = _backgroundEdited;
+                Composer.Text = _backgroundEdited;
+                Composer.SelectionStart = Composer.Text.Length;
             }
             else if (reply is not null && reply.Chat == chat.Id)
             {
