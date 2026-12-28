@@ -132,6 +132,9 @@ internal static class VideoEditor
         return result;
     }
 
+    /// <summary>MF_MT_VIDEO_ROTATION: how far clockwise a player turns the frames.</summary>
+    private static readonly Guid RotationKey = new("C380465D-2271-428C-9B83-ECEA3B4A85C1");
+
     /// <summary>Renders a trimmed / muted / rotated / GIF-ready MP4 into
     /// <paramref name="outboxDir"/> with frame-accurate trimming and live progress.</summary>
     public static async Task<RenderedVideo?> RenderAsync(
@@ -175,20 +178,6 @@ internal static class VideoEditor
         }
 
         int normRot = ((rotationDegrees % 360) + 360) % 360;
-        if (normRot != 0)
-        {
-            var effect = new VideoTransformEffectDefinition
-            {
-                Rotation = normRot switch
-                {
-                    90 => MediaRotation.Clockwise90Degrees,
-                    180 => MediaRotation.Clockwise180Degrees,
-                    270 => MediaRotation.Clockwise270Degrees,
-                    _ => MediaRotation.None,
-                },
-            };
-            clip.VideoEffectDefinitions.Add(effect);
-        }
 
         var composition = new MediaComposition();
         composition.Clips.Add(clip);
@@ -212,15 +201,18 @@ internal static class VideoEditor
             srcW = 1280;
             srcH = 720;
         }
-        if (normRot is 90 or 270)
-        {
-            (srcW, srcH) = (srcH, srcW);
-        }
 
         uint maxSide = asGif ? MaxGifSide : MaxVideoSide;
         (uint outW, uint outH) = FitEven(srcW, srcH, maxSide);
         profile.Video.Width = outW;
         profile.Video.Height = outH;
+        // Its frames stay as they are and the file says how to turn them, as a
+        // phone's do: Windows' own turning effect fails to render at all.
+        if (normRot != 0)
+        {
+            profile.Video.Properties[RotationKey] = (uint)normRot;
+        }
+        (uint shownW, uint shownH) = normRot is 90 or 270 ? (outH, outW) : (outW, outH);
 
         uint maxBitrate = BitrateCap(outW, outH, asGif);
         if (profile.Video.Bitrate == 0 || profile.Video.Bitrate > maxBitrate)
@@ -257,7 +249,7 @@ internal static class VideoEditor
             (string thumb, BitmapImage? preview) = await ExtractPreviewAsync(outFile);
             // Cancelled while the preview was extracted: the catch below deletes the file.
             ct.ThrowIfCancellationRequested();
-            return new RenderedVideo(outPath, outW, outH, durationSeconds, exactDuration, fileSize, thumb, preview);
+            return new RenderedVideo(outPath, shownW, shownH, durationSeconds, exactDuration, fileSize, thumb, preview);
         }
         catch (Exception)
         {
