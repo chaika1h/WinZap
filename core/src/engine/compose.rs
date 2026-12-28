@@ -315,25 +315,12 @@ impl Engine {
                 let mut message = wa::Message::default();
                 message.sticker_message =
                     whatsapp_rust::waproto::protobuf::MessageField::some(sticker);
-                send_kept(
-                    &client,
-                    to,
-                    message,
-                    expiration,
-                    &chat,
-                    &folder,
-                    Some(&webp),
-                    None,
-                    None,
-                )
-                .await
+                send_kept(&client, to, message, expiration, &chat, &folder, &webp).await
             }
             .await;
-            let _ =
-                inputs
-                    .send(result.unwrap_or_else(|error| {
-                        Input::Error(format!("Couldn't send the sticker: {error}"))
-                    }));
+            let _ = inputs.send(result.unwrap_or_else(|error| {
+                Input::Error(format!("Couldn't send the sticker: {error}"))
+            }));
         });
     }
 
@@ -381,25 +368,12 @@ impl Engine {
                 let mut message = wa::Message::default();
                 message.sticker_message =
                     whatsapp_rust::waproto::protobuf::MessageField::some(sticker);
-                send_kept(
-                    &client,
-                    to,
-                    message,
-                    expiration,
-                    &chat,
-                    &folder,
-                    Some(&webp),
-                    None,
-                    None,
-                )
-                .await
+                send_kept(&client, to, message, expiration, &chat, &folder, &webp).await
             }
             .await;
-            let _ =
-                inputs
-                    .send(result.unwrap_or_else(|error| {
-                        Input::Error(format!("Couldn't send the sticker: {error}"))
-                    }));
+            let _ = inputs.send(result.unwrap_or_else(|error| {
+                Input::Error(format!("Couldn't send the sticker: {error}"))
+            }));
         });
     }
 
@@ -412,12 +386,9 @@ impl Engine {
         reply_to: Option<String>,
     ) {
         use base64::Engine as _;
-        let Some(client) = self.client.clone() else {
-            return self.error("Not connected to WhatsApp");
-        };
-        let Ok(to) = chat.parse::<Jid>() else {
+        if chat.parse::<Jid>().is_err() {
             return self.error("This chat has no usable WhatsApp ID");
-        };
+        }
         let decode = |text: &str| {
             base64::engine::general_purpose::STANDARD
                 .decode(text.trim())
@@ -459,7 +430,7 @@ impl Engine {
             .unwrap_or_default();
         let mut message = wa::Message::default();
         message.sticker_message = whatsapp_rust::waproto::protobuf::MessageField::some(sticker);
-        self.send_as_is(client, to, chat, message, String::new());
+        self.send_as_is(chat, message, String::new());
     }
 
     /// A sticker or GIF from the chats, sent again as it is: the same file on
@@ -471,12 +442,9 @@ impl Engine {
         from_id: String,
         reply_to: Option<String>,
     ) {
-        let Some(client) = self.client.clone() else {
-            return self.error("Not connected to WhatsApp");
-        };
-        let Ok(to) = chat.parse::<Jid>() else {
+        if chat.parse::<Jid>().is_err() {
             return self.error("This chat has no usable WhatsApp ID");
-        };
+        }
         let Some((kind, media, path)) = self.store.media(&from_chat, &from_id).ok().flatten()
         else {
             return self.error("That sticker isn't on this computer anymore");
@@ -507,56 +475,21 @@ impl Engine {
             }
             _ => return,
         }
-        self.send_as_is(client, to, chat, message, path);
+        self.send_as_is(chat, message, path);
     }
 
     /// A sticker or GIF whose file is on WhatsApp's servers already, sent:
     /// shown at once (with its file here, `path`, when there is one).
-    fn send_as_is(
-        &mut self,
-        client: Arc<Client>,
-        to: Jid,
-        chat: String,
-        message: wa::Message,
-        path: String,
-    ) {
-        let message_id = client.generate_message_id();
-        let pending_id = message_id.to_string();
-        if let Some(mut shown) = content(&message) {
-            shown.id = pending_id.clone();
-            shown.chat = chat.clone();
-            shown.from_me = true;
-            shown.ts = now();
-            shown.status = 0;
-            shown.pending = true;
-            if !path.is_empty() {
-                shown.media_path = path.clone();
-            }
-            self.begin_optimistic_send(shown);
-        }
+    fn send_as_is(&mut self, chat: String, mut message: wa::Message, path: String) {
         let expiration = self.store.ephemeral(&chat);
-        let folder = self.dir.join("media");
-        let inputs = self.inputs.clone();
-        tokio::spawn(async move {
-            let source = Some(path).filter(|path| !path.is_empty());
-            let result = send_kept(
-                &client,
-                to,
-                message,
-                expiration,
-                &chat,
-                &folder,
-                None,
-                source.as_deref(),
-                Some(message_id),
-            )
-            .await;
-            let _ = inputs.send(result.unwrap_or_else(|error| Input::SendFailed {
-                chat,
-                id: pending_id,
-                error: format!("Couldn't send it: {error}"),
-            }));
-        });
+        if expiration > 0 {
+            message.set_ephemeral_expiration(expiration);
+        }
+        let with = outbox::With {
+            copy_of: Some(path).filter(|path| !path.is_empty()),
+            ..outbox::With::default()
+        };
+        self.send_ready(chat, wrap_sound_sticker(message), with);
     }
 
     /// The stickers (`kind` "sticker") or GIFs ("gif") in the chats, newest
@@ -868,12 +801,9 @@ impl Engine {
         contacts: Vec<String>,
         reply_to: Option<String>,
     ) {
-        let Some(client) = self.client.clone() else {
-            return self.error("Not connected to WhatsApp");
-        };
-        let Ok(to) = chat.parse::<Jid>() else {
+        if chat.parse::<Jid>().is_err() {
             return self.error("This chat has no usable WhatsApp ID");
-        };
+        }
         let cards: Vec<wa::message::ContactMessage> = contacts
             .iter()
             .filter_map(|id| {
@@ -920,19 +850,10 @@ impl Engine {
                 whatsapp_rust::waproto::protobuf::MessageField::some(array);
         }
         let expiration = self.store.ephemeral(&chat);
-        let folder = self.dir.join("media");
-        let inputs = self.inputs.clone();
-        tokio::spawn(async move {
-            let result = send_kept(
-                &client, to, message, expiration, &chat, &folder, None, None, None,
-            )
-            .await;
-            let _ =
-                inputs
-                    .send(result.unwrap_or_else(|error| {
-                        Input::Error(format!("Couldn't send the contact: {error}"))
-                    }));
-        });
+        if expiration > 0 {
+            message.set_ephemeral_expiration(expiration);
+        }
+        self.send_ready(chat, message, outbox::With::default());
     }
 
     /// A poll: its question, options, and whether more than one can be picked.
@@ -1076,12 +997,9 @@ impl Engine {
     /// Sends a location pin (latitude, longitude, optional place name and address)
     /// with instant optimistic echo.
     pub(super) fn send_location(&mut self, request: LocationRequest) {
-        let Some(client) = self.client.clone() else {
-            return self.error("Not connected to WhatsApp");
-        };
-        let Ok(to) = request.chat.parse::<Jid>() else {
+        if request.chat.parse::<Jid>().is_err() {
             return self.error("This chat has no usable WhatsApp ID");
-        };
+        }
         if !request.latitude.is_finite()
             || !request.longitude.is_finite()
             || !(-90.0..=90.0).contains(&request.latitude)
@@ -1104,32 +1022,7 @@ impl Engine {
         if expiration > 0 {
             message.set_ephemeral_expiration(expiration);
         }
-        let message_id = client.generate_message_id();
-        let pending_id = message_id.to_string();
-        if let Some(mut shown) = content(&message) {
-            shown.id = pending_id.clone();
-            shown.chat = request.chat.clone();
-            shown.from_me = true;
-            shown.ts = now();
-            shown.status = 0;
-            shown.pending = true;
-            self.begin_optimistic_send(shown);
-        }
-        let chat = request.chat;
-        let inputs = self.inputs.clone();
-        tokio::spawn(async move {
-            let req = whatsapp_rust::SendRequest::new(&to, message)
-                .with_options(whatsapp_rust::SendOptions::default().with_message_id(message_id));
-            let input = match client.send(req).await {
-                Ok(sent) => super::sent_input(chat, &sent),
-                Err(error) => Input::SendFailed {
-                    chat,
-                    id: pending_id,
-                    error: format!("Couldn't send the location: {error}"),
-                },
-            };
-            let _ = inputs.send(input);
-        });
+        self.send_ready(request.chat, message, outbox::With::default());
     }
 }
 
@@ -1196,50 +1089,51 @@ async fn send_kept(
     expiration: u32,
     chat: &str,
     folder: &Path,
-    bytes: Option<&[u8]>,
-    source: Option<&str>,
-    message_id: Option<whatsapp_rust::MessageId>,
+    bytes: &[u8],
 ) -> Result<Input, String> {
     if expiration > 0 {
         message.set_ephemeral_expiration(expiration);
     }
     let message = wrap_sound_sticker(message);
-    let sent = match message_id {
-        Some(id) => client
-            .send(
-                whatsapp_rust::SendRequest::new(&to, message)
-                    .with_options(whatsapp_rust::SendOptions::default().with_message_id(id)),
-            )
-            .await
-            .map_err(|error| error.to_string())?,
-        None => client
-            .send_message(to, message)
-            .await
-            .map_err(|error| error.to_string())?,
-    };
+    let sent = client
+        .send_message(to, message)
+        .await
+        .map_err(|error| error.to_string())?;
     let mut input = super::sent_input(chat.to_owned(), &sent);
-    if let Input::Sent(message) = &mut input
-        && (bytes.is_some() || source.is_some())
-    {
-        let _ = std::fs::create_dir_all(folder);
-        let extension = source
-            .and_then(|source| Path::new(source).extension())
-            .map(|extension| extension.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "webp".to_owned());
-        let copy = folder.join(format!(
-            "{}.{extension}",
-            file_stem(&message.chat, &message.id)
-        ));
-        let kept = match (bytes, source) {
-            (Some(bytes), _) => std::fs::write(&copy, bytes),
-            (None, Some(source)) => std::fs::copy(source, &copy).map(|_| ()),
-            _ => Ok(()),
-        };
-        if kept.is_ok() {
-            message.media_path = copy.to_string_lossy().into_owned();
-        }
+    if let Input::Sent(message, _) = &mut input {
+        keep_copy(message, folder, Some(bytes), None);
     }
     Ok(input)
+}
+
+/// The sticker's or GIF's file kept beside the message sent, from its bytes
+/// or from a file here.
+pub(super) fn keep_copy(
+    message: &mut Message,
+    folder: &Path,
+    bytes: Option<&[u8]>,
+    source: Option<&str>,
+) {
+    if bytes.is_none() && source.is_none() {
+        return;
+    }
+    let _ = std::fs::create_dir_all(folder);
+    let extension = source
+        .and_then(|source| Path::new(source).extension())
+        .map(|extension| extension.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "webp".to_owned());
+    let copy = folder.join(format!(
+        "{}.{extension}",
+        file_stem(&message.chat, &message.id)
+    ));
+    let kept = match (bytes, source) {
+        (Some(bytes), _) => std::fs::write(&copy, bytes),
+        (None, Some(source)) => std::fs::copy(source, &copy).map(|_| ()),
+        _ => Ok(()),
+    };
+    if kept.is_ok() {
+        message.media_path = copy.to_string_lossy().into_owned();
+    }
 }
 
 /// A contact card as WhatsApp writes one: the name, and the number with its

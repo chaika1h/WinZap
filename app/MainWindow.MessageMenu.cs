@@ -321,7 +321,29 @@ public sealed partial class MainWindow
         bool inGroup = message.Chat.EndsWith("@g.us", StringComparison.Ordinal);
         bool someoneElse = !message.FromMe && message.SenderId.Length > 0;
         bool status = message.Chat == StatusChat;
-        if (!message.IsRevoked)
+        IReadOnlyList<MessageItem> parts = message.IsAlbum ? message.AlbumItems : new[] { message };
+        List<MessageItem> failed = parts.Where(part => part is { Pending: true, Failed: true }).ToList();
+        // Not WhatsApp's yet, so there is little to do with it.
+        bool going = parts.All(part => part.Pending);
+        if (failed.Count > 0)
+        {
+            Item("\uE72C", Strings.T("Send again"), () => failed.ForEach(part => Engine.Resend(part.Id)));
+        }
+        if (going)
+        {
+            if (message.Kind == "text")
+            {
+                Item("\uE8C8", Strings.T("Copy"), () => CopyText(message.Text));
+            }
+            Grave("\uE74D", Strings.T("Delete"), () =>
+            {
+                foreach (MessageItem part in parts.ToArray())
+                {
+                    Engine.DeleteMessage(part.Chat, part.Id, false);
+                }
+            });
+        }
+        if (!message.IsRevoked && !going)
         {
             Deed("", Strings.T("Reply"), () => StartReply(message));
             if (!status && message.CanEdit && _open?.Id == message.Chat)
@@ -401,7 +423,7 @@ public sealed partial class MainWindow
                 Item("", Strings.T("Message info"), () => ShowMessageInfo(message));
             }
         }
-        if (!status)
+        if (!status && !going)
         {
             Item("", Strings.T("Select"), () => StartSelect(message));
             if (HasMedia(message) && !message.IsRevoked)
@@ -431,7 +453,7 @@ public sealed partial class MainWindow
             }
             card.Children.Add(part);
         }
-        if (CanReact(message) && !message.IsRevoked)
+        if (CanReact(message) && !message.IsRevoked && !going)
         {
             Part(QuickRow(message, () => flyout.Hide()));
         }

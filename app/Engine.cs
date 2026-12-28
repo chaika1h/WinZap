@@ -547,6 +547,9 @@ internal static unsafe class Engine
         ["locked"] = locked,
     });
 
+    /// <summary>One of ours that couldn't be sent, once more.</summary>
+    public static void Resend(string id) => Send(new JsonObject { ["cmd"] = "resend", ["id"] = id });
+
     public static void GetProfile() => Send(new JsonObject { ["cmd"] = "get_profile" });
 
     /// <summary>The line under a chat's name: "chat_info" and "presence" events.</summary>

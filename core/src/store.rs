@@ -533,6 +533,9 @@ pub struct Message {
     /// Sent from here and still on its way to WhatsApp (shows the clock icon).
     #[serde(default)]
     pub pending: bool,
+    /// `pending`, and it couldn't be sent: only when somebody says so again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub failed: bool,
     /// A voice message we listened to, here or on another of our devices:
     /// WhatsApp marks it blue. A view once message opened: theirs on one of
     /// our devices, ours by who it went to ("Opened"). Sent to the
@@ -603,6 +606,15 @@ pub struct Reaction {
     pub sender: String,
     /// Ours: clicking it takes it back.
     pub mine: bool,
+}
+
+/// A message of ours that waits to be sent, as the archive keeps it.
+pub struct Outgoing {
+    pub id: String,
+    pub chat: String,
+    pub ts: i64,
+    pub proto: Vec<u8>,
+    pub failed: bool,
 }
 
 /// What replying to or forwarding a message needs from the archive.
@@ -913,6 +925,7 @@ fn shown_message(row: &rusqlite::Row) -> rusqlite::Result<Message> {
         expires_at: 0,
         votes: Vec::new(),
         pending: false,
+        failed: false,
         heard: row.get(28)?,
         replies: row.get(32)?,
         album: row.get(33)?,
@@ -1051,6 +1064,15 @@ impl Store {
                  id   TEXT NOT NULL,
                  text TEXT,
                  PRIMARY KEY (chat, id)
+             );
+             -- Our messages WhatsApp hasn't said it has yet, as they are sent
+             -- (engine/outbox.rs).
+             CREATE TABLE IF NOT EXISTS outbox (
+                 id     TEXT PRIMARY KEY,
+                 chat   TEXT NOT NULL,
+                 ts     INTEGER NOT NULL,
+                 proto  BLOB NOT NULL,
+                 failed INTEGER NOT NULL DEFAULT 0
              );
              -- Stars (and unstars) the phone synced, kept for a message not
              -- here yet (the history comes after them; older messages are
@@ -1576,6 +1598,7 @@ impl Store {
                  DELETE FROM favorite_stickers; DELETE FROM sticker_files; DELETE FROM dead_stickers; DELETE FROM abouts;
                  DELETE FROM chat_parents; DELETE FROM poll_votes; DELETE FROM edit_ids;
                  DELETE FROM pending_read_receipts; DELETE FROM star_marks; DELETE FROM gone_messages;
+                 DELETE FROM outbox;
                  DELETE FROM history_parts;",
             )?;
             self.db.execute_batch(&index_anew())?;
@@ -1696,6 +1719,10 @@ impl Store {
         )?;
         self.db
             .execute("DELETE FROM star_marks WHERE chat = ?1", [from])?;
+        self.db.execute(
+            "UPDATE outbox SET chat = ?2 WHERE chat = ?1",
+            params![from, into],
+        )?;
         self.db.execute(
             "UPDATE OR IGNORE gone_messages SET chat = ?2 WHERE chat = ?1",
             params![from, into],
@@ -4821,6 +4848,8 @@ impl Store {
             .execute("DELETE FROM star_marks WHERE chat = ?1", [chat])?;
         self.db
             .execute("DELETE FROM label_chats WHERE chat = ?1", [chat])?;
+        self.db
+            .execute("DELETE FROM outbox WHERE chat = ?1", [chat])?;
         self.db.execute("DELETE FROM chats WHERE id = ?1", [chat])?;
         Ok(())
     }
@@ -4901,6 +4930,56 @@ impl Store {
             params![chat, id],
         )?;
         Ok(removed > 0)
+    }
+
+    /// A message of ours to send, kept till WhatsApp has it. Kept already,
+    /// it takes the new time and content.
+    pub fn outbox_add(&self, id: &str, chat: &str, ts: i64, proto: &[u8]) -> Result<()> {
+        self.db.execute(
+            "INSERT INTO outbox (id, chat, ts, proto) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (id) DO UPDATE SET ts = excluded.ts, proto = excluded.proto, failed = 0",
+            params![id, chat, ts, proto],
+        )?;
+        Ok(())
+    }
+
+    pub fn outbox_failed(&self, id: &str, failed: bool) -> Result<()> {
+        self.db.execute(
+            "UPDATE outbox SET failed = ?2 WHERE id = ?1",
+            params![id, failed],
+        )?;
+        Ok(())
+    }
+
+    /// One that failed is to be sent again, as if written at `ts`.
+    pub fn outbox_again(&self, id: &str, ts: i64) -> Result<()> {
+        self.db.execute(
+            "UPDATE outbox SET failed = 0, ts = ?2 WHERE id = ?1",
+            params![id, ts],
+        )?;
+        Ok(())
+    }
+
+    pub fn outbox_remove(&self, id: &str) -> Result<()> {
+        self.db.execute("DELETE FROM outbox WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    /// Those that wait, first to last.
+    pub fn outbox(&self) -> Result<Vec<Outgoing>> {
+        self.db
+            .prepare("SELECT id, chat, ts, proto, failed FROM outbox ORDER BY rowid")?
+            .query_map([], |row| {
+                Ok(Outgoing {
+                    id: row.get(0)?,
+                    chat: row.get(1)?,
+                    ts: row.get(2)?,
+                    proto: row.get(3)?,
+                    failed: row.get(4)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()
+            .map_err(Into::into)
     }
 
     /// A message deleted: for everyone (`text`, the line in its place) or

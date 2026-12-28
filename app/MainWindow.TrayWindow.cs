@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 
 namespace WinZap;
@@ -544,7 +545,39 @@ public sealed partial class MainWindow
         _tray?.SetTip(tip);
     }
 
-    private void Quit()
+    private async void Quit()
+    {
+        if (!await MayCloseAsync())
+        {
+            return;
+        }
+        CloseForGood();
+    }
+
+    /// <summary>Whether WinZap may close: asked while a file is on its way,
+    /// which would stop there. (Words go at the next start.)</summary>
+    private async Task<bool> MayCloseAsync()
+    {
+        if (!_online || !_keptChats.Values.SelectMany(kept => kept.Messages).Concat(Messages)
+            .SelectMany(message => message.IsAlbum ? message.AlbumItems : new[] { message })
+            .Any(message => message.IsUploading))
+        {
+            return true;
+        }
+        ShowFromBackground();
+        return await HeadedDialog.AskAsync(new ContentDialog
+        {
+            XamlRoot = Content.XamlRoot,
+            RequestedTheme = Theme.Current,
+            Title = Strings.T("A file is still being sent"),
+            Content = Strings.T("It won't be, if WinZap closes now."),
+            PrimaryButtonText = Strings.T("Quit"),
+            CloseButtonText = Strings.T("Cancel"),
+            DefaultButton = ContentDialogButton.Close,
+        }) == ContentDialogResult.Primary;
+    }
+
+    private void CloseForGood()
     {
         // What is in the box stays as the open chat's draft.
         LeaveDraft();

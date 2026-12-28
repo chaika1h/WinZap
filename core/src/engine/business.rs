@@ -434,12 +434,9 @@ impl Engine {
         index: u32,
         card: Option<u32>,
     ) {
-        let Some(client) = self.client.clone() else {
-            return self.error("Not connected to WhatsApp");
-        };
-        let Ok(to) = chat.parse::<Jid>() else {
+        if chat.parse::<Jid>().is_err() {
             return;
-        };
+        }
         let Some(original) = self.store.original(&chat, &id).ok().flatten() else {
             return self.error("That message isn't here anymore");
         };
@@ -457,14 +454,7 @@ impl Engine {
             use whatsapp_rust::wacore::proto_helpers::MessageExt as _;
             reply.set_ephemeral_expiration(expiration);
         }
-        let inputs = self.inputs.clone();
-        tokio::spawn(async move {
-            let input = match client.send_message(to, reply).await {
-                Ok(sent) => content::sent_input(chat, &sent),
-                Err(error) => Input::Error(format!("Couldn't send the answer: {error}")),
-            };
-            let _ = inputs.send(input);
-        });
+        self.send_ready(chat, reply, outbox::With::default());
     }
 }
 

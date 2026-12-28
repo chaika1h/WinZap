@@ -411,16 +411,19 @@ impl Engine {
     }
 
     pub(super) fn delete_message(&mut self, chat: String, id: String, everyone: bool) {
+        // One that wasn't sent is only here.
+        if self.drop_going(&id) {
+            return;
+        }
         let Some(client) = self.client.clone() else {
             return self.error("Not connected to WhatsApp");
         };
         let Some((chat_jid, sender, from_me)) = self.target_of(&chat, &id) else {
             return;
         };
-        if everyone {
-            let by = if from_me { Deleter::Us } else { Deleter::Admin };
-            self.revoked(&chat, &id, by);
-        } else {
+        // For everyone, it goes here once WhatsApp has the deletion: emptied
+        // before, one that didn't get there could not be asked for again.
+        if !everyone {
             self.deleted_for_me(&chat, &id);
         }
         let inputs = self.inputs.clone();
@@ -434,11 +437,18 @@ impl Engine {
                 return;
             };
             let error = if everyone {
-                client
-                    .revoke_message(&target)
-                    .await
-                    .err()
-                    .map(|e| e.to_string())
+                match client.revoke_message(&target).await {
+                    Ok(sent) => {
+                        let _ = inputs.send(Input::Deleting {
+                            chat,
+                            id,
+                            ours: from_me,
+                            sent: sent.message_id.to_string(),
+                        });
+                        None
+                    }
+                    Err(error) => Some(error.to_string()),
+                }
             } else {
                 client
                     .chat_actions()

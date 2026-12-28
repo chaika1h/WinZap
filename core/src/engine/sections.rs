@@ -438,7 +438,9 @@ impl Engine {
             };
             let input = match result {
                 Ok(()) => Input::Archived { chat, archived },
-                Err(error) => Input::Error(format!("Couldn't archive or unarchive the chat: {error}")),
+                Err(error) => {
+                    Input::Error(format!("Couldn't archive or unarchive the chat: {error}"))
+                }
             };
             let _ = inputs.send(input);
         });
@@ -836,12 +838,36 @@ impl Engine {
     // --- sending photos and files ----------------------------------------
 
     pub(super) fn send_media(&mut self, request: MediaRequest) {
-        let Some(client) = self.client.clone() else {
-            return self.error("Not connected to WhatsApp");
-        };
-        let Ok(to) = request.chat.parse::<Jid>() else {
+        if request.chat.parse::<Jid>().is_err() {
             return self.error("This chat has no usable WhatsApp ID");
-        };
+        }
+        let id = self.new_message_id();
+        // A photo, video or file shows in the chat at once (with the clock),
+        // filling a ring as it uploads, as WhatsApp does; the sent message
+        // takes its place. Voice messages are encoded first and small, so those
+        // show once they are sent, or can't be now. A view-once one keeps no
+        // viewable copy, so it isn't shown before.
+        let client = self.client.clone().filter(|client| client.is_logged_in());
+        let at_once = request.kind != "audio" || client.is_none();
+        let shown = (at_once && !request.view_once)
+            .then(|| pending_media(&request, self.media_context(&request), &id))
+            .flatten();
+        match (shown, client) {
+            (Some(shown), _) => {
+                let with = super::outbox::With {
+                    file: Some(Box::new(request)),
+                    ..super::outbox::With::default()
+                };
+                self.begin_send(shown, None, with);
+                self.send_going(&id);
+            }
+            (None, Some(client)) => self.upload_and_send(client, id, Box::new(request), false),
+            (None, None) => self.error("Not connected to WhatsApp"),
+        }
+    }
+
+    /// What a photo or file answers, and whom its caption mentions.
+    pub(super) fn media_context(&self, request: &MediaRequest) -> Option<Box<wa::ContextInfo>> {
         let mentions: Vec<String> = request
             .mentions
             .iter()
@@ -852,34 +878,36 @@ impl Engine {
             .reply_to
             .as_deref()
             .and_then(|id| self.quote(&request.chat, id));
-        let context = match (quote, mentions.is_empty()) {
-            (Some(mut context), _) => {
-                context.mentioned_jid = mentions;
-                Some(Box::new(context))
-            }
-            (None, false) => {
-                let mut context = wa::ContextInfo::default();
-                context.mentioned_jid = mentions;
-                Some(Box::new(context))
-            }
-            (None, true) => None,
+        if quote.is_none() && mentions.is_empty() {
+            return None;
+        }
+        let mut context = quote.unwrap_or_default();
+        context.mentioned_jid = mentions;
+        Some(Box::new(context))
+    }
+
+    /// Off the loop: the file uploaded, then its message sent as `id`, which
+    /// its bubble has already when it is `shown`.
+    pub(super) fn upload_and_send(
+        &self,
+        client: Arc<Client>,
+        id: String,
+        request: Box<MediaRequest>,
+        shown: bool,
+    ) {
+        let (Ok(to), Ok(message_id)) = (
+            request.chat.parse::<Jid>(),
+            whatsapp_rust::MessageId::new(id.clone()),
+        ) else {
+            return;
         };
+        let context = self.media_context(&request);
         let folder = self.dir.join("media");
         let expiration = self.store.ephemeral(&request.chat);
         let inputs = self.inputs.clone();
-        // A photo, video or file shows in the chat at once (with the clock),
-        // filling a ring as it uploads, as WhatsApp does; the sent message
-        // takes its place. Voice messages are encoded first and small, and a
-        // view-once one keeps no viewable copy, so those wait as before.
-        let message_id = client.generate_message_id();
-        let pending_id = message_id.to_string();
-        let shown = (matches!(request.kind.as_str(), "image" | "video" | "document")
-            && !request.view_once)
-            .then(|| pending_media(&request, context.clone(), &pending_id))
-            .flatten();
-        let progress: Option<UploadProgress> = shown.is_some().then(|| {
+        let progress: Option<UploadProgress> = shown.then(|| {
             let inputs = inputs.clone();
-            let (chat, id) = (request.chat.clone(), pending_id.clone());
+            let (chat, id) = (request.chat.clone(), id.clone());
             Arc::new(move |percent: u8| {
                 let _ = inputs.send(Input::Uploading {
                     chat: chat.clone(),
@@ -888,12 +916,7 @@ impl Engine {
                 });
             }) as UploadProgress
         });
-        let optimistic = shown.is_some();
-        if let Some(shown) = shown {
-            self.begin_optimistic_send(shown);
-        }
         tokio::spawn(async move {
-            let chat = request.chat.clone();
             let sent = send_file(
                 &client, to, &request, context, &folder, expiration, message_id, progress,
             )
@@ -907,13 +930,13 @@ impl Engine {
                     }
                     input
                 }
-                // Its bubble goes, and the error shows.
-                Err(error) if optimistic => Input::SendFailed {
-                    chat,
-                    id: pending_id,
+                Err(error) => Input::SendFailed {
+                    chat: request.chat.clone(),
+                    id,
                     error: format!("Couldn't send it: {error}"),
+                    offline: !client.is_logged_in(),
+                    file: (!shown && !request.view_once).then_some(request),
                 },
-                Err(error) => Input::Error(format!("Couldn't send it: {error}")),
             };
             let _ = inputs.send(input);
         });
@@ -1344,7 +1367,9 @@ impl Engine {
             };
             let input = match result {
                 Ok(id) => Input::Disappearing { chat, seconds, id },
-                Err(error) => Input::Error(format!("Couldn't change disappearing messages: {error}")),
+                Err(error) => {
+                    Input::Error(format!("Couldn't change disappearing messages: {error}"))
+                }
             };
             let _ = inputs.send(input);
         });
@@ -2062,7 +2087,7 @@ pub(super) type UploadProgress = Arc<dyn Fn(u8) + Send + Sync>;
 /// The bubble for a photo, video or file while it uploads: the message as it
 /// will be sent, minus what only the upload gives (its keys and address), so
 /// the sent one matches it and takes its place.
-fn pending_media(
+pub(super) fn pending_media(
     request: &MediaRequest,
     context: Option<Box<wa::ContextInfo>>,
     id: &str,
@@ -2117,6 +2142,15 @@ fn pending_media(
             document.file_length = size;
             document.context_info = context;
             proto.document_message = MessageField::some(document);
+        }
+        "audio" => {
+            let mut audio = wa::message::AudioMessage::default();
+            audio.mimetype = mimetype;
+            audio.file_length = size;
+            audio.seconds = Some(request.duration).filter(|seconds| *seconds > 0);
+            audio.ptt = Some(request.ptt);
+            audio.context_info = context;
+            proto.audio_message = MessageField::some(audio);
         }
         _ => return None,
     }
@@ -2375,7 +2409,7 @@ async fn send_file(
     let mut input = super::sent_input(request.chat.clone(), &sent);
     // Our own photo, video or file needs no download: it is the file we sent
     // (view-once messages do not keep a viewable copy in the archive).
-    if !is_view_once && let Input::Sent(message) = &mut input {
+    if !is_view_once && let Input::Sent(message, _) = &mut input {
         let _ = std::fs::create_dir_all(folder);
         let name = match request.kind.as_str() {
             "image" => {
@@ -2980,15 +3014,14 @@ mod tests {
         assert_eq!(shown.kind, "document");
         assert_eq!(shown.file_name, "a.pdf");
 
-        // A voice message isn't shown ahead.
-        assert!(
-            pending_media(
-                &media_request("audio", &path, serde_json::json!({})),
-                None,
-                "ID4"
-            )
-            .is_none()
+        // A voice message, for when it can't be sent yet.
+        let voice = media_request(
+            "audio",
+            &path,
+            serde_json::json!({"ptt": true, "duration": 4}),
         );
+        let shown = pending_media(&voice, None, "ID4").unwrap();
+        assert_eq!((shown.duration, shown.pending), (4, true));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

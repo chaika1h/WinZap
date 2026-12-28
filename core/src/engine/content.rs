@@ -224,17 +224,21 @@ pub(super) fn original_message(original: &Original) -> Option<wa::Message> {
     }
 }
 
-/// One of our messages, once WhatsApp accepted it, as the archive keeps it.
+/// One of our messages, once it was written to the connection, as the archive
+/// is to keep it.
 pub(super) fn sent_input(chat: String, sent: &whatsapp_rust::SendResult) -> Input {
     match content(&sent.message) {
-        Some(shown) => Input::Sent(Box::new(Message {
-            id: sent.message_id.to_string(),
-            chat,
-            from_me: true,
-            ts: now(),
-            status: SENT,
-            ..shown
-        })),
+        Some(shown) => Input::Sent(
+            Box::new(Message {
+                id: sent.message_id.to_string(),
+                chat,
+                from_me: true,
+                ts: now(),
+                status: SENT,
+                ..shown
+            }),
+            sent.message.clone(),
+        ),
         None => Input::Error("Sent, but it can't be shown here".to_owned()),
     }
 }

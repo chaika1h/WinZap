@@ -210,7 +210,7 @@ public sealed partial class MainWindow
             item.ReplyToId.Length > 0 ? item.ReplyToId : null,
             item.ReplyQuoteChat.Length > 0 ? item.ReplyQuoteChat : null,
             item.Mentions.Count > 0 ? item.Mentions : null);
-        if (AppWindow is not null && AppWindow.IsVisible && !HiddenChat(item.ChatId))
+        if (AppWindow is not null && AppWindow.IsVisible && _online && !HiddenChat(item.ChatId))
         {
             string target = item.ChatName.Length > 0 ? item.ChatName : item.ChatId;
             Toast(Strings.F($"Sent scheduled message to {target}"), ToastKind.Success);

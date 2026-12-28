@@ -337,6 +337,20 @@ public sealed partial class MainWindow : Window
                     copy.Status = Math.Max(copy.Status, json.GetProperty("status").GetInt32());
                 }
                 break;
+            case "going":
+            {
+                // One of ours couldn't be sent, or goes again.
+                string goingChat = json.GetProperty("chat").GetString() ?? "", goingId = json.GetProperty("id").GetString() ?? "";
+                bool notSent = json.GetProperty("failed").GetBoolean();
+                foreach (MessageItem going in AllChatMessages()
+                    .Where(item => item.Chat == goingChat && item.Id == goingId)
+                    .Concat(ThreadCopies(goingChat, goingId))
+                    .Concat(KeptChatItems(goingChat, goingId)))
+                {
+                    going.Failed = notSent;
+                }
+                break;
+            }
             case "receipt":
                 // Someone got, read or opened one of ours: its info, if shown, again.
                 if (_infoFor is MessageItem infoShown

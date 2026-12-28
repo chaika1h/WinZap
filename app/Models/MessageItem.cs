@@ -910,7 +910,7 @@ public sealed partial class MessageItem : INotifyPropertyChanged
     public Visibility PictureShadeVisibility => TimeOnPicture || (IsMediaBubble && IsVideo && !IsGif) ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>Our ticks on a picture: white, then WhatsApp's light blue once read.</summary>
-    public Brush PictureTickBrush => Status >= 3 ? DarkRead : White;
+    public Brush PictureTickBrush => NotSent ? FailedOnDeep : Status >= 3 ? DarkRead : White;
 
     private static LinearGradientBrush? _footShade;
 
@@ -1000,7 +1000,7 @@ public sealed partial class MessageItem : INotifyPropertyChanged
     }
 
     /// <summary>Our photo, video or file on its way: shown with its upload's progress.</summary>
-    public bool IsUploading => _pending && FromMe && Kind is "image" or "video" or "document";
+    public bool IsUploading => _pending && !_failed && FromMe && Kind is "image" or "video" or "document";
 
     /// <summary>The ring over a photo or video while it uploads.</summary>
     public Visibility UploadVisibility => IsUploading && !IsFile ? Visibility.Visible : Visibility.Collapsed;
@@ -1945,9 +1945,39 @@ public sealed partial class MessageItem : INotifyPropertyChanged
         }
     }
 
+    private bool _failed;
+
+    /// <summary>Of ours, and it couldn't be sent: it stays (Pending too) till
+    /// it is sent again or deleted.</summary>
+    public bool Failed
+    {
+        get => _failed;
+        set
+        {
+            if (_failed == value)
+            {
+                return;
+            }
+            _failed = value;
+            _uploadPercent = -1;
+            NotifyUpload();
+            foreach (string name in new[] { nameof(TickGlyph), nameof(OwnTickGlyph), nameof(TickBrush), nameof(PillTickBrush), nameof(PictureTickBrush), nameof(OwnTicksTip) })
+            {
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+            }
+        }
+    }
+
+    private bool NotSent => _failed && _pending;
+
+    private static readonly SolidColorBrush FailedOnLight = new(ColorHelper.FromArgb(0xFF, 0xC0, 0x27, 0x3A));
+    private static readonly SolidColorBrush FailedOnDeep = new(ColorHelper.FromArgb(0xFF, 0xFF, 0x9F, 0xA8));
+
     /// <summary>Ticks in the pill under a sticker or video note: blue once
     /// read, else the pill's time colour.</summary>
-    public Brush? PillTickBrush => Status >= 3 ? ReadBrush : PillTextBrush;
+    public Brush? PillTickBrush => NotSent ? FailedBrush : Status >= 3 ? ReadBrush : PillTextBrush;
+
+    private static Brush FailedBrush => OwnIsDeep ? FailedOnDeep : FailedOnLight;
 
     /// <summary>The time in that pill, as WhatsApp's: the bubble's own time
     /// colour (the pill is the bubble's colour).</summary>
@@ -1958,14 +1988,14 @@ public sealed partial class MessageItem : INotifyPropertyChanged
     public bool HasReceipts => FromMe && Kind != "call";
 
     /// <summary>WhatsApp's tick: clock (sending), one (sent), or two (delivered, read).</summary>
-    public string TickGlyph => Kind == "call" ? "" : Pending ? TickShape.Pending : Status >= 2 ? TickShape.Delivered : TickShape.Sent;
+    public string TickGlyph => Kind == "call" ? "" : NotSent ? TickShape.Failed : Pending ? TickShape.Pending : Status >= 2 ? TickShape.Delivered : TickShape.Sent;
 
     /// <summary>The tick after the time in a pill: ours only.</summary>
     public string OwnTickGlyph => FromMe ? TickGlyph : "";
 
     /// <summary>The time and ticks open Message info, where there is any.</summary>
     public string? OwnTicksTag => HasReceipts ? "ticks" : null;
-    public string? OwnTicksTip => HasReceipts ? Strings.T("Message info") : null;
+    public string? OwnTicksTip => NotSent ? Strings.T("Not sent") : HasReceipts ? Strings.T("Message info") : null;
 
     /// <summary>WhatsApp's read blue, in the theme on screen (and the next,
     /// where a pane or card made in code holds it).</summary>
@@ -1976,7 +2006,7 @@ public sealed partial class MessageItem : INotifyPropertyChanged
     private static readonly SolidColorBrush DarkRead = new(ColorHelper.FromArgb(0xFF, 0x53, 0xBD, 0xEB));
 
     /// <summary>Blue once read; otherwise the time's own colour.</summary>
-    public Brush? TickBrush => Status >= 3 ? ReadBrush : BubbleSubtleBrush;
+    public Brush? TickBrush => NotSent ? FailedBrush : Status >= 3 ? ReadBrush : BubbleSubtleBrush;
 
     // --- our bubbles' colour (Settings > Appearance) -----------
 
@@ -2832,6 +2862,7 @@ public sealed partial class MessageItem : INotifyPropertyChanged
         if (json.TryGetProperty("pending", out JsonElement pending) && pending.ValueKind == JsonValueKind.True)
         {
             item._pending = true;
+            item._failed = json.TryGetProperty("failed", out JsonElement failed) && failed.ValueKind == JsonValueKind.True;
         }
         if (json.TryGetProperty("buttons", out JsonElement buttons) && buttons.ValueKind == JsonValueKind.String)
         {
@@ -3065,6 +3096,7 @@ public sealed partial class MessageItem : INotifyPropertyChanged
         {
             Pending = false;
         }
+        Failed = json.TryGetProperty("failed", out JsonElement failed) && failed.ValueKind == JsonValueKind.True;
         Status = Math.Max(Status, json.GetProperty("status").GetInt32());
         if (json.TryGetProperty("reactions", out JsonElement reactions))
         {

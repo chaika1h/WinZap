@@ -228,6 +228,7 @@ FLUENT = {
 # Name: its code point.
 CODES = {
     "Sent": 0xE001, "Delivered": 0xE002, "Pending": 0xE003, "ListSent": 0xE004, "ListDelivered": 0xE005,
+    "Failed": 0xE006,
     "Photo": 0xE010, "Video": 0xE011, "Voice": 0xE012, "Document": 0xE013, "Sticker": 0xE014, "ViewOnce": 0xE015,
     "Deleted": 0xE016, "Gif": 0xE017, "Location": 0xE018, "Contact": 0xE019, "Group": 0xE01A, "Poll": 0xE01B,
     "Event": 0xE01C, "Mention": 0xE01D, "Phone": 0xE01E, "CallOut": 0xE01F, "CallIn": 0xE020, "CallMissed": 0xE021,
@@ -311,6 +312,13 @@ def clock():
     return both(ring((0, 0), radius, THICK * 0.85), hands)
 
 
+def failed():
+    """An exclamation mark in the clock's ring: it wasn't sent."""
+    radius = (CLOCK - THICK * 0.85) / 2
+    mark = drawn(THICK * 0.95, [(0, -radius * 0.48), (0, radius * 0.1)], [(0, radius * 0.48), (0, radius * 0.49)])
+    return both(ring((0, 0), radius, THICK * 0.85), mark)
+
+
 def icons():
     """Each icon in the text's sizes, y up from the line it stands on, and how
     far the next letter is."""
@@ -328,10 +336,10 @@ def icons():
         yield name, moved(path, BEFORE - left * size, foot, size, up=True), BEFORE + (right - left) * size + after
 
     one, two = ticks()
-    for name, path in (("Sent", one), ("Delivered", two), ("Pending", clock())):
+    for name, path in (("Sent", one), ("Delivered", two), ("Pending", clock()), ("Failed", failed())):
         _, top, right, bottom = path.bounds
         # The ticks stand on the line, the clock in the middle of the digits.
-        foot = bottom if name != "Pending" else (top + bottom) / 2 + 0.345
+        foot = bottom if name in ("Sent", "Delivered") else (top + bottom) / 2 + 0.345
         yield name, moved(path, STAMP - STAMP_AFTER - right, foot, up=True), STAMP
     for name, path in (("ListSent", one), ("ListDelivered", two)):
         left, _, right, bottom = path.bounds
@@ -424,7 +432,7 @@ def main():
     assert {name for name, _, _ in made} == set(CODES)
     font(made).save(APP / "Assets/Fonts/WinZapIcons.ttf")
     lines = "".join(
-        f'        {"TickShape" if name in ("Sent", "Delivered", "Pending") else "KindGlyphs"}.{name} => "{shape(path)}",\n'
+        f'        {"TickShape" if name in ("Sent", "Delivered", "Pending", "Failed") else "KindGlyphs"}.{name} => "{shape(path)}",\n'
         for name, path, _ in sorted(made, key=lambda one: CODES[one[0]]) if not name.startswith("List"))
     (APP / "KindShapes.cs").write_text(SHAPES.replace("\\\\", "\\") % (EM, lines), encoding="utf-8", newline="\n")
 

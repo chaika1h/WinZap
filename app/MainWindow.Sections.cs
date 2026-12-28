@@ -766,7 +766,14 @@ public sealed partial class MainWindow
                 case "ticks":
                     if (message.HasReceipts && message.Chat != StatusChat && Tagged(args.OriginalSource, "ticks") is FrameworkElement ticks)
                     {
-                        ShowMessageInfo(message, ticks);
+                        if (message.Pending)
+                        {
+                            ShowMessageMenu(message, ticks, null);
+                        }
+                        else
+                        {
+                            ShowMessageInfo(message, ticks);
+                        }
                     }
                     return;
                 case "reactions":

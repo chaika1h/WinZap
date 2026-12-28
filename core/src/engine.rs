@@ -28,6 +28,7 @@ mod history_parts;
 mod link_preview;
 mod linking;
 mod media;
+mod outbox;
 mod people;
 mod phone_history;
 mod polls;
@@ -71,7 +72,7 @@ use crate::store::{
 use actions::Deleter;
 use content::*;
 use media::*;
-use sections::STATUS_CHAT;
+use sections::{MediaRequest, STATUS_CHAT};
 
 /// What the interface asks for.
 #[derive(Debug, Deserialize)]
@@ -180,6 +181,10 @@ pub enum Command {
         chat: String,
         id: String,
         days: u32,
+    },
+    /// One of ours that couldn't be sent, once more.
+    Resend {
+        id: String,
     },
     /// Deletes a message here (and on our other devices), or for everyone.
     DeleteMessage {
@@ -1144,6 +1149,12 @@ enum Event<'a> {
         id: &'a str,
         text: &'a str,
     },
+    /// A message of ours couldn't be sent, or is being sent again.
+    Going {
+        chat: &'a str,
+        id: &'a str,
+        failed: bool,
+    },
     /// A message was deleted here.
     Deleted {
         chat: &'a str,
@@ -1660,8 +1671,8 @@ impl Emitter {
 enum Input {
     Command(Command),
     WhatsApp(Arc<wa_events::Event>),
-    /// A message this app sent, once WhatsApp accepted it.
-    Sent(Box<Message>),
+    /// A message this app sent, written to the connection, and as it was sent.
+    Sent(Box<Message>, Arc<wa::Message>),
     /// How much of a photo, video or file being sent has uploaded.
     Uploading {
         chat: String,
@@ -1674,11 +1685,21 @@ enum Input {
         id: String,
         percent: u8,
     },
-    /// An optimistic send failed: drop the pending bubble and show the error.
+    /// A message couldn't be sent; `offline`, for want of a connection. With
+    /// its file when it isn't shown yet (a voice message).
     SendFailed {
         chat: String,
         id: String,
         error: String,
+        offline: bool,
+        file: Option<Box<MediaRequest>>,
+    },
+    /// A deletion for everyone, written to the connection as message `sent`.
+    Deleting {
+        chat: String,
+        id: String,
+        ours: bool,
+        sent: String,
     },
     /// Time to remove the disappearing messages whose time is up.
     SweepExpired,
@@ -2059,6 +2080,7 @@ pub fn run(dir: PathBuf, commands: mpsc::UnboundedReceiver<Command>, emit: Emitt
         let (urgent, urgent_receiver) = mpsc::unbounded_channel();
         let mut engine = Engine::new(dir, key, store, emit, inputs, urgent);
         engine.offline_since = offline_since;
+        engine.restore_outbox();
         // Who is in which group, as last fetched: groups in common show at once.
         engine.rosters = engine.kept_rosters();
         engine.start_bot().await;
@@ -2214,7 +2236,7 @@ struct Engine {
     /// Calls ringing here and the one under way.
     calls: calling::Calls,
     /// Outgoing messages shown on screen while WhatsApp is still accepting them.
-    pending_sends: HashMap<(String, String), Message>,
+    outbox: outbox::Outbox,
     /// Delivery/read receipts that arrived before an optimistic send finished.
     pending_receipts: HashMap<(String, String), u8>,
     /// Cached sticker panel list, invalidated when stickers or favourites change.
@@ -2499,7 +2521,7 @@ impl Engine {
             thumb_slots: Arc::new(Semaphore::new(THUMB_DOWNLOADS)),
             sticker_slots: Arc::new(Semaphore::new(STICKER_DOWNLOADS)),
             calls: calling::Calls::default(),
-            pending_sends: HashMap::new(),
+            outbox: outbox::Outbox::default(),
             pending_receipts: HashMap::new(),
             cached_stickers: None,
             sticker_twins,
@@ -2596,6 +2618,7 @@ impl Engine {
                     self.sweep_queued
                         .store(false, std::sync::atomic::Ordering::Release);
                     self.sweep_expired();
+                    self.check_going();
                     self.still_online();
                 }
                 Input::Call(input) => self.call_input(input),
@@ -2603,31 +2626,10 @@ impl Engine {
                 Input::AliasesResolved(pairs) => self.aliases_resolved(pairs),
                 Input::AskAgain(ids) => self.ask_again(&ids),
                 Input::LinkPreview { url, found } => self.link_previewed(&url, found),
-                Input::Sent(mut message) => {
-                    let key = (message.chat.clone(), message.id.clone());
-                    let was_pending = self.pending_sends.remove(&key).is_some();
-                    if let Some(raced) = self.pending_receipts.remove(&key) {
-                        message.status = message.status.max(raced);
-                    }
-                    message.pending = false;
-                    self.settle_quote(&mut message);
-                    let chat = message.chat.clone();
-                    let id = message.id.clone();
-                    let status = message.status;
-                    let _ = self.file(*message, false);
-                    if was_pending {
-                        self.emit.emit(&Event::Tick {
-                            chat: &chat,
-                            id: &id,
-                            status,
-                        });
-                    }
-                    self.reconcile_prearrived_receipts(&chat, &id);
-                    self.chats_changed();
-                }
+                Input::Sent(message, wire) => self.written(*message, wire),
                 Input::Uploading { chat, id, percent } => {
                     // Only while its bubble is still waiting (not after it's sent).
-                    if self.pending_sends.contains_key(&(chat.clone(), id.clone())) {
+                    if self.outbox.holds(&id) {
                         self.emit.emit(&Event::Uploading {
                             chat: &chat,
                             id: &id,
@@ -2645,20 +2647,19 @@ impl Engine {
                         });
                     }
                 }
-                Input::SendFailed { chat, id, error } => {
-                    // Kept in the log, so a send a friend reports failing
-                    // says why: which chat kind (not which chat) and the
-                    // library's own words.
-                    log::warn!("{} {id}: {error}", send_target(&chat));
-                    let key = (chat.clone(), id.clone());
-                    self.pending_sends.remove(&key);
-                    self.pending_receipts.remove(&key);
-                    self.emit.emit(&Event::Deleted {
-                        chat: &chat,
-                        id: &id,
-                    });
-                    self.emit.emit(&Event::Error { text: &error });
-                }
+                Input::SendFailed {
+                    chat,
+                    id,
+                    error,
+                    offline,
+                    file,
+                } => self.send_failed(chat, id, error, offline, file),
+                Input::Deleting {
+                    chat,
+                    id,
+                    ours,
+                    sent,
+                } => self.change_written(sent, outbox::Change::Delete { chat, id, ours }),
                 Input::Error(text) => self.emit.emit(&Event::Error { text: &text }),
                 Input::Edited {
                     chat,
@@ -2667,7 +2668,7 @@ impl Engine {
                     edit,
                 } => {
                     let _ = self.store.set_edit_id(&chat, &edit, &id);
-                    self.edited(&chat, &id, &message, None);
+                    self.change_written(edit, outbox::Change::Edit { chat, id, message });
                 }
                 Input::PollVote {
                     chat,
@@ -3590,6 +3591,7 @@ impl Engine {
             Command::GetStarred { chat } => self.send_starred(&chat),
             Command::GetThread { chat, id } => self.send_thread(&chat, &id),
             Command::PinMessage { chat, id, days } => self.pin_message(chat, id, days),
+            Command::Resend { id } => self.resend(&id),
             Command::DeleteMessage { chat, id, everyone } => {
                 self.delete_message(chat, id, everyone)
             }
@@ -3742,16 +3744,7 @@ impl Engine {
         match self.store.messages(chat, limit) {
             Ok(mut messages) => {
                 self.decorate(chat, &mut messages);
-                let mut pending: Vec<Message> = self
-                    .pending_sends
-                    .values()
-                    .filter(|message| {
-                        message.chat == chat && !messages.iter().any(|item| item.id == message.id)
-                    })
-                    .cloned()
-                    .collect();
-                pending.sort_by_key(|message| message.ts);
-                messages.extend(pending);
+                outbox::among(&mut messages, self.outbox.of_chat(chat));
                 self.emit.emit(&Event::Messages {
                     chat,
                     messages,
@@ -3760,16 +3753,6 @@ impl Engine {
             }
             Err(error) => self.error(&format!("Couldn't read the chat: {error}")),
         }
-    }
-
-    /// Shows an outgoing message in the chat immediately (with the clock icon)
-    /// while WhatsApp is still accepting it.
-    pub(super) fn begin_optimistic_send(&mut self, mut message: Message) {
-        self.settle_quote(&mut message);
-        self.name_mentions(&mut message);
-        let key = (message.chat.clone(), message.id.clone());
-        self.emit.emit(&Event::Message { message: &message });
-        self.pending_sends.insert(key, message);
     }
 
     pub(super) fn invalidate_stickers(&mut self) {
@@ -3926,12 +3909,9 @@ impl Engine {
         if text.is_empty() {
             return;
         }
-        let Some(client) = self.client.clone() else {
-            return self.error("Not connected to WhatsApp");
-        };
-        let Ok(to) = chat.parse::<Jid>() else {
+        if chat.parse::<Jid>().is_err() {
             return self.error("This chat has no usable WhatsApp ID");
-        };
+        }
         // Replying to a chat reads it (no-op when already read).
         self.mark_read(&chat);
         let from = quote_chat.clone().unwrap_or_else(|| chat.clone());
@@ -3974,57 +3954,13 @@ impl Engine {
             use whatsapp_rust::wacore::proto_helpers::MessageExt as _;
             message.set_ephemeral_expiration(expiration);
         }
-        // Keep the full preview image locally so outgoing link bubbles render
-        // crisp immediately without waiting for a server thumbnail round-trip.
-        let full_thumb = preview
-            .as_ref()
-            .filter(|preview| !preview.full.is_empty())
-            .and_then(|preview| {
-                use base64::Engine as _;
-                base64::engine::general_purpose::STANDARD
-                    .decode(&preview.full)
-                    .ok()
-            })
-            .filter(|bytes| !bytes.is_empty());
-        let message_id = client.generate_message_id();
-        let pending_id = message_id.to_string();
-        if let Some(mut shown) = content(&message) {
-            shown.id = pending_id.clone();
-            shown.chat = chat.clone();
-            shown.from_me = true;
-            shown.ts = now();
-            shown.status = 0;
-            shown.pending = true;
-            if let Some(full) = &full_thumb {
-                shown.thumb = full.clone();
-            }
-            self.begin_optimistic_send(shown);
-        }
-        let inputs = self.inputs.clone();
-        // Off the loop: a send waits for WhatsApp, and messages keep arriving.
-        tokio::spawn(async move {
-            // The preview's full picture goes up first, so it shows large.
-            if let Some(preview) = preview.filter(|preview| !preview.full.is_empty()) {
-                link_preview::upload_full(&client, &mut message, &preview.full).await;
-            }
-            let request = whatsapp_rust::SendRequest::new(&to, message)
-                .with_options(whatsapp_rust::SendOptions::default().with_message_id(message_id));
-            let input = match client.send(request).await {
-                Ok(sent) => {
-                    let mut input = sent_input(chat, &sent);
-                    if let (Input::Sent(shown), Some(full)) = (&mut input, full_thumb) {
-                        shown.thumb = full;
-                    }
-                    input
-                }
-                Err(error) => Input::SendFailed {
-                    chat,
-                    id: pending_id,
-                    error: format!("Couldn't send the message: {error}"),
-                },
-            };
-            let _ = inputs.send(input);
-        });
+        let with = outbox::With {
+            picture: preview
+                .map(|preview| preview.full)
+                .filter(|full| !full.is_empty()),
+            ..outbox::With::default()
+        };
+        self.send_ready(chat, message, with);
     }
 
     /// What a reply carries about the message it answers: its id, who wrote
@@ -4049,9 +3985,6 @@ impl Engine {
     }
 
     fn forward(&mut self, chat: &str, id: &str, to: Vec<String>, caption: Option<String>) {
-        let Some(client) = self.client.clone() else {
-            return self.error("Not connected to WhatsApp");
-        };
         let Some(original) = self
             .store
             .original(chat, id)
@@ -4074,9 +4007,9 @@ impl Engine {
             forwarded
         });
         for target in to {
-            let Ok(jid) = target.parse::<Jid>() else {
+            if target.parse::<Jid>().is_err() {
                 continue;
-            };
+            }
             let expiration = self.store.ephemeral(&target);
             let mut prepared = prepared.clone();
             if expiration > 0 {
@@ -4086,22 +4019,14 @@ impl Engine {
                 msg.set_ephemeral_expiration(expiration);
                 prepared = Some(msg);
             }
-            let client = client.clone();
-            let original = original.clone();
-            let inputs = self.inputs.clone();
-            tokio::spawn(async move {
-                // Media is sent from WhatsApp's copy, not uploaded again.
-                // A sound sticker keeps its wrapper, which the library's
-                // own forward leaves off.
-                let message =
-                    prepared.unwrap_or_else(|| original.get_base_message().prepare_for_forward());
-                let result = client.send_message(jid, wrap_sound_sticker(message)).await;
-                let input = match result {
-                    Ok(sent) => sent_input(target, &sent),
-                    Err(error) => Input::Error(format!("Couldn't forward the message: {error}")),
-                };
-                let _ = inputs.send(input);
-            });
+            // Media is sent from WhatsApp's copy, not uploaded again. A sound
+            // sticker keeps its wrapper, which the library's own forward
+            // leaves off.
+            let message =
+                prepared.unwrap_or_else(|| original.get_base_message().prepare_for_forward());
+            if !self.send_ready(target, wrap_sound_sticker(message), outbox::With::default()) {
+                self.error("This message can't be forwarded yet");
+            }
         }
     }
 
@@ -4176,6 +4101,7 @@ impl Engine {
                 self.read_sync.reset_retry();
                 self.pump_read_receipts();
                 self.pump_read_sync();
+                self.send_waiting();
                 for (chat, id) in std::mem::take(&mut self.played_waiting) {
                     self.mark_played_here(&chat, &id);
                 }
@@ -4394,6 +4320,11 @@ impl Engine {
                 self.online_sent = None;
                 self.status("disconnected", &disconnected.reason.to_string());
             }
+            E::ServerAck(ack) => {
+                if ack.class.as_deref().is_none_or(|class| class == "message") {
+                    self.answered(&ack.id, ack.error.as_deref());
+                }
+            }
             E::LoggedOut(_) => self.logged_out().await,
             E::StreamReplaced(_) => {
                 self.error("Another WhatsApp Web session replaced this one");
@@ -4515,6 +4446,7 @@ impl Engine {
                         // Record the receipt even if our message isn't archived yet
                         // (e.g., optimistic send in flight, or phone self-fanout
                         // arriving after the offline receipt). Reconciled once filed.
+                        self.received(id);
                         if !self.store.is_from_other(&chat, id.as_str()) {
                             let _ = self.store.add_group_receipt(
                                 &chat,
@@ -4552,7 +4484,7 @@ impl Engine {
                     let at = receipt.timestamp.as_secs();
                     for id in &ids {
                         let key = (chat.clone(), id.clone());
-                        if self.pending_sends.contains_key(&key) {
+                        if self.outbox.holds(id) {
                             let entry = self.pending_receipts.entry(key).or_insert(0);
                             *entry = (*entry).max(status);
                             if receipt.r#type == ReceiptType::Played {
@@ -4561,6 +4493,7 @@ impl Engine {
                             let _ =
                                 self.store
                                     .add_group_receipt(&chat, id.as_str(), &chat, status, at);
+                            self.received(id);
                             continue;
                         }
                         // A voice message played: kept for its info's "Played".
@@ -5932,7 +5865,7 @@ impl Engine {
         self.pairing = false;
         self.last_reconnect_at = None;
         self.read_sync = ReadSync::default();
-        self.pending_sends.clear();
+        self.outbox.clear();
         self.pending_receipts.clear();
         self.media_in_flight.clear();
         self.media_failed.clear();

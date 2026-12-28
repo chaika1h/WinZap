@@ -325,6 +325,10 @@ public sealed partial class MainWindow
         {
             return;
         }
+        if (!await MayCloseAsync())
+        {
+            return;
+        }
         _updateInstalling = true;
         try
         {
@@ -369,6 +373,6 @@ public sealed partial class MainWindow
         {
             _updateInstalling = false;
         }
-        Quit();
+        CloseForGood();
     }
 }

@@ -130,7 +130,9 @@ impl Engine {
                 .mark_chat_as_read(&jid, false, Some(range))
                 .await
             {
-                let _ = inputs.send(Input::Error(format!("Couldn't mark the chat on your phone: {error}")));
+                let _ = inputs.send(Input::Error(format!(
+                    "Couldn't mark the chat on your phone: {error}"
+                )));
             }
         });
     }
@@ -187,6 +189,7 @@ impl Engine {
         };
         let newest = self.store.newest_message(&chat).ok().flatten();
         let _ = self.store.delete_chat(&chat);
+        self.outbox.forget_chat(&chat);
         self.emit_chats();
         let inputs = self.inputs.clone();
         tokio::spawn(async move {
