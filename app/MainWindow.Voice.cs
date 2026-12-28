@@ -33,7 +33,7 @@ public sealed partial class MainWindow
 
     // Cross-chat mini-player bar.
     private Border _voiceMiniBar = null!;
-    private FontIcon _voiceMiniPlayGlyph = null!;
+    private PathIcon _voiceMiniPlayGlyph = null!;
     private TextBlock _voiceMiniTitle = null!;
     private ProgressBar _voiceMiniProgress = null!;
     private TextBlock _voiceMiniTime = null!;
@@ -47,8 +47,8 @@ public sealed partial class MainWindow
     private RecordWave _recordWave = null!;
     private Storyboard? _recordPulse;
     private Button _recordPreviewBtn = null!;
-    private FontIcon _recordPreviewGlyph = null!;
-    private FontIcon _recordPauseGlyph = null!;
+    private PathIcon _recordPreviewGlyph = null!;
+    private PathIcon _recordPauseGlyph = null!;
     private ToggleButton _recordViewOnce = null!;
     private MediaCapture? _capture;
     private MediaPlayer? _recordPreviewPlayer;
@@ -96,7 +96,7 @@ public sealed partial class MainWindow
         });
 
         // Cross-chat floating voice mini-player docked below the chat header.
-        _voiceMiniPlayGlyph = new FontIcon { Glyph = "\uE769", FontSize = 14 };
+        _voiceMiniPlayGlyph = FluentIcons.Sign(FluentIcons.Pause, 16);
         var miniPlay = new Button
         {
             Content = _voiceMiniPlayGlyph,
@@ -174,7 +174,7 @@ public sealed partial class MainWindow
 
         var miniClose = new Button
         {
-            Content = new FontIcon { Glyph = "\uE711", FontSize = 12 },
+            Content = FluentIcons.Sign(FluentIcons.Dismiss, 16),
             Width = 30,
             Height = 30,
             Padding = new Thickness(0),
@@ -214,7 +214,7 @@ public sealed partial class MainWindow
         // The microphone, where the send button is while there is nothing to send.
         _micButton = new Button
         {
-            Content = new FontIcon { Glyph = "\uE720", FontSize = 16 },
+            Content = FluentIcons.Sign(FluentIcons.Mic, 20),
             VerticalAlignment = VerticalAlignment.Bottom,
             Style = Res<Style>("AccentButtonStyle"),
             AllowFocusOnInteraction = false,
@@ -222,6 +222,8 @@ public sealed partial class MainWindow
         ToolTipService.SetToolTip(_micButton, Strings.T("Record a voice message"));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_micButton, Strings.T("Record a voice message"));
         _micButton.Click += (_, _) => _ = StartRecordingAsync();
+        // The one it changes places with.
+        SendButton.Content = FluentIcons.Sign(FluentIcons.Send, 20);
         Grid.SetRow(_micButton, Grid.GetRow(SendButton));
         Grid.SetColumn(_micButton, Grid.GetColumn(SendButton));
         ComposerArea.Children.Add(_micButton);
@@ -243,7 +245,7 @@ public sealed partial class MainWindow
         {
             _recordBar.ColumnDefinitions.Add(new ColumnDefinition { Width = column == 3 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
         }
-        AddBarButton(_recordBar, 0, "\uE74D", Strings.T("Discard"), () => _ = StopRecordingAsync(send: false));
+        AddBarButton(_recordBar, 0, FluentIcons.Delete, Strings.T("Discard"), () => _ = StopRecordingAsync(send: false));
 
         _recordDot = new Border
         {
@@ -275,7 +277,7 @@ public sealed partial class MainWindow
         _recordBar.Children.Add(_recordWave.View);
 
         // Listen preview button (appears when recording is paused).
-        _recordPreviewGlyph = new FontIcon { Glyph = "\uE768", FontSize = 15 };
+        _recordPreviewGlyph = FluentIcons.Sign(FluentIcons.Play);
         _recordPreviewBtn = new Button
         {
             Content = _recordPreviewGlyph,
@@ -319,7 +321,7 @@ public sealed partial class MainWindow
             Padding = new Thickness(0),
             VerticalAlignment = VerticalAlignment.Center,
         };
-        _recordPauseGlyph = new FontIcon { Glyph = "\uE769", FontSize = 16 };
+        _recordPauseGlyph = FluentIcons.Sign(FluentIcons.Pause);
         pause.Content = _recordPauseGlyph;
         ToolTipService.SetToolTip(pause, Strings.T("Pause or resume"));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(pause, Strings.T("Pause or resume recording"));
@@ -329,7 +331,7 @@ public sealed partial class MainWindow
 
         var send = new Button
         {
-            Content = new FontIcon { Glyph = "\uE724", FontSize = 16 },
+            Content = FluentIcons.Sign(FluentIcons.Send),
             Style = Res<Style>("AccentButtonStyle"),
             // Round, as the composer's own send.
             Width = 34,
@@ -387,7 +389,7 @@ public sealed partial class MainWindow
         }
         if (_voiceFor is MessageItem playing)
         {
-            Motion.Glyph(_voiceMiniPlayGlyph, playing.VoicePlaying ? "\uE769" : "\uE768");
+            Motion.Glyph(_voiceMiniPlayGlyph, playing.VoicePlaying ? FluentIcons.Pause : FluentIcons.Play);
             string who = playing.FromMe ? Strings.T("You") : (playing.SenderName.Length > 0 ? playing.SenderName : _voiceChatName);
             _voiceMiniTitle.Text = _voiceChatName.Length > 0 && who != _voiceChatName ? $"{who} · {_voiceChatName}" : who;
             _voiceMiniProgress.Value = playing.VoiceProgress;
@@ -1057,7 +1059,7 @@ public sealed partial class MainWindow
         _recordStarted = DateTime.UtcNow;
         _recordPausedFor = TimeSpan.Zero;
         _recordPausedAt = null;
-        _recordPauseGlyph.Glyph = "\uE769";
+        FluentIcons.Put(_recordPauseGlyph, FluentIcons.Pause);
         _recordDot.Background = Theme.Brush("SystemFillColorCriticalBrush");
         PulseRecordDot(true);
         _recordPreviewBtn.Visibility = Visibility.Collapsed;
@@ -1199,7 +1201,7 @@ public sealed partial class MainWindow
                 }
                 _recordPausedAt = null;
                 _recordPaused = false;
-                Motion.Glyph(_recordPauseGlyph, "\uE769");
+                Motion.Glyph(_recordPauseGlyph, FluentIcons.Pause);
                 PulseRecordDot(true);
                 _recordWave.Paused = false;
                 _recordPreviewBtn.Visibility = Visibility.Collapsed;
@@ -1209,7 +1211,7 @@ public sealed partial class MainWindow
                 _recordPaused = true;
                 _recordPausedAt = DateTime.UtcNow;
                 await StopCaptureSegmentAsync();
-                Motion.Glyph(_recordPauseGlyph, "\uE720");
+                Motion.Glyph(_recordPauseGlyph, FluentIcons.Mic);
                 PulseRecordDot(false);
                 _recordWave.Paused = true;
                 if (MergeWavSegments(_recordSegments, _recordPreviewPath))
@@ -1248,7 +1250,7 @@ public sealed partial class MainWindow
             _recordPreviewPlayer.Source = MediaSource.CreateFromUri(new Uri(_recordPreviewPath));
             _recordPreviewPlayer.Play();
             _recordPreviewPlaying = true;
-            Motion.Glyph(_recordPreviewGlyph, "\uE769");
+            Motion.Glyph(_recordPreviewGlyph, FluentIcons.Pause);
         }
         catch (Exception)
         {
@@ -1264,7 +1266,7 @@ public sealed partial class MainWindow
         _recordPreviewPlaying = false;
         if (_recordPreviewGlyph is not null)
         {
-            Motion.Glyph(_recordPreviewGlyph, "\uE768");
+            Motion.Glyph(_recordPreviewGlyph, FluentIcons.Play);
         }
         try
         {

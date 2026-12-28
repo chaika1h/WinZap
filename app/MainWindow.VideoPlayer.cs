@@ -25,7 +25,7 @@ public sealed partial class MainWindow
     private Border _videoAudioCard = null!;
     private TextBlock _videoAudioTitle = null!;
     private Border _videoCenterBadge = null!;
-    private FontIcon _videoCenterIcon = null!;
+    private PathIcon _videoCenterIcon = null!;
     /// <summary>The video and its controls, which lie on its lower edge.</summary>
     private Grid _videoStack = null!;
     private Grid _videoBar = null!;
@@ -52,9 +52,9 @@ public sealed partial class MainWindow
     private TextBlock _videoElapsed = null!;
     private TextBlock _videoDuration = null!;
     private Slider _videoSeek = null!;
-    private FontIcon _videoPlayIcon = null!;
+    private PathIcon _videoPlayIcon = null!;
     private Button _videoPlayBtn = null!;
-    private FontIcon _videoMuteIcon = null!;
+    private PathIcon _videoMuteIcon = null!;
     private Button _videoMuteBtn = null!;
     private Slider _videoVolume = null!;
     private Button _videoSpeedBtn = null!;
@@ -79,8 +79,8 @@ public sealed partial class MainWindow
     private MediaPlayerElement _pipPlayer = null!;
     private Grid _pipOverlay = null!;
     private TextBlock _pipTitle = null!;
-    private FontIcon _pipPlayIcon = null!;
-    private FontIcon _pipMuteIcon = null!;
+    private PathIcon _pipPlayIcon = null!;
+    private PathIcon _pipMuteIcon = null!;
     private Slider _pipSeek = null!;
     private TranslateTransform _pipTranslate = null!;
     private bool _pipActive;
@@ -182,14 +182,7 @@ public sealed partial class MainWindow
             CornerRadius = new CornerRadius(36),
             Background = Res<Brush>("AccentFillColorDefaultBrush"),
             HorizontalAlignment = HorizontalAlignment.Center,
-            Child = new FontIcon
-            {
-                Glyph = "\uE8D6",
-                FontSize = 30,
-                Foreground = Res<Brush>("TextOnAccentFillColorPrimaryBrush"),
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-            },
+            Child = FluentIcons.Make(FluentIcons.Audio, 34, Res<Brush>("TextOnAccentFillColorPrimaryBrush")),
         });
         audioStack.Children.Add(_videoAudioTitle);
         _videoAudioCard = new Border
@@ -206,10 +199,10 @@ public sealed partial class MainWindow
         };
 
         // Brief center Play/Pause feedback badge when clicking the video.
-        _videoCenterIcon = new FontIcon
+        _videoCenterIcon = new PathIcon
         {
-            Glyph = PlayGlyph,
-            FontSize = 26,
+            Width = 30,
+            Height = 30,
             Foreground = new SolidColorBrush(Colors.White),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
@@ -343,8 +336,6 @@ public sealed partial class MainWindow
     }
 
     // Filled signs (PlaySolid, PauseBold): thin ones are lost on a picture.
-    private const string PlayGlyph = "\uF5B0";
-    private const string PauseGlyph = "\uF8AE";
 
     /// <summary>What stands on a video is white in either theme.</summary>
     private static SolidColorBrush OnVideo(byte alpha = 0xFF) => new(ColorHelper.FromArgb(alpha, 0xFF, 0xFF, 0xFF));
@@ -426,11 +417,11 @@ public sealed partial class MainWindow
         seekRow.Children.Add(_videoSeek);
 
         // Left: play, 5 seconds back and on, the volume, the time.
-        _videoPlayIcon = new FontIcon { Glyph = PlayGlyph, FontSize = 16 };
+        _videoPlayIcon = FluentIcons.Sign(FluentIcons.Play);
         _videoPlayBtn = CompactBarButton(_videoPlayIcon, Strings.T("Play"), () => ToggleVideoPlay(showCenterBadge: false));
         _videoBackBtn = CompactBarButton(SkipSecondsIcon(forward: false), Strings.T("Back 5 seconds"), () => SeekRelative(-5));
         _videoForwardBtn = CompactBarButton(SkipSecondsIcon(forward: true), Strings.T("Forward 5 seconds"), () => SeekRelative(5));
-        _videoMuteIcon = new FontIcon { Glyph = "\uE767", FontSize = 16 };
+        _videoMuteIcon = FluentIcons.Sign(FluentIcons.Speaker);
         _videoMuteBtn = CompactBarButton(_videoMuteIcon, Strings.T("Mute"), ToggleVideoMute);
         var volume = new StackPanel
         {
@@ -463,7 +454,7 @@ public sealed partial class MainWindow
         // Right: the speed and picture-in-picture.
         _videoSpeedBtn = CompactBarButton(new TextBlock { Text = "1×", FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = OnVideo() },
             Strings.T("Playback speed"), CyclePlaybackSpeed);
-        _videoPipBtn = CompactBarButton(new FontIcon { Glyph = "\uEE49", FontSize = 16 }, Strings.T("Picture-in-picture"), EnterPip);
+        _videoPipBtn = CompactBarButton(FluentIcons.Sign(FluentIcons.PipIn), Strings.T("Picture-in-picture"), EnterPip);
         _videoRight = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, HorizontalAlignment = HorizontalAlignment.Right };
         _videoRight.Children.Add(_videoSpeedBtn);
         _videoRight.Children.Add(_videoPipBtn);
@@ -783,7 +774,7 @@ public sealed partial class MainWindow
 
     private void FlashCenterPlayBadge(bool playing)
     {
-        _videoCenterIcon.Glyph = playing ? PlayGlyph : PauseGlyph;
+        FluentIcons.Put(_videoCenterIcon, playing ? FluentIcons.Play : FluentIcons.Pause);
         var sb = new Storyboard();
         var fadeIn = new DoubleAnimationUsingKeyFrames();
         fadeIn.KeyFrames.Add(new DiscreteDoubleKeyFrame { KeyTime = KeyTime.FromTimeSpan(TimeSpan.Zero), Value = 0.95 });
@@ -926,14 +917,14 @@ public sealed partial class MainWindow
         {
             _viewerPlayer.Opacity = 1;
         }
-        string glyph = playing ? PauseGlyph : PlayGlyph;
+        string sign = playing ? FluentIcons.Pause : FluentIcons.Play;
         string tip = Strings.T(playing ? "Pause" : "Play");
-        Motion.Glyph(_videoPlayIcon, glyph);
+        Motion.Glyph(_videoPlayIcon, sign);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_videoPlayBtn, tip);
         ToolTipService.SetToolTip(_videoPlayBtn, tip);
         if (_pipPlayIcon is not null)
         {
-            Motion.Glyph(_pipPlayIcon, glyph);
+            Motion.Glyph(_pipPlayIcon, sign);
         }
         UpdateSpeedButton(_videoRate);
         SyncMuteIcons();
@@ -959,13 +950,13 @@ public sealed partial class MainWindow
     private void SyncMuteIcons()
     {
         bool muted = _player.IsMuted || _player.Volume <= 0.001;
-        string glyph = muted ? "\uE74F" : _player.Volume < 0.5 ? "\uE993" : "\uE767";
+        string sign = muted ? FluentIcons.SpeakerOff : _player.Volume < 0.5 ? FluentIcons.SpeakerLow : FluentIcons.Speaker;
         string tip = Strings.T(muted ? "Unmute" : "Mute");
-        _videoMuteIcon.Glyph = glyph;
+        FluentIcons.Put(_videoMuteIcon, sign);
         ToolTipService.SetToolTip(_videoMuteBtn, tip);
         if (_pipMuteIcon is not null)
         {
-            _pipMuteIcon.Glyph = glyph;
+            FluentIcons.Put(_pipMuteIcon, sign);
         }
         _videoSyncingVolume = true;
         _videoVolume.Value = muted ? 0 : Math.Round(_player.Volume * 100);
@@ -1095,8 +1086,8 @@ public sealed partial class MainWindow
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
-        Button expandBtn = PipOverlayButton("\uEE47", Strings.T("Back to viewer"), ExpandPip);
-        Button closeBtn = PipOverlayButton("\uE711", Strings.T("Close"), () => ClosePip(stop: true));
+        Button expandBtn = PipOverlayButton(FluentIcons.PipOut, Strings.T("Back to viewer"), ExpandPip);
+        Button closeBtn = PipOverlayButton(FluentIcons.Dismiss, Strings.T("Close"), () => ClosePip(stop: true));
         var topRow = new Grid { ColumnSpacing = 4 };
         topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -1124,9 +1115,9 @@ public sealed partial class MainWindow
         };
 
         // Bottom overlay bar: Play/Pause + compact seek bar + Mute.
-        _pipPlayIcon = new FontIcon { Glyph = PauseGlyph, FontSize = 14, Foreground = new SolidColorBrush(Colors.White) };
+        _pipPlayIcon = WhiteSign(FluentIcons.Pause);
         Button pipPlayBtn = PipOverlayButton(_pipPlayIcon, Strings.T("Play"), () => ToggleVideoPlay(showCenterBadge: false));
-        _pipMuteIcon = new FontIcon { Glyph = "\uE767", FontSize = 14, Foreground = new SolidColorBrush(Colors.White) };
+        _pipMuteIcon = WhiteSign(FluentIcons.Speaker);
         Button pipMuteBtn = PipOverlayButton(_pipMuteIcon, Strings.T("Mute"), ToggleVideoMute);
         _pipSeek = new Slider
         {
@@ -1325,8 +1316,14 @@ public sealed partial class MainWindow
         _pipTranslate.Y = Math.Clamp(_pipTranslate.Y, minY, 0);
     }
 
-    private static Button PipOverlayButton(string glyph, string tip, Action click) =>
-        PipOverlayButton(new FontIcon { Glyph = glyph, FontSize = 13, Foreground = new SolidColorBrush(Colors.White) }, tip, click);
+    private static Button PipOverlayButton(string icon, string tip, Action click) => PipOverlayButton(WhiteSign(icon), tip, click);
+
+    private static PathIcon WhiteSign(string icon)
+    {
+        PathIcon sign = FluentIcons.Sign(icon, 16);
+        sign.Foreground = new SolidColorBrush(Colors.White);
+        return sign;
+    }
 
     private static Button PipOverlayButton(UIElement icon, string tip, Action click)
     {

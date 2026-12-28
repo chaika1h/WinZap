@@ -707,6 +707,15 @@ internal static class Motion
         }
     }
 
+    /// <summary>The same for one of <see cref="FluentIcons"/>.</summary>
+    public static void Glyph(PathIcon icon, string data)
+    {
+        if (FluentIcons.Put(icon, data))
+        {
+            PopIn(icon);
+        }
+    }
+
     /// <summary>What was covered, or gone, faded in where it is; from a
     /// little seen already, for what takes the place of something else, so
     /// that nothing looks empty between the two.</summary>

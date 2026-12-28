@@ -28,7 +28,7 @@ internal static class Ui
     {
         var button = new Button
         {
-            Content = Glyphs.Fix(new FontIcon { Glyph = glyph, FontSize = size }),
+            Content = SignOf(glyph, size),
             Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
             BorderThickness = new Thickness(0),
             VerticalAlignment = VerticalAlignment.Center,
@@ -38,6 +38,13 @@ internal static class Ui
         button.Click += (_, _) => click();
         return button;
     }
+
+    /// <summary>One of <see cref="FluentIcons"/>, or a letter of Windows' icon
+    /// font.</summary>
+    /// <param name="size">As a letter of that is; the others are drawn with a
+    /// clear edge round them.</param>
+    public static IconElement SignOf(string icon, double size) => icon.StartsWith("F1 ", StringComparison.Ordinal)
+        ? FluentIcons.Sign(icon, Math.Round(size * 1.15)) : Glyphs.Fix(new FontIcon { Glyph = icon, FontSize = size });
 
     /// <summary>A column down the middle of what scrolls it, this wide where
     /// there is room for it. Its width is said outright: with only a greatest
@@ -146,7 +153,7 @@ internal static class Ui
 
     public static MenuFlyoutItem MenuItem(string text, string glyph, Action action)
     {
-        var item = new MenuFlyoutItem { Text = text, Icon = new FontIcon { Glyph = glyph } };
+        var item = new MenuFlyoutItem { Text = text, Icon = glyph.StartsWith("F1 ", StringComparison.Ordinal) ? FluentIcons.ForMenu(glyph) : new FontIcon { Glyph = glyph } };
         item.Click += (_, _) => action();
         return item;
     }
@@ -195,14 +202,15 @@ internal static class Ui
     }
 
     /// <summary>A button on such a card, at a column of its bar.</summary>
-    public static Button AddViewerButton(Grid bar, int column, string glyph, string tip, Action action)
+    /// <param name="icon">One of <see cref="FluentIcons"/>.</param>
+    public static Button AddViewerButton(Grid bar, int column, string icon, string tip, Action action)
     {
         var button = new Button
         {
-            Content = Glyphs.Fix(new FontIcon { Glyph = glyph, FontSize = 16 }),
+            Content = FluentIcons.Sign(icon, 20),
             Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
             BorderThickness = new Thickness(0),
-            Padding = new Thickness(10),
+            Padding = new Thickness(8),
         };
         ToolTipService.SetToolTip(button, tip);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, tip);

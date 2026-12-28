@@ -116,34 +116,34 @@ public sealed partial class MainWindow
         who.Children.Add(_viewerPicture);
         who.Children.Add(names);
         int column = 0;
-        void Action(string glyph, string tip, Action action, bool needsMessage)
+        void Action(string icon, string tip, Action action, bool needsMessage)
         {
             bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            Button button = AddViewerButton(bar, column++, glyph, tip, action);
+            Button button = AddViewerButton(bar, column++, icon, tip, action);
             if (needsMessage)
             {
                 _viewerMessageActions.Add(button);
             }
         }
-        Action("\uE8BD", Strings.T("Go to message"), ShowViewerInChat, false);
+        Action(FluentIcons.ToChat, Strings.T("Go to message"), ShowViewerInChat, false);
         _viewerGoTo = (Button)bar.Children[^1];
-        Action("\uE97A", Strings.T("Reply"), ReplyFromViewer, true);
-        Action(Glyphs.Forward, Strings.T("Forward"), () => _ = ForwardFromViewerAsync(), true);
-        Action("\uE76E", Strings.T("React"), () => { }, true);
+        Action(FluentIcons.Reply, Strings.T("Reply"), ReplyFromViewer, true);
+        Action(FluentIcons.Forward, Strings.T("Forward"), () => _ = ForwardFromViewerAsync(), true);
+        Action(FluentIcons.Emoji, Strings.T("React"), () => { }, true);
         _viewerMessageActions[^1].Flyout = ReactFlyout(() =>
             _viewerItems.Count > 0 && _viewerItems[_viewerIndex].Message is MessageItem message && CanReact(message) ? message : null);
-        Action("\uE8D2", Strings.T("Copy text from image"), () => _ = ExtractViewerTextAsync(), false);
+        Action(FluentIcons.ScanText, Strings.T("Copy text from image"), () => _ = ExtractViewerTextAsync(), false);
         _viewerOcr = (Button)bar.Children[^1];
-        Action("\uE8C8", Strings.T("Copy"), () => _ = CopyViewerAsync(), false);
+        Action(FluentIcons.Copy, Strings.T("Copy"), () => _ = CopyViewerAsync(), false);
         _viewerFileActions.Add((Button)bar.Children[^1]);
-        Action("\uE896", Strings.T("Save as"), () => _ = SaveViewerAsync(), false);
+        Action(FluentIcons.Download, Strings.T("Save as"), () => _ = SaveViewerAsync(), false);
         _viewerFileActions.Add((Button)bar.Children[^1]);
-        Action("\uE8A7", Strings.T("Open with another app"), () => _ = OpenViewerExternallyAsync(), false);
+        Action(FluentIcons.Outside, Strings.T("Open with another app"), () => _ = OpenViewerExternallyAsync(), false);
         _viewerFileActions.Add((Button)bar.Children[^1]);
         // Ticking several in the filmstrip, to forward, star, save or delete.
-        Action("\uE762", Strings.T("Select"), StartViewerSelect, true);
+        Action(FluentIcons.Multiselect, Strings.T("Select"), StartViewerSelect, true);
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        _viewerClose = AddViewerButton(bar, column, "\uE711", Strings.T("Close (Esc)"), CloseViewer);
+        _viewerClose = AddViewerButton(bar, column, FluentIcons.Dismiss, Strings.T("Close (Esc)"), CloseViewer);
         _viewerActionBar = bar;
         // The actions, or in their place while selecting, the selection's.
         _viewerWhoCard = ViewerCard(who, WhoPadding, HorizontalAlignment.Left);
@@ -224,8 +224,8 @@ public sealed partial class MainWindow
             }
         };
         _viewer.Children.Add(_viewerStage);
-        _viewerPrevious = Arrow("\uE76B", Strings.T("Previous (Left arrow)"), HorizontalAlignment.Left, VirtualKey.Left, () => StepViewer(-1));
-        _viewerNext = Arrow("\uE76C", Strings.T("Next (Right arrow)"), HorizontalAlignment.Right, VirtualKey.Right, () => StepViewer(1));
+        _viewerPrevious = Arrow(FluentIcons.ChevronLeft, Strings.T("Previous (Left arrow)"), HorizontalAlignment.Left, VirtualKey.Left, () => StepViewer(-1));
+        _viewerNext = Arrow(FluentIcons.ChevronRight, Strings.T("Next (Right arrow)"), HorizontalAlignment.Right, VirtualKey.Right, () => StepViewer(1));
         Grid.SetRow(_viewerPrevious, 1);
         Grid.SetRow(_viewerNext, 1);
         _viewer.Children.Add(_viewerPrevious);
@@ -267,11 +267,11 @@ public sealed partial class MainWindow
         Root.Children.Add(_viewer);
     }
 
-    private Button Arrow(string glyph, string tip, HorizontalAlignment side, VirtualKey key, Action action)
+    private Button Arrow(string icon, string tip, HorizontalAlignment side, VirtualKey key, Action action)
     {
         var button = new Button
         {
-            Content = Glyphs.Fix(new FontIcon { Glyph = glyph, FontSize = 16 }),
+            Content = FluentIcons.Sign(icon, 20),
             Width = 44,
             Height = 44,
             CornerRadius = new CornerRadius(22),
@@ -943,7 +943,7 @@ public sealed partial class MainWindow
         _viewerFailedBody.Text = body;
         _viewerFailedIcon.Child = item.Kind is "image" or "video" or "ptv"
             ? EmptyTile.Icon(item.Kind, why, 26, "TextFillColorPrimaryBrush")
-            : new FontIcon { FontSize = 24, Glyph = MessageItem.GoneForGood(why) ? "\uE7BA" : "\uE72C" };
+            : FluentIcons.Make(MessageItem.GoneForGood(why) ? FluentIcons.Warning : FluentIcons.Again, 26);
         // There is no file to do these with: they did nothing.
         foreach (Button action in _viewerFileActions)
         {
@@ -1051,12 +1051,12 @@ public sealed partial class MainWindow
         ViewerItem item = _viewerItems[_viewerIndex];
         bool ready = item.Path.Length > 0 && File.Exists(item.Path);
         var menu = WindowMenu();
-        MenuFlyoutItem Add(string glyph, string label, Action action, bool enabled = true)
+        MenuFlyoutItem Add(string icon, string label, Action action, bool enabled = true)
         {
             var entry = new MenuFlyoutItem
             {
                 Text = label,
-                Icon = Glyphs.Fix(new FontIcon { Glyph = glyph }),
+                Icon = FluentIcons.ForMenu(icon),
                 IsEnabled = enabled,
             };
             entry.Click += (_, _) => action();
@@ -1064,15 +1064,15 @@ public sealed partial class MainWindow
             return entry;
         }
 
-        MenuFlyoutItem copy = Add("\uE8C8", Strings.T("Copy"), () => _ = CopyViewerAsync(), ready || item.Message is not null);
+        MenuFlyoutItem copy = Add(FluentIcons.Copy, Strings.T("Copy"), () => _ = CopyViewerAsync(), ready || item.Message is not null);
         copy.KeyboardAcceleratorTextOverride = "Ctrl+C";
         if (item.Kind == "image")
         {
-            Add("\uE8D2", Strings.T("Copy text from image"), () => _ = ExtractViewerTextAsync(), ready && !_ocrBusy);
+            Add(FluentIcons.ScanText, Strings.T("Copy text from image"), () => _ = ExtractViewerTextAsync(), ready && !_ocrBusy);
         }
-        Add("\uE896", Strings.T("Save as"), () => _ = SaveViewerAsync(), ready);
-        Add("\uE72D", Strings.T("Share"), () => _ = ShareViewerAsync(), ready);
-        Add("\uE8A7", Strings.T("Open with"), () => _ = OpenViewerWithAsync(), ready);
+        Add(FluentIcons.Download, Strings.T("Save as"), () => _ = SaveViewerAsync(), ready);
+        Add(FluentIcons.Share, Strings.T("Share"), () => _ = ShareViewerAsync(), ready);
+        Add(FluentIcons.Outside, Strings.T("Open with"), () => _ = OpenViewerWithAsync(), ready);
 
         bool hasGoTo = item.Id.Length > 0 && (_open?.Id == item.Chat || _viewerBackToMedia);
         bool hasMessage = item.Message is not null;
@@ -1081,12 +1081,12 @@ public sealed partial class MainWindow
             menu.Items.Add(new MenuFlyoutSeparator());
             if (hasGoTo)
             {
-                Add("\uE8BD", Strings.T("Go to message"), ShowViewerInChat);
+                Add(FluentIcons.ToChat, Strings.T("Go to message"), ShowViewerInChat);
             }
             if (hasMessage)
             {
-                Add("\uE97A", Strings.T("Reply"), ReplyFromViewer);
-                Add(Glyphs.Forward, Strings.T("Forward"), () => _ = ForwardFromViewerAsync());
+                Add(FluentIcons.Reply, Strings.T("Reply"), ReplyFromViewer);
+                Add(FluentIcons.Forward, Strings.T("Forward"), () => _ = ForwardFromViewerAsync());
             }
         }
 

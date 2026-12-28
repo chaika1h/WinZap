@@ -191,9 +191,9 @@ internal sealed class PictureZoom
     private Border Bar()
     {
         var keys = new StackPanel { Orientation = Orientation.Horizontal };
-        keys.Children.Add(Key(new FontIcon { Glyph = "\uE738", FontSize = 12 }, Strings.T("Zoom out"), 32, Out));
+        keys.Children.Add(Key(FluentIcons.Sign(FluentIcons.Minus, 16), Strings.T("Zoom out"), 32, Out));
         keys.Children.Add(Key(_says, Strings.T("Fit"), 44, () => Whole()));
-        keys.Children.Add(Key(new FontIcon { Glyph = "\uE710", FontSize = 12 }, Strings.T("Zoom in"), 32, In));
+        keys.Children.Add(Key(FluentIcons.Sign(FluentIcons.Plus, 16), Strings.T("Zoom in"), 32, In));
         var bar = new Border
         {
             HorizontalAlignment = HorizontalAlignment.Right,

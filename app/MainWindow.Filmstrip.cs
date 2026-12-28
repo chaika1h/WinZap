@@ -331,13 +331,7 @@ public sealed partial class MainWindow
             Spacing = 3,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        content.Children.Add(new FontIcon
-        {
-            Glyph = item.Kind == "video" ? "\uE714" : "\uE8D6",
-            FontSize = 9,
-            Foreground = white,
-            VerticalAlignment = VerticalAlignment.Center,
-        });
+        content.Children.Add(FluentIcons.Make(item.Kind == "video" ? FluentIcons.Video : FluentIcons.Audio, 11, white));
         if (item.Duration > 0)
         {
             content.Children.Add(new TextBlock

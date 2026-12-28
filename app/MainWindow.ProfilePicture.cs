@@ -47,11 +47,11 @@ public sealed partial class MainWindow
         _pictureName = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Style = Res<Style>("BodyStrongTextBlockStyle") };
         Grid.SetColumn(_pictureName, 1);
         header.Children.Add(_pictureName);
-        _pictureCopy = IconButton("\uE8C8", Strings.T("Copy"), () => _ = CopyPictureViewAsync(), 16);
+        _pictureCopy = IconButton(FluentIcons.Copy, Strings.T("Copy"), () => _ = CopyPictureViewAsync(), 16);
         _pictureCopy.Visibility = Visibility.Collapsed;
         Grid.SetColumn(_pictureCopy, 2);
         header.Children.Add(_pictureCopy);
-        Button close = IconButton("", Strings.T("Close (Esc)"), ClosePictureView, 16);
+        Button close = IconButton(FluentIcons.Dismiss, Strings.T("Close (Esc)"), ClosePictureView, 16);
         Grid.SetColumn(close, 3);
         header.Children.Add(close);
         var headerFrame = new Border
@@ -89,7 +89,7 @@ public sealed partial class MainWindow
             var copy = new MenuFlyoutItem
             {
                 Text = Strings.T("Copy"),
-                Icon = Glyphs.Fix(new FontIcon { Glyph = "\uE8C8" }),
+                Icon = FluentIcons.ForMenu(FluentIcons.Copy),
                 KeyboardAcceleratorTextOverride = "Ctrl+C",
             };
             copy.Click += (_, _) => _ = CopyPictureViewAsync();
@@ -97,7 +97,7 @@ public sealed partial class MainWindow
             var save = new MenuFlyoutItem
             {
                 Text = Strings.T("Save as"),
-                Icon = Glyphs.Fix(new FontIcon { Glyph = "\uE896" }),
+                Icon = FluentIcons.ForMenu(FluentIcons.Download),
             };
             save.Click += (_, _) => _ = SavePictureViewAsync();
             menu.Items.Add(save);

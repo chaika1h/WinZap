@@ -29,7 +29,7 @@ public sealed partial class MainWindow
         var bar = new Grid { ColumnSpacing = 2, Visibility = Visibility.Collapsed };
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        AddViewerButton(bar, 0, "", Strings.T("Cancel selection (Esc)"), () => EndViewerSelect());
+        AddViewerButton(bar, 0, FluentIcons.Dismiss, Strings.T("Cancel selection (Esc)"), () => EndViewerSelect());
         _viewerSelectCount = new TextBlock
         {
             Style = Res<Style>("BodyStrongTextBlockStyle"),
@@ -39,15 +39,15 @@ public sealed partial class MainWindow
         Grid.SetColumn(_viewerSelectCount, 1);
         bar.Children.Add(_viewerSelectCount);
         int column = 2;
-        void Action(string glyph, string tip, Action action)
+        void Action(string icon, string tip, Action action)
         {
             bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            _viewerSelectActions.Add(AddViewerButton(bar, column++, glyph, tip, action));
+            _viewerSelectActions.Add(AddViewerButton(bar, column++, icon, tip, action));
         }
-        Action(Glyphs.Forward, Strings.T("Forward"), () => _ = ForwardPickedAsync());
-        Action("", Strings.T("Star"), StarPicked);
-        Action("", Strings.T("Save to a folder"), () => _ = SavePickedAsync());
-        Action("", Strings.T("Delete"), () => _ = DeletePickedAsync());
+        Action(FluentIcons.Forward, Strings.T("Forward"), () => _ = ForwardPickedAsync());
+        Action(FluentIcons.Star, Strings.T("Star"), StarPicked);
+        Action(FluentIcons.Download, Strings.T("Save to a folder"), () => _ = SavePickedAsync());
+        Action(FluentIcons.Delete, Strings.T("Delete"), () => _ = DeletePickedAsync());
         _viewerSelectBar = bar;
         return bar;
     }

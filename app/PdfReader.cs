@@ -216,17 +216,17 @@ internal sealed partial class PdfReader(IPdfHost host)
         Grid.SetColumn(names, 1);
         who.Children.Add(names);
         int column = 0;
-        Button Action(string glyph, string tip, Action action, bool needsMessage)
+        Button Action(string icon, string tip, Action action, bool needsMessage)
         {
             bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            Button button = AddViewerButton(bar, column++, glyph, tip, action);
+            Button button = AddViewerButton(bar, column++, icon, tip, action);
             if (needsMessage)
             {
                 _pdfMessageActions.Add(button);
             }
             return button;
         }
-        _pdfGoTo = Action("\uE8BD", Strings.T("Go to message"), () =>
+        _pdfGoTo = Action(FluentIcons.ToChat, Strings.T("Go to message"), () =>
         {
             if (_pdfMessage is MessageItem message)
             {
@@ -235,28 +235,28 @@ internal sealed partial class PdfReader(IPdfHost host)
                 host.GoToMessage(message);
             }
         }, true);
-        Action(Glyphs.Forward, Strings.T("Forward"), () =>
+        Action(FluentIcons.Forward, Strings.T("Forward"), () =>
         {
             if (_pdfMessage is MessageItem message)
             {
                 host.Forward(message);
             }
         }, true);
-        Action("\uE896", Strings.T("Save as"), () =>
+        Action(FluentIcons.Download, Strings.T("Save as"), () =>
         {
             if (_pdfMessage is MessageItem message && _pdfPath.Length > 0)
             {
                 host.SaveAs(message, _pdfPath);
             }
         }, true);
-        Action("\uE8A7", Strings.T("Open with another app"), () =>
+        Action(FluentIcons.Outside, Strings.T("Open with another app"), () =>
         {
             string path = _pdfPath;
             ClosePdfViewer();
             host.OpenElsewhere(path);
         }, false);
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        _pdfClose = AddViewerButton(bar, column, "\uE711", Strings.T("Close (Esc)"), () => ClosePdfViewer());
+        _pdfClose = AddViewerButton(bar, column, FluentIcons.Dismiss, Strings.T("Close (Esc)"), () => ClosePdfViewer());
         Border whoCard = ViewerCard(who, WhoPadding, HorizontalAlignment.Left);
         Border actionsCard = ViewerCard(bar, new Thickness(4), HorizontalAlignment.Right);
         // A long name trimmed rather than reaching the actions.
@@ -341,12 +341,12 @@ internal sealed partial class PdfReader(IPdfHost host)
         Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
 
     /// <summary>A button of the foot's bar: an icon, round on hover.</summary>
-    private static Button PdfTool(string glyph, string tip, Action action)
+    private static Button PdfTool(string icon, string tip, Action action)
     {
         var button = new Button
         {
-            Content = new FontIcon { Glyph = glyph, FontSize = 14 },
-            Padding = new Thickness(8),
+            Content = FluentIcons.Sign(icon),
+            Padding = new Thickness(7),
             MinWidth = 0,
             Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
             BorderThickness = new Thickness(0),
@@ -423,21 +423,21 @@ internal sealed partial class PdfReader(IPdfHost host)
         _pdfSearchBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Visibility = Visibility.Collapsed };
         _pdfSearchBar.Children.Add(_pdfSearchBox);
         _pdfSearchBar.Children.Add(_pdfSearchCount);
-        _pdfSearchBar.Children.Add(PdfTool("\uE70E", Strings.T("Previous (Shift+Enter)"), () => StepPdfMatch(-1)));
-        _pdfSearchBar.Children.Add(PdfTool("\uE70D", Strings.T("Next (Enter)"), () => StepPdfMatch(1)));
-        _pdfSearchBar.Children.Add(PdfTool("\uE711", Strings.T("Close search"), () => CloseFindInPdf()));
+        _pdfSearchBar.Children.Add(PdfTool(FluentIcons.ChevronUp, Strings.T("Previous (Shift+Enter)"), () => StepPdfMatch(-1)));
+        _pdfSearchBar.Children.Add(PdfTool(FluentIcons.ChevronDown, Strings.T("Next (Enter)"), () => StepPdfMatch(1)));
+        _pdfSearchBar.Children.Add(PdfTool(FluentIcons.Dismiss, Strings.T("Close search"), () => CloseFindInPdf()));
         _pdfSearchBar.Children.Add(PdfToolDivider());
-        _pdfSearchButton = PdfTool("\uE721", Strings.T("Find (Ctrl+F)"), OpenFindInPdf);
+        _pdfSearchButton = PdfTool(FluentIcons.Search, Strings.T("Find (Ctrl+F)"), OpenFindInPdf);
 
         var tools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
         tools.Children.Add(_pdfSearchBar);
         tools.Children.Add(_pdfSearchButton);
         tools.Children.Add(_pdfPageText);
         tools.Children.Add(PdfToolDivider());
-        tools.Children.Add(PdfTool("\uE71F", Strings.T("Zoom out"), () => StepPdfZoom(-1)));
+        tools.Children.Add(PdfTool(FluentIcons.ZoomOut, Strings.T("Zoom out"), () => StepPdfZoom(-1)));
         tools.Children.Add(_pdfZoomText);
-        tools.Children.Add(PdfTool("\uE8A3", Strings.T("Zoom in"), () => StepPdfZoom(1)));
-        tools.Children.Add(PdfTool("\uE9A6", Strings.T("Fit to width"), () => SetPdfZoom(1)));
+        tools.Children.Add(PdfTool(FluentIcons.ZoomIn, Strings.T("Zoom in"), () => StepPdfZoom(1)));
+        tools.Children.Add(PdfTool(FluentIcons.FitWidth, Strings.T("Fit to width"), () => SetPdfZoom(1)));
         return new Border
         {
             Child = tools,
@@ -467,7 +467,7 @@ internal sealed partial class PdfReader(IPdfHost host)
             VerticalAlignment = VerticalAlignment.Center,
             Visibility = Visibility.Collapsed,
         };
-        panel.Children.Add(new FontIcon { Glyph = "\uEA90", FontSize = 40, Foreground = Res<Brush>("TextFillColorSecondaryBrush") });
+        panel.Children.Add(FluentIcons.Make(FluentIcons.Pdf, 44, Res<Brush>("TextFillColorSecondaryBrush")));
         _pdfFailedTitle = new TextBlock
         {
             Style = Res<Style>("BodyStrongTextBlockStyle"),
@@ -1103,15 +1103,15 @@ internal sealed partial class PdfReader(IPdfHost host)
         {
             args.Handled = true;
             MenuFlyout menu = WindowMenu();
-            MenuFlyoutItem copy = MenuItem(Strings.T("Copy"), "\uE8C8", CopyPdfSelection);
+            MenuFlyoutItem copy = MenuItem(Strings.T("Copy"), FluentIcons.Copy, CopyPdfSelection);
             copy.IsEnabled = PdfSelected() is not null;
             copy.KeyboardAcceleratorTextOverride = "Ctrl+C";
             menu.Items.Add(copy);
-            MenuFlyoutItem all = MenuItem(Strings.T("Select all"), "\uE8B3", SelectAllInPdf);
+            MenuFlyoutItem all = MenuItem(Strings.T("Select all"), FluentIcons.SelectAll, SelectAllInPdf);
             all.KeyboardAcceleratorTextOverride = "Ctrl+A";
             menu.Items.Add(all);
             menu.Items.Add(new MenuFlyoutSeparator());
-            MenuFlyoutItem find = MenuItem(Strings.T("Find in document"), "\uE721", OpenFindInPdf);
+            MenuFlyoutItem find = MenuItem(Strings.T("Find in document"), FluentIcons.Search, OpenFindInPdf);
             find.KeyboardAcceleratorTextOverride = "Ctrl+F";
             menu.Items.Add(find);
             if (args.TryGetPosition(_pdfPages, out Point point))

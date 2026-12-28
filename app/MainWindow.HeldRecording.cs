@@ -81,7 +81,7 @@ public sealed partial class MainWindow
         _recordPausedFor = TimeSpan.Zero;
         _recordPausedAt = DateTime.UtcNow;
         _recordStarted = _recordPausedAt.Value - held.Length;
-        _recordPauseGlyph.Glyph = "\uE720";
+        FluentIcons.Put(_recordPauseGlyph, FluentIcons.Mic);
         _recordViewOnce.IsChecked = held.ViewOnce;
         _recordWave.Clear();
         _recordWave.Heard = held.Heard;
