@@ -51,12 +51,15 @@ public partial class App : Application
             // Settings unreadable: Windows' theme.
         }
         // An error nothing caught: logged, shown, and survived where possible.
+        void Say(Exception error) =>
+            _window?.ShowError(Strings.F($"Something went wrong: {error.Message} (details in crash.log)"));
         UnhandledException += (_, args) =>
         {
             CrashLog.Write("unhandled", args.Exception);
             args.Handled = true;
-            _window?.ShowError(Strings.F($"Something went wrong: {args.Exception.Message} (details in crash.log)"));
+            Say(args.Exception);
         };
+        WindowContext.Failed = Say;
         AppDomain.CurrentDomain.UnhandledException += (_, args) =>
         {
             if (args.ExceptionObject is Exception error)

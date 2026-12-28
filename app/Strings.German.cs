@@ -195,6 +195,7 @@ internal static partial class Strings
         ["Couldn't save the member tag: {0}"] = "Mitglieds-Tag konnte nicht gespeichert werden: {0}",
         ["Couldn't send it: {0}"] = "Konnte nicht gesendet werden: {0}",
         ["Couldn't send the answer: {0}"] = "Antwort konnte nicht gesendet werden: {0}",
+        ["Couldn't export the chat: {0}"] = "Der Chat konnte nicht exportiert werden: {0}",
         ["WinZap's settings couldn't be read, so it starts afresh, without its app lock. The old ones are kept in its folder."] = "Die Einstellungen von WinZap konnten nicht gelesen werden, daher startet es neu und ohne App-Sperre. Die alten liegen weiterhin in seinem Ordner.",
         ["Couldn't send the message: {0}"] = "Nachricht konnte nicht gesendet werden: {0}",
         ["Send again"] = "Erneut senden",

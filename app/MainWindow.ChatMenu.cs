@@ -339,10 +339,18 @@ public sealed partial class MainWindow
         var picker = new FileSavePicker { SuggestedFileName = Strings.F($"WhatsApp Chat with {name}") };
         picker.FileTypeChoices.Add("Text", new List<string> { ".txt" });
         WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
-        StorageFile? target = await picker.PickSaveFileAsync();
-        if (target is not null)
+        try
         {
-            await File.WriteAllTextAsync(target.Path, text.ToString(), new UTF8Encoding(true));
+            if (await picker.PickSaveFileAsync() is StorageFile target)
+            {
+                await File.WriteAllTextAsync(target.Path, text.ToString(), new UTF8Encoding(true));
+            }
+        }
+        catch (Exception error)
+        {
+            // The disk is full, or was taken out.
+            CrashLog.Write("exporting a chat", error);
+            Toast(Strings.F($"Couldn't export the chat: {error.Message}"), ToastKind.Error);
         }
     }
 }

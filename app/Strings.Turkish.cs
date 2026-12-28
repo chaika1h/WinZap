@@ -195,6 +195,7 @@ internal static partial class Strings
         ["Couldn't save the member tag: {0}"] = "Üye etiketi kaydedilemedi: {0}",
         ["Couldn't send it: {0}"] = "Gönderilemedi: {0}",
         ["Couldn't send the answer: {0}"] = "Yanıt gönderilemedi: {0}",
+        ["Couldn't export the chat: {0}"] = "Sohbet dışa aktarılamadı: {0}",
         ["WinZap's settings couldn't be read, so it starts afresh, without its app lock. The old ones are kept in its folder."] = "WinZap'in ayarları okunamadı; bu yüzden baştan, uygulama kilidi olmadan açılıyor. Eski ayarlar WinZap'in klasöründe duruyor.",
         ["Couldn't send the message: {0}"] = "Mesaj gönderilemedi: {0}",
         ["Send again"] = "Yeniden gönder",
