@@ -67,7 +67,7 @@ WinZap links to your phone as WhatsApp Web does, and then works as a Windows app
 
 ### Voice messages
 - Record with a pause, listen before you send, and play at 1×, 1.5× or 2× while you go on to other chats.
-- Written out on your PC, without the internet, in English, French, German, Italian, Portuguese, Russian, Spanish and Turkish. The one spoken is found by itself.
+- Written out on your PC, without the internet, in Dutch, English, French, German, Indonesian, Italian, Polish, Portuguese, Russian, Spanish and Turkish. The one spoken is found by itself.
 
 ### Photos, files and stickers
 - Drop files on any chat in the list. Send many at once with captions, in HD or as view once. Crop, turn, draw on or blur a photo, trim a video or send it as a GIF, and leaf through a PDF or listen to a sound before it goes.
@@ -210,7 +210,7 @@ WinZap stands on the work of these projects. Each keeps its own license.
 | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) | Writes out voice messages (downloaded when it is turned on) | Apache-2.0 |
 | [turkish-stt-66m-v2](https://huggingface.co/mihuai/turkish-stt-66m-v2) | Turkish speech (downloaded). Powered by mihu | mihu Community License |
 | [Kroko-ASR](https://huggingface.co/Banafo/Kroko-ASR), community models | English speech (downloaded) | CC BY-SA |
-| Telegram's [TinyASR](https://huggingface.co/TelegramMessenger/TinyASR), as [ONNX files](https://huggingface.co/istupakov/tinyasr-onnx) by istupakov | French, German, Italian, Portuguese, Russian and Spanish speech (downloaded) | GPL-3.0 |
+| Telegram's [TinyASR](https://huggingface.co/TelegramMessenger/TinyASR), as ONNX files [by istupakov](https://huggingface.co/istupakov/tinyasr-onnx) and [of WinZap's own](https://huggingface.co/chaikas/tinyasr-winzap) | Dutch, French, German, Indonesian, Italian, Polish, Portuguese, Russian and Spanish speech, and telling them apart (downloaded) | GPL-3.0 |
 | [onnx-asr](https://github.com/istupakov/onnx-asr) | How those are listened with | MIT |
 | [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) | Most of the icons | MIT |
 | [Noto Emoji](https://github.com/googlefonts/noto-emoji) | The 3D emoji | OFL-1.1 |

@@ -22,6 +22,15 @@ internal static unsafe class SpeechWorker
     /// <summary>Between a folder and a language in it: no path has one.</summary>
     public const char In = '?';
 
+    /// <summary>The name of the folder with what tells the languages apart.</summary>
+    public const string Recogniser = "languages";
+
+    // With it, only the languages it takes for the likeliest are listened to:
+    // these many, and none that is e^5 times less likely than the first. Fewer
+    // than that and some are missed.
+    private const int MostHeard = 3;
+    private const double FurthestHeard = 5;
+
     public const string RuntimeDll = "onnxruntime.dll";
     public const string ApiDll = "sherpa-onnx-c-api.dll";
 
@@ -42,7 +51,8 @@ internal static unsafe class SpeechWorker
     {
         using var input = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
         using Stream output = Console.OpenStandardOutput();
-        Speech[]? languages = null;
+        Language[]? languages = null;
+        LanguageRecogniser? recogniser = null;
         while (input.ReadLine() is string path)
         {
             using var line = new MemoryStream();
@@ -51,8 +61,8 @@ internal static unsafe class SpeechWorker
                 json.WriteStartObject();
                 try
                 {
-                    languages ??= Load(args);
-                    json.WriteString("text", Transcribe(languages, path));
+                    languages ??= Load(args, out recogniser);
+                    json.WriteString("text", Transcribe(languages, recogniser, path));
                 }
                 catch (Exception error)
                 {
@@ -67,8 +77,10 @@ internal static unsafe class SpeechWorker
         return 0;
     }
 
-    private static Speech[] Load(string[] packs)
+    private static Language[] Load(string[] args, out LanguageRecogniser? recogniser)
     {
+        string? telling = args.FirstOrDefault(arg => Path.GetFileName(arg) == Recogniser);
+        string[] packs = args.Where(arg => arg != telling).ToArray();
         // By its whole path, before the one that needs it: Windows then takes
         // this onnxruntime.dll, not another of that name.
         // Held as they are while they are checked and loaded: what runs is
@@ -98,15 +110,14 @@ internal static unsafe class SpeechWorker
         Dictionary<string, Lazy<TinyAsr>> shared = packs.Where(pack => pack.Contains(In))
             .Select(pack => pack[..pack.IndexOf(In)]).Distinct()
             .ToDictionary(dir => dir, dir => new Lazy<TinyAsr>(() => new TinyAsr(onnx.Value, dir)));
-        var languages = new Speech[packs.Length];
-        Parallel.For(0, packs.Length, i =>
+        recogniser = telling is null ? null : new LanguageRecogniser(onnx.Value, telling);
+        return packs.Select(pack =>
         {
-            int mark = packs[i].IndexOf(In);
-            languages[i] = mark < 0
-                ? new SherpaSpeech(api, packs[i])
-                : new TinySpeech(shared[packs[i][..mark]].Value, packs[i][(mark + 1)..]);
-        });
-        return languages;
+            int mark = pack.IndexOf(In);
+            return mark < 0
+                ? new Language(Path.GetFileName(pack), () => new SherpaSpeech(api, pack))
+                : new Language(pack[(mark + 1)..], () => new TinySpeech(shared[pack[..mark]].Value, pack[(mark + 1)..]));
+        }).ToArray();
     }
 
     /// <summary>What a model's sureness is raised by: Telegram's are surer of
@@ -121,29 +132,53 @@ internal static unsafe class SpeechWorker
         _ => 0,
     };
 
+    /// <summary>What the recogniser's log-probability counts for beside a
+    /// model's own, measured as the leads were.</summary>
+    private const double RecogniserWeight = 0.12;
+
     /// <summary>Heard in each language, a core each; the one surest of its
     /// words is the one that was spoken.</summary>
-    private static string Transcribe(Speech[] languages, string path)
+    private static string Transcribe(Language[] languages, LanguageRecogniser? recogniser, string path)
     {
         (float[] samples, int rate) = ReadWav(File.ReadAllBytes(path));
         var sound = new Sound(samples, rate);
+        var likely = new double[languages.Length];
+        if (languages.Length > 1 && recogniser?.Tell(sound.AtModelsRate) is { } told)
+        {
+            (Language Language, double Likely)[] nearest = languages.Select(language => (language, told.Of(language.Code)))
+                .OrderByDescending(one => one.Item2).Take(MostHeard).ToArray();
+            nearest = nearest.Where(one => one.Likely >= nearest[0].Likely - FurthestHeard).ToArray();
+            languages = nearest.Select(one => one.Language).ToArray();
+            likely = nearest.Select(one => RecogniserWeight * one.Likely).ToArray();
+        }
         var heard = new (string Text, double Sureness)[languages.Length];
-        Parallel.For(0, languages.Length, i => heard[i] = languages[i].Hear(sound));
-        (string text, int best) = heard.Select((one, i) => (one.Text, Index: i))
-            .MaxBy(one => heard[one.Index].Sureness + Lead(languages[one.Index].Code));
+        Parallel.For(0, languages.Length, i => heard[i] = languages[i].Speech.Hear(sound));
+        int best = Enumerable.Range(0, heard.Length).MaxBy(i => heard[i].Sureness + Lead(languages[i].Code) + likely[i]);
+        string text = heard[best].Text;
         // Some sentences come without their capital.
         return text.Length > 0 ? char.ToUpper(text[0], CultureInfo.GetCultureInfo(languages[best].Code)) + text[1..] : "";
     }
 
-    /// <summary>A recording, and what Telegram's models hear of it, worked out
+    /// <summary>A recording, and what Telegram's models take of it, worked out
     /// once for all of them.</summary>
-    private sealed class Sound(float[] samples, int rate)
+    private sealed class Sound
     {
-        private readonly Lazy<List<float[]>> _features = new(() => TinyAsr.Listen(samples, rate));
+        private readonly Lazy<float[]> _atModelsRate;
+        private readonly Lazy<List<float[]>> _features;
 
-        public float[] Samples => samples;
+        public Sound(float[] samples, int rate)
+        {
+            Samples = samples;
+            Rate = rate;
+            _atModelsRate = new(() => TinyAsr.AtRate(samples, rate));
+            _features = new(() => TinyAsr.Listen(AtModelsRate));
+        }
 
-        public int Rate => rate;
+        public float[] Samples { get; }
+
+        public int Rate { get; }
+
+        public float[] AtModelsRate => _atModelsRate.Value;
 
         public List<float[]> Features => _features.Value;
     }
@@ -195,20 +230,29 @@ internal static unsafe class SpeechWorker
         throw new InvalidDataException("Not a 16-bit PCM WAV file.");
     }
 
-    /// <summary>A language that can be heard.</summary>
-    private abstract class Speech(string code)
+    /// <summary>A language there is, whose model is loaded the first time it
+    /// is listened to: with many, most never are.</summary>
+    private sealed class Language(string code, Func<Speech> load)
     {
+        private readonly Lazy<Speech> _speech = new(load);
+
         public string Code => code;
 
+        public Speech Speech => _speech.Value;
+    }
+
+    /// <summary>A language's model, loaded.</summary>
+    private abstract class Speech
+    {
         /// <summary>What it makes of the sound, and how sure it is of that:
         /// its pieces' mean log-probability (lowest for nothing heard).</summary>
         public abstract (string Text, double Sureness) Hear(Sound sound);
     }
 
     /// <summary>One of Telegram's, in a model with others.</summary>
-    private sealed class TinySpeech(TinyAsr model, string code) : Speech(code)
+    private sealed class TinySpeech(TinyAsr model, string code) : Speech
     {
-        public override (string Text, double Sureness) Hear(Sound sound) => model.Hear(sound.Features, Code);
+        public override (string Text, double Sureness) Hear(Sound sound) => model.Hear(sound.Features, code);
     }
 
     /// <summary>A language with a model of its own, which sherpa-onnx runs.</summary>
@@ -220,7 +264,7 @@ internal static unsafe class SpeechWorker
         private readonly Api _api;
         private readonly nint _recognizer;
 
-        public SherpaSpeech(Api api, string dir) : base(Path.GetFileName(dir))
+        public SherpaSpeech(Api api, string dir)
         {
             _api = api;
             var texts = new List<nint>();

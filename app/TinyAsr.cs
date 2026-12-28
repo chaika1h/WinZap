@@ -8,16 +8,16 @@ namespace WinZap;
 /// no place for them, so the onnxruntime.dll it brings runs them directly: the
 /// sound's features, the encoder over all of it at once, and then a word piece
 /// at a time (a transducer, taking the likeliest each time). It is MIT-licensed
-/// onnx-asr's way of doing it, whose maker's files these are.
+/// onnx-asr's way of doing it, and its maker's way of laying the files out.
 /// </summary>
 internal sealed class TinyAsr
 {
     public const int Rate = 16000;
 
-    // The encoder knows no place in a recording past 40 seconds: what is longer
-    // is cut where it is quietest between these two.
-    private const int LongestPart = 30 * Rate;
-    private const int ShortestPart = 15 * Rate;
+    // The encoder can take 40 seconds at once, but twice as long takes it three
+    // times the work: what is longer is cut where it is quietest between these.
+    private const int LongestPart = 20 * Rate;
+    private const int ShortestPart = 10 * Rate;
 
     private readonly OnnxModel _encoder;
     private readonly OnnxModel _decoder;
@@ -34,7 +34,7 @@ internal sealed class TinyAsr
 
     public TinyAsr(OnnxRuntime runtime, string dir)
     {
-        _encoder = new OnnxModel(runtime, Path.Combine(dir, "encoder.onnx"));
+        _encoder = new OnnxModel(runtime, Path.Combine(dir, "encoder.onnx"), large: true);
         _decoder = new OnnxModel(runtime, Path.Combine(dir, "decoder.onnx"));
         _joiner = new OnnxModel(runtime, Path.Combine(dir, "joiner.onnx"));
         _recurrent = _decoder.Inputs.Contains("h");
@@ -83,11 +83,10 @@ internal sealed class TinyAsr
         return barred;
     }
 
-    /// <summary>The features of a recording, a part of it each: the same for
-    /// every language, so they are worked out once.</summary>
-    public static List<float[]> Listen(float[] recording, int rate)
+    /// <summary>The features of a recording at <see cref="Rate"/>, a part of it
+    /// each: the same for every language, so they are worked out once.</summary>
+    public static List<float[]> Listen(float[] samples)
     {
-        float[] samples = AtRate(recording, rate);
         var parts = new List<float[]>();
         int from = 0;
         while (samples.Length - from > LongestPart)
@@ -102,7 +101,7 @@ internal sealed class TinyAsr
 
     /// <summary>The recording at the models' rate. What is too high for that
     /// goes first: it would come back as another sound.</summary>
-    private static float[] AtRate(float[] samples, int rate)
+    public static float[] AtRate(float[] samples, int rate)
     {
         if (rate == Rate)
         {
@@ -299,6 +298,60 @@ internal sealed class TinyAsr
         h = next[1] with { Name = "h" };
         c = next[2] with { Name = "c" };
         return next[0];
+    }
+}
+
+/// <summary>Telegram's tinylid: which of 78 languages is spoken, from the
+/// sound itself.</summary>
+internal sealed class LanguageRecogniser
+{
+    // As much as it listens to, and the least that says anything.
+    private const int Longest = 30 * TinyAsr.Rate;
+    private const int Shortest = TinyAsr.Rate / 4;
+
+    private readonly OnnxModel _model;
+    private readonly string[] _languages;
+
+    public LanguageRecogniser(OnnxRuntime runtime, string dir)
+    {
+        _model = new OnnxModel(runtime, Path.Combine(dir, "languages.onnx"));
+        using JsonDocument languages = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(dir, "languages.json")));
+        _languages = languages.RootElement.EnumerateArray().Select(code => code.GetString() ?? "").ToArray();
+    }
+
+    /// <summary>What it makes of a recording at <see cref="TinyAsr.Rate"/>;
+    /// null when that is too short to tell.</summary>
+    public Told? Tell(float[] samples)
+    {
+        if (samples.Length < Shortest)
+        {
+            return null;
+        }
+        float[] start = samples.Length > Longest ? samples[..Longest] : samples;
+        Tensor[] made = _model.Run([new("audio", start, [1, start.Length])], ["languages"]);
+        return new Told(_languages, (float[])made[0].Data);
+    }
+
+    public sealed class Told(string[] languages, float[] logs)
+    {
+        /// <summary>How likely a language is, as a logarithm. Another that
+        /// sounds like it, and isn't one of WinZap's, counts for it.</summary>
+        public double Of(string code)
+        {
+            string[] alike = code switch
+            {
+                "id" => ["id", "ms"],
+                "ru" => ["ru", "uk", "be"],
+                "tr" => ["tr", "az", "tk"],
+                _ => [code],
+            };
+            double sum = 0;
+            for (int i = 0; i < languages.Length; i++)
+            {
+                sum += alike.Contains(languages[i]) ? Math.Exp(logs[i]) : 0;
+            }
+            return Math.Log(sum + 1e-6);
+        }
     }
 }
 

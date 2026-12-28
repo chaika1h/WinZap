@@ -19,6 +19,7 @@ internal sealed unsafe class OnnxRuntime
     private const int CreateSessionFromArray = 8;
     private const int RunSession = 9;
     private const int CreateSessionOptions = 10;
+    private const int SetSessionExecutionMode = 13;
     private const int DisableMemPattern = 17;
     private const int DisableCpuMemArena = 19;
     private const int SetIntraOpNumThreads = 24;
@@ -40,7 +41,9 @@ internal sealed unsafe class OnnxRuntime
     private const int ReleaseValue = 96;
     private const int ReleaseTensorTypeAndShapeInfo = 99;
     private const int ReleaseSessionOptions = 100;
+    private const int AddSessionConfigEntry = 130;
 
+    private const int Parallel = 1;
     private const int Warnings = 2;
     private const int ArenaAllocator = 1;
     private const int DefaultMemory = 0;
@@ -93,16 +96,31 @@ internal sealed unsafe class OnnxRuntime
         }
     }
 
-    /// <summary>A model on one core, and what goes into it and comes out by
-    /// name. It stays until the process ends.</summary>
-    public nint Load(byte[] model, out string[] inputs, out string[] outputs)
+    /// <summary>A model, and what goes into it and comes out by name. It stays
+    /// until the process ends.</summary>
+    /// <param name="model">Its file.</param>
+    /// <param name="large">One of thousands of steps, run once for a part of a
+    /// recording rather than for every piece of a word.</param>
+    public nint Load(byte[] model, bool large, out string[] inputs, out string[] outputs)
     {
         nint options, session;
         Check(((delegate* unmanaged[Stdcall]<nint*, nint>)_table[CreateSessionOptions])(&options));
         try
         {
             Check(((delegate* unmanaged[Stdcall]<nint, int, nint>)_table[SetIntraOpNumThreads])(options, 1));
-            Check(((delegate* unmanaged[Stdcall]<nint, int, nint>)_table[SetInterOpNumThreads])(options, 1));
+            Check(((delegate* unmanaged[Stdcall]<nint, int, nint>)_table[SetInterOpNumThreads])(options, large ? 2 : 1));
+            if (large)
+            {
+                // To run it one step after the other, onnxruntime 1.28 plans at
+                // each loading which step can have another's memory, for
+                // seconds: longer than writing out most messages takes. Run
+                // the parallel way, for which it wants two threads, it doesn't.
+                Check(((delegate* unmanaged[Stdcall]<nint, int, nint>)_table[SetSessionExecutionMode])(options, Parallel));
+                fixed (byte* waiting = "session.inter_op.allow_spinning\0"u8, idle = "0\0"u8)
+                {
+                    Check(((delegate* unmanaged[Stdcall]<nint, byte*, byte*, nint>)_table[AddSessionConfigEntry])(options, waiting, idle));
+                }
+            }
             // What one recording needed isn't kept for the next, which is of
             // another length.
             Check(((delegate* unmanaged[Stdcall]<nint, nint>)_table[DisableMemPattern])(options));
@@ -241,10 +259,10 @@ internal sealed class OnnxModel
 
     public string[] Outputs { get; }
 
-    public OnnxModel(OnnxRuntime runtime, string path)
+    public OnnxModel(OnnxRuntime runtime, string path, bool large = false)
     {
         _runtime = runtime;
-        _session = runtime.Load(File.ReadAllBytes(path), out string[] inputs, out string[] outputs);
+        _session = runtime.Load(File.ReadAllBytes(path), large, out string[] inputs, out string[] outputs);
         Inputs = inputs;
         Outputs = outputs;
     }

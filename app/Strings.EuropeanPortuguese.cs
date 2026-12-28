@@ -1921,6 +1921,9 @@ internal static partial class Strings
         ["Italian"] = "Italiano",
         ["Portuguese"] = "Português",
         ["Russian"] = "Russo",
+        ["Polish"] = "Polaco",
+        ["Indonesian"] = "Indonésio",
+        ["Dutch"] = "Neerlandês",
     };
 
     /// <summary>Kinds of businesses, as WhatsApp's server names them in

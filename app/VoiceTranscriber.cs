@@ -19,7 +19,7 @@ namespace WinZap;
 /// as <see cref="SpeechWorker"/>), kept warm for a few minutes: its memory
 /// goes back with it, and its onnxruntime.dll never meets the one the
 /// Windows App SDK brings. With several packs, the worker finds which of
-/// their languages was spoken.
+/// their languages was spoken, helped by a model of 12 MB that only does that.
 /// </summary>
 internal static class VoiceTranscriber
 {
@@ -48,6 +48,35 @@ internal static class VoiceTranscriber
         public string Name => Strings.T(EnglishName);
     }
 
+    /// <summary>Where Telegram's TinyASR models (GPL-3.0, kept beside each) are
+    /// as ONNX files, at a pinned commit, and what is between a model's name
+    /// and a file's there.</summary>
+    private sealed record Source(string Url, string Revision, char Between);
+
+    private static readonly Source Istupakovs = new(
+        "https://huggingface.co/istupakov/tinyasr-onnx/resolve/", "b44810a30581f3a3f79a278b5219b3b9337ee1fb", '/');
+
+    /// <summary>Made for WinZap: the languages that aren't in istupakov's.</summary>
+    private static readonly Source WinZaps = new(
+        "https://huggingface.co/chaikas/tinyasr-winzap/resolve/", "d58bec0fe51936cf8c23cf866d6cccc1bfe5075c", '.');
+
+    /// <summary>What tells which language is spoken, for when there are
+    /// several to choose from. It isn't one of them, and shows nowhere.</summary>
+    private static readonly Pack Recogniser = new()
+    {
+        Code = SpeechWorker.Recogniser,
+        EnglishName = "",
+        BaseUrl = WinZaps.Url,
+        Revision = WinZaps.Revision,
+        Size = 12_516_940,
+        Files =
+        [
+            ("languages.int8.onnx", "languages.onnx", "d437fe76fd33c4ba6f8deac05835ddbd4ec4941d9d77732a40f51a68e2f0111f"),
+            ("languages.json", "languages.json", "fb4b537a1b904b5761d1330e450f08cc5bdc8d2eb3919b0fc9c10f03e86cca80"),
+            ("LICENSE", "NOTICE", "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"),
+        ],
+    };
+
     /// <summary>The languages there are.</summary>
     public static readonly Pack[] Packs =
     [
@@ -73,47 +102,67 @@ internal static class VoiceTranscriber
             "455ba38466fce8d5a57e7db68a323b684079ca4d9e1dd93a740d9b2429aae3b1",
             "d406f616736350e2a7df3e39398b78eb2fc1a2ca6973a19d3853fa3227e25b52",
             "396dbeb5f4858875690716084f54e90d339679d0ba3e6b5b584f3d7589254d2d"),
-        .. Telegram("fr-de", 47_468_743,
+        .. Telegram(Istupakovs, "fr-de", 47_468_743,
             "20d2048a7291cc2d9d4522b49a5471656aca42b13b41d3882ce56065a82cb439",
             "4314a10251836a69df759c1fc965037adcf38b9abd6656bc2f873e674af8d19d",
             "2f3085f456aaa720a5dee637f4da9e0de6e74d30975a87304d7e483dc96f52f8",
             "9a5f5da9d45c8379c7256940be33547310a60463857e37a880441e780b7a6669",
             "88a176a91f1a4a45920778779d171014255dc53e2e54fc18c944f21bad1e83f6",
             ("fr", "French"), ("de", "German")),
-        .. Telegram("en-es-it-pt", 47_200_694,
+        .. Telegram(Istupakovs, "en-es-it-pt", 47_200_694,
             "5bedde8ca40dfc3d89088d703a093bddfd95fa8470a99584963779bc44f869a0",
             "f774b87357e47877a2e50aa7138149f5cdd176782087a0927b10535b4cbf5868",
             "fe8ee2bb7cc35ed28dadae3dfa564c506fde9a0e5013fdd9d776a8b74150e77d",
             "cc4e4f55f92782678576ee99898a2fe25e55600481f00598aa5e147254223d37",
             "84e9976e83fb10e49deca8e855de152e66a8e7d78d0d984babd184fa8ed19bee",
             ("es", "Spanish"), ("it", "Italian"), ("pt", "Portuguese")),
-        .. Telegram("en-ru-uk", 48_542_751,
+        .. Telegram(Istupakovs, "en-ru-uk", 48_542_751,
             "46fd78760260fc07bbcd66c828fc7fe6e2ffcd646cff1886cf94e639c515d46d",
             "daca3c56f4c2d6807368d39b694fe90f44b900836d1a097e91ceb5db7c8f0506",
             "8553e6e724ae635bb8ef9360fbea320c79b69f75fbadb8f9830cf3edb9155ca8",
             "008f37348ae8075df2ba0ad6a0772d5a924dfe54da2c23948d9e34cc4032093d",
             "c19f92c4e9ebf6dea728dfa53639c0431627e06af61721121f76056006aafb3b",
             ("ru", "Russian")),
+        .. Telegram(WinZaps, "pl-cs-sk", 46_940_161,
+            "d2a672780927cfdcd9085a99b7416b9224d77a53518d58b19e4ddf9013409316",
+            "e0b16e9fa20b91e223ac8a8dc4b32e0604e370125c72762db0987d2bc9e84b02",
+            "28ca8df3a8c8c77bfa2a2cdaecb4ad7ced83647ab79e566d344c0ab7b13e54b2",
+            "8f41107237feda89730f48a9e7e5ff7f2e9f89961a3f9b420e2d8869c60de72a",
+            "bc82642a6a773d025be7b521e73b8c79559f4c50218dd74b98700f83b3432b30",
+            ("pl", "Polish")),
+        .. Telegram(WinZaps, "id-ms", 46_406_532,
+            "01080949312d545c61469255aad334efaa768eda132d3117b7c82ff5550dfc72",
+            "be5419e3c437e30716399af82ccadc8d0d927ab5c705d16ac669051a7fb17590",
+            "6bfdc0fefad762271820dd94583bca733824b97522616f6998e9289917949fc7",
+            "452122c4485750996697ca72e99341a2ccc90757f279cc7e5d2a8879cd4cfbb1",
+            "1bed33d1fc0f0ea4fce99d072cf48b12c813e47052fbf6a94072bbaf2986df78",
+            ("id", "Indonesian")),
+        .. Telegram(WinZaps, "nl-sv-no-da-is-af", 43_514_736,
+            "91e8f7609de6d20a93e817ccc4d1f16d7dd902e11390e73a7b6136680ed344db",
+            "db15845809ee90b6a79055058f5b07c27c281f5fb32232241ba39c3d7fe846dd",
+            "93d71f89c5c8eff81d4ce1c10038fb62bfecf1abc940e283ee2e620d113a0aa2",
+            "9c0c36fd8b3ec596c2fe0623a793ddd979d9e4b0ca4472d75aa48c70c59b1ef9",
+            "6388ded3830f792d70a61434aaa1a27a4abdd0845aa0ecfc07dfa1df3e2fb8bd",
+            ("nl", "Dutch")),
     ];
 
-    /// <summary>One of Telegram's TinyASR models (GPL-3.0, kept beside it), as
-    /// istupakov's ONNX files, and the languages taken from it.</summary>
-    private static IEnumerable<Pack> Telegram(string model, long size, string encoder, string decoder, string joiner, string tokens, string config,
+    /// <summary>The languages taken from one of Telegram's models.</summary>
+    private static IEnumerable<Pack> Telegram(Source from, string model, long size, string encoder, string decoder, string joiner, string tokens, string config,
         params (string Code, string Name)[] languages) => languages.Select(language => new Pack
     {
         Code = language.Code,
         EnglishName = language.Name,
         Shared = model,
-        BaseUrl = "https://huggingface.co/istupakov/tinyasr-onnx/resolve/",
-        Revision = "b44810a30581f3a3f79a278b5219b3b9337ee1fb",
+        BaseUrl = from.Url,
+        Revision = from.Revision,
         Size = size,
         Files =
         [
-            ($"{model}/encoder.int4.onnx", "encoder.onnx", encoder),
-            ($"{model}/decoder.int4.onnx", "decoder.onnx", decoder),
-            ($"{model}/joiner.int4.onnx", "joiner.onnx", joiner),
-            ($"{model}/tokens.json", "tokens.json", tokens),
-            ($"{model}/config.json", "config.json", config),
+            ($"{model}{from.Between}encoder.int4.onnx", "encoder.onnx", encoder),
+            ($"{model}{from.Between}decoder.int4.onnx", "decoder.onnx", decoder),
+            ($"{model}{from.Between}joiner.int4.onnx", "joiner.onnx", joiner),
+            ($"{model}{from.Between}tokens.json", "tokens.json", tokens),
+            ($"{model}{from.Between}config.json", "config.json", config),
             ("LICENSE", "NOTICE", "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"),
         ],
     });
@@ -242,13 +291,18 @@ internal static class VoiceTranscriber
         try
         {
             Pack[] missing = packs.Where(pack => !IsInstalled(pack)).ToArray();
+            if (Packs.Count(IsInstalled) + missing.Length > 1 && !IsInstalled(Recogniser))
+            {
+                missing = [.. missing, Recogniser];
+            }
             bool engine = !IsEngineInstalled;
             if (missing.Length == 0 && !engine)
             {
                 return;
             }
             Directory.CreateDirectory(RootDir);
-            string names = string.Join(", ", (missing.Length > 0 ? missing : packs).Select(pack => pack.Name));
+            string names = string.Join(", ", (missing.Any(pack => pack != Recogniser) ? missing.Where(pack => pack != Recogniser) : packs)
+                .Select(pack => pack.Name));
             long total = missing.Where(pack => !IsHere(pack)).DistinctBy(PackDir).Sum(pack => pack.Size) + (engine ? EngineSize : 0);
             long before = 0;
             void Report(long done, double speed)
@@ -408,6 +462,11 @@ internal static class VoiceTranscriber
                     TryDeleteFile(Path.Combine(PackDir(pack), VersionFile));
                     TryDeleteDirectory(PackDir(pack));
                 }
+                if (Packs.Count(IsInstalled) < 2)
+                {
+                    TryDeleteFile(Path.Combine(PackDir(Recogniser), VersionFile));
+                    TryDeleteDirectory(PackDir(Recogniser));
+                }
             }
             finally
             {
@@ -442,6 +501,10 @@ internal static class VoiceTranscriber
             if (packs.Length == 0)
             {
                 throw new InvalidOperationException("The last language was removed while this waited for its turn.");
+            }
+            if (packs.Length > 1 && IsInstalled(Recogniser))
+            {
+                packs = [.. packs, Recogniser];
             }
             return await Task.Run(() => AskWorkerAsync(packs, wavPath, ct), ct);
         }
