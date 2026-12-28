@@ -1085,6 +1085,7 @@ public sealed partial class MainWindow : Window
     {
         KeepChat();
         HoldRecording();
+        CancelMediaTray();
         LeaveDraft();
         StopOurTyping();
         LeaveChatFocus();

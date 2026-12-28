@@ -180,14 +180,14 @@ public sealed partial class MainWindow
     /// preview in its place.</summary>
     private async Task TakeAsync(DataPackageView data)
     {
-        if (_open is null)
+        if (_open is not ChatItem chat)
         {
             return;
         }
         try
         {
             (List<MediaDraft> drafts, bool? asPhotos) = await DraftsFromAsync(data);
-            if (drafts.Count == 0)
+            if (drafts.Count == 0 || !StillIn(chat, drafts))
             {
                 return;
             }
@@ -259,6 +259,19 @@ public sealed partial class MainWindow
         return (drafts, null);
     }
 
+    /// <summary>Whether the chat files were given for is still the one open:
+    /// they take a moment to be read, and are not for whichever is by then.</summary>
+    private bool StillIn(ChatItem chat, IEnumerable<MediaDraft> drafts)
+    {
+        if (_open == chat)
+        {
+            return true;
+        }
+        DiscardDrafts(drafts);
+        Toast(Strings.F($"The files for {chat.Name} weren't added: another chat was opened meanwhile."), ToastKind.Info);
+        return false;
+    }
+
     /// <summary>Drafts not sent: the files made for them go.</summary>
     private static void DiscardDrafts(IEnumerable<MediaDraft> drafts)
     {
@@ -272,7 +285,7 @@ public sealed partial class MainWindow
     /// preview tray with HD, View-Once ("1"), per-item captions, and add/remove.</summary>
     private async Task SendFilesAsync(IReadOnlyList<StorageFile> files, bool? asPhotos)
     {
-        if (_open is null || files.Count == 0)
+        if (_open is not ChatItem chat || files.Count == 0)
         {
             return;
         }
@@ -285,7 +298,7 @@ public sealed partial class MainWindow
                 drafts.Add(draft);
             }
         }
-        if (drafts.Count > 0)
+        if (drafts.Count > 0 && StillIn(chat, drafts))
         {
             await ConfirmMediaBatchAsync(drafts, asPhotos);
         }

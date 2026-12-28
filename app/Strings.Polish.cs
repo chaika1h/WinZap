@@ -196,6 +196,7 @@ internal static partial class Strings
         ["Couldn't send it: {0}"] = "Nie udało się wysłać: {0}",
         ["Couldn't send the answer: {0}"] = "Nie udało się wysłać odpowiedzi: {0}",
         ["Couldn't export the chat: {0}"] = "Nie udało się wyeksportować czatu: {0}",
+        ["The files for {0} weren't added: another chat was opened meanwhile."] = "Pliki dla {0} nie zostały dodane: w międzyczasie otwarto inny czat.",
         ["WinZap's settings couldn't be read, so it starts afresh, without its app lock. The old ones are kept in its folder."] = "Nie udało się odczytać ustawień WinZap, więc aplikacja zaczyna od nowa i bez blokady. Stare pozostają w jej folderze.",
         ["Couldn't send the message: {0}"] = "Nie udało się wysłać wiadomości: {0}",
         ["Send again"] = "Wyślij ponownie",

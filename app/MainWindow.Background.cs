@@ -145,6 +145,8 @@ public sealed partial class MainWindow
 
     private bool SomethingPlays() =>
         _callWindow is { Ended: false }
+        // What is about to be sent waits with its chat.
+        || _sendScreen is not null
         || (_recordingActive && !_recordPaused)
         || new[] { _voicePlayer, _notePlayer, _player }.Any(player =>
             player.Source is not null && player.PlaybackSession.PlaybackState == MediaPlaybackState.Playing);

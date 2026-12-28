@@ -15,7 +15,7 @@ public sealed partial class MainWindow
     /// <summary>The one open now.</summary>
     private SendScreen? _sendScreen;
 
-    private void CancelMediaTray() => _sendScreen?.End(false);
+    private void CancelMediaTray() => _sendScreen?.Leave();
 
     private bool EscapeMediaTray() => _sendScreen?.Escape() ?? false;
 
@@ -30,15 +30,19 @@ public sealed partial class MainWindow
             return false;
         }
         CancelMediaTray();
+        // As it is now: it may go after another chat was opened.
+        string? replyTo = _replyTo is not null && _replyTo.Chat == chat.Id ? _replyTo.Id : null;
         bool send = await new SendScreen(this, chat, drafts, asPhotos).RunAsync();
         if (send)
         {
-            string? replyTo = _replyTo is not null && _replyTo.Chat == _open?.Id ? _replyTo.Id : null;
             for (int at = 0; at < drafts.Count; at++)
             {
                 SendDraft(chat, drafts[at], at == 0 ? replyTo : null);
             }
-            CancelReply();
+            if (_open == chat)
+            {
+                CancelReply();
+            }
         }
         foreach (MediaDraft draft in drafts)
         {
@@ -80,6 +84,10 @@ public sealed partial class MainWindow
         private int _shownAt;
         private bool _syncing;
         private bool _closed;
+        /// <summary>Its page is gone, and it goes on making what was sent
+        /// from it.</summary>
+        private bool _away;
+        private bool _pageGone;
         /// <summary>Until the page is in, a video waits to load: setting
         /// Windows' video up the first time made its entrance skip.</summary>
         private bool _settling = true;
@@ -256,13 +264,21 @@ public sealed partial class MainWindow
 
         private void Close()
         {
-            _closed = true;
+            _closed = !_away || _ended.Task.IsCompleted;
+            if (_pageGone)
+            {
+                return;
+            }
+            _pageGone = true;
             if (ReferenceEquals(_window._emojiTarget, _caption))
             {
                 _window._emojiTarget = null;
                 _window._panel?.Hide();
             }
-            _stopping?.Cancel();
+            if (!_away)
+            {
+                _stopping?.Cancel();
+            }
             CloseVideo();
             ClosePdf();
             _stage.Clear();
@@ -284,6 +300,19 @@ public sealed partial class MainWindow
         }
 
         public void End(bool send) => _ended.TrySetResult(send);
+
+        /// <summary>Its chat is left: nothing is sent, unless Send was pressed
+        /// already. Then it goes all the same, to that chat, once it is made.</summary>
+        public void Leave()
+        {
+            if (!_sending)
+            {
+                End(false);
+                return;
+            }
+            _away = true;
+            Close();
+        }
 
         /// <summary>One step back: the suggestions, making the videos, the
         /// tool in use (what was done with it stays), and only then the page.</summary>

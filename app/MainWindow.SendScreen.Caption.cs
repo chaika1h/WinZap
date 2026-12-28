@@ -309,6 +309,12 @@ public sealed partial class MainWindow
                 End(true);
                 return;
             }
+            if (_away)
+            {
+                // Said already, and there is no page to show it on.
+                End(false);
+                return;
+            }
             if (failed is not null && _drafts.IndexOf(failed) is int at and >= 0)
             {
                 _selected = at;
