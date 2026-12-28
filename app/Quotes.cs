@@ -116,7 +116,7 @@ public sealed partial class Quotes : DependencyObject
                 case nameof(MessageItem.QuoteAccentBrush):
                     Colour();
                     break;
-                case nameof(MessageItem.QuotePicture) or nameof(MessageItem.QuotePictureVisibility):
+                case nameof(MessageItem.QuotePicture) or nameof(MessageItem.QuotePictureVisibility) or nameof(MessageItem.QuotesOpened):
                     Picture();
                     break;
             }
@@ -136,7 +136,7 @@ public sealed partial class Quotes : DependencyObject
                 return;
             }
             bool pictured = InChat ? message.QuotePictureVisibility == Visibility.Visible : message.QuotePicture is not null;
-            view.Show(pictured, message.QuotePicture, message.QuotePictureStretch, message.QuoteIconGlyph, message.QuotesRound);
+            view.Show(pictured, message.QuotePicture, message.QuotePictureStretch, message.QuoteIconGlyph, message.QuotesRound, message.QuotesOpened);
         }
 
         private void Colour()
@@ -184,6 +184,11 @@ internal sealed class QuoteView
     /// the top and bottom it stops when it grows.</summary>
     private const double BarRest = 18, BarInset = 7;
     private const double MarkSize = 17;
+
+    /// <summary>The ring of the view once mark in eight dashes, in the units
+    /// and the place of KindShapes'.</summary>
+    private const string OpenedRing = "F1M968,-1664 C1086,-1685 1208,-1685 1326,-1664 C1365,-1657 1392,-1619 1385,-1579 C1377,-1539 1339,-1513 1300,-1520 C1199,-1539 1095,-1539 994,-1520 C955,-1513 917,-1539 909,-1579 C902,-1619 929,-1657 968,-1664 Z M1719,-1501 C1818,-1433 1904,-1347 1972,-1248 C1995,-1215 1987,-1170 1954,-1147 C1921,-1124 1875,-1132 1852,-1165 C1794,-1249 1720,-1323 1636,-1381 C1603,-1404 1595,-1450 1618,-1483 C1641,-1516 1686,-1524 1719,-1501 Z M2135,-855 C2156,-737 2156,-615 2135,-497 C2128,-458 2090,-431 2050,-438 C2010,-446 1984,-484 1991,-523 C2010,-624 2010,-728 1991,-829 C1984,-868 2010,-906 2050,-914 C2090,-921 2128,-894 2135,-855 Z M1972,-104 C1904,-5 1818,81 1719,149 C1686,172 1641,164 1618,131 C1595,98 1603,52 1636,29 C1720,-29 1794,-103 1852,-187 C1875,-220 1921,-228 1954,-205 C1987,-182 1995,-137 1972,-104 Z M1326,312 C1208,333 1086,333 968,312 C929,305 902,267 909,227 C917,187 955,161 994,168 C1095,187 1199,187 1300,168 C1339,161 1377,187 1385,227 C1392,267 1365,305 1326,312 Z M575,149 C476,81 390,-5 322,-104 C299,-137 307,-182 340,-205 C373,-228 419,-220 442,-187 C500,-103 574,-29 658,29 C691,52 699,98 676,131 C653,164 608,172 575,149 Z M159,-497 C138,-615 138,-737 159,-855 C166,-894 204,-921 244,-914 C284,-906 310,-868 303,-829 C284,-728 284,-624 303,-523 C310,-484 284,-446 244,-438 C204,-431 166,-458 159,-497 Z M322,-1248 C390,-1347 476,-1433 575,-1501 C608,-1524 653,-1516 676,-1483 C699,-1450 691,-1404 658,-1381 C574,-1323 500,-1249 442,-1165 C419,-1132 373,-1124 340,-1147 C307,-1170 299,-1215 322,-1248 Z";
+
     private const double RoundOver = 1.06;
 
     private readonly Border _ground;
@@ -350,7 +355,9 @@ internal sealed class QuoteView
     /// <param name="round">Of a round video message: the picture is one too.
     /// It is a square with the circle in it from edge to edge and black
     /// around, so it is a little larger than its place: no dark rim is left.</param>
-    public void Show(bool pictured, ImageSource? picture, Stretch stretch, string glyph, bool round = false)
+    /// <param name="opened">Of a view once message already opened: its mark is
+    /// the ring in dashes, as on its own card.</param>
+    public void Show(bool pictured, ImageSource? picture, Stretch stretch, string glyph, bool round = false, bool opened = false)
     {
         _photos.Visibility = Visibility.Collapsed;
         _picture.Visibility = pictured ? Visibility.Visible : Visibility.Collapsed;
@@ -360,10 +367,11 @@ internal sealed class QuoteView
         {
             drawn.RelativeTransform = new ScaleTransform { CenterX = 0.5, CenterY = 0.5, ScaleX = RoundOver, ScaleY = RoundOver };
         }
-        if (!pictured && glyph.Length > 0 && glyph != _markOf)
+        string mark = opened ? OpenedRing : glyph;
+        if (!pictured && glyph.Length > 0 && mark != _markOf)
         {
-            _markOf = glyph;
-            var shape = Ui.ShapeOf(KindShapes.Of(glyph));
+            _markOf = mark;
+            var shape = Ui.ShapeOf(opened ? OpenedRing : KindShapes.Of(glyph));
             _markShape.Data = shape;
             _markShape.Width = shape.Bounds.Width * MarkSize / KindShapes.Em;
             _markShape.Height = shape.Bounds.Height * MarkSize / KindShapes.Em;

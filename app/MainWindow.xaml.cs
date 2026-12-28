@@ -471,19 +471,26 @@ public sealed partial class MainWindow : Window
             {
                 string heardChat = json.GetProperty("chat").GetString() ?? "";
                 var heardIds = json.GetProperty("ids").EnumerateArray().Select(id => id.GetString() ?? "").ToHashSet();
-                foreach (MessageItem message in AllChatMessages().Where(item => item.Chat == heardChat && heardIds.Contains(item.Id))
-                    .Concat(heardIds.SelectMany(id => ThreadCopies(heardChat, id))))
+                // In the chat, in a thread beside it, and in the chat kept to
+                // come back to: the message, and what answers it.
+                IEnumerable<MessageItem> shown = AllChatMessages().Where(item => item.Chat == heardChat);
+                if (heardChat == _threadChat)
                 {
-                    message.Heard = true;
+                    shown = shown.Concat(_threadItems);
                 }
                 if (_keptChats.TryGetValue(heardChat, out KeptChat? keptHeard))
                 {
-                    foreach (MessageItem message in keptHeard.Messages)
+                    shown = shown.Concat(keptHeard.Messages);
+                }
+                foreach (MessageItem message in shown)
+                {
+                    if (heardIds.Contains(message.Id))
                     {
-                        if (heardIds.Contains(message.Id))
-                        {
-                            message.Heard = true;
-                        }
+                        message.Heard = true;
+                    }
+                    if (heardIds.Contains(message.QuoteId))
+                    {
+                        message.QuoteOpened();
                     }
                 }
                 break;
@@ -2634,7 +2641,7 @@ public sealed partial class MainWindow : Window
         (string glyph, string line) = message.SummaryLine;
         view.Say(author, line);
         bool pictured = (message.IsPicture || message.IsVideo || message.HasLinkPreview) && !message.IsViewOnce && message.Picture is not null;
-        view.Show(pictured, message.Picture, message.IsSticker ? Stretch.Uniform : Stretch.UniformToFill, glyph, message.IsRound);
+        view.Show(pictured, message.Picture, message.IsSticker ? Stretch.Uniform : Stretch.UniformToFill, glyph, message.IsRound, message.IsViewOnce && message.Heard);
     }
 
     /// <summary>Out over the text box, the chat moving up with it; at once

@@ -478,6 +478,12 @@ pub struct Message {
     /// available in the archive.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub quote_media_path: String,
+    /// A quoted voice message's length in seconds, and whether a quoted view
+    /// once message was opened (`heard`, of that one). Sent only when set.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub quote_duration: u32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub quote_opened: bool,
     /// The album a photo or video came in (WhatsApp's id for it): the
     /// interface shows those of one together. Empty for none.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -672,6 +678,19 @@ pub const SENT: u8 = 1;
 pub const DELIVERED: u8 = 2;
 pub const READ: u8 = 3;
 
+/// What a reply shows of the message it answers, as the archive has that.
+#[derive(Debug, Default, PartialEq)]
+pub struct QuotePreview {
+    pub kind: String,
+    pub thumb: Vec<u8>,
+    /// A photo's or sticker's file.
+    pub media_path: String,
+    /// A voice message's length, in seconds.
+    pub duration: u32,
+    /// A view once message, opened.
+    pub opened: bool,
+}
+
 /// A photo of an album, small in the quote of an answer to it.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct QuotePhoto {
@@ -845,7 +864,9 @@ const SHOWN_COLUMNS: &str = "m.id, m.chat, m.sender,
     END,
     (SELECT COUNT(*) FROM messages r
      WHERE r.chat = m.chat AND r.quote_id = m.id AND r.quote_id <> ''),
-    m.album, m.quote_album";
+    m.album, m.quote_album,
+    CASE WHEN q.kind = 'audio' THEN COALESCE(q.duration, 0) ELSE 0 END,
+    COALESCE(q.kind = 'view_once' AND q.heard = 1, 0)";
 
 /// The columns read from `messages` for `SHOWN_COLUMNS`.
 /// Only what is shown: not the encoded message or its media
@@ -910,6 +931,8 @@ fn shown_message(row: &rusqlite::Row) -> rusqlite::Result<Message> {
         quote_kind: row.get(29)?,
         quote_thumb: row.get(30)?,
         quote_media_path: row.get(31)?,
+        quote_duration: row.get(35)?,
+        quote_opened: row.get(36)?,
         proto: Vec::new(),
         reactions: Vec::new(),
         sender_saved: false,
@@ -3024,9 +3047,9 @@ impl Store {
         Ok(marked)
     }
 
-    /// Kind, thumbnail bytes, and local image/sticker path of an archived
-    /// message being replied to (never leaking audio waveforms or view-once).
-    pub fn quote_preview(&self, chat: &str, id: &str) -> Option<(String, Vec<u8>, String)> {
+    /// What a reply shows of an archived message (never leaking audio
+    /// waveforms or view-once).
+    pub fn quote_preview(&self, chat: &str, id: &str) -> Option<QuotePreview> {
         self.db
             .prepare_cached(
                 "SELECT
@@ -3043,13 +3066,21 @@ impl Store {
                     CASE
                         WHEN kind IN ('image', 'sticker') THEN COALESCE(media_path, '')
                         ELSE ''
-                    END
+                    END,
+                    CASE WHEN kind = 'audio' THEN duration ELSE 0 END,
+                    kind = 'view_once' AND heard = 1
                  FROM messages
                  WHERE chat = ?1 AND id = ?2 AND kind NOT IN ('revoked', 'waiting')",
             )
             .and_then(|mut stmt| {
                 stmt.query_row(params![chat, id], |row| {
-                    Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+                    Ok(QuotePreview {
+                        kind: row.get(0)?,
+                        thumb: row.get(1)?,
+                        media_path: row.get(2)?,
+                        duration: row.get(3)?,
+                        opened: row.get(4)?,
+                    })
                 })
                 .optional()
             })
@@ -8925,6 +8956,7 @@ mod tests {
                 kind: "audio".into(),
                 text: "🎤 Voice message".into(),
                 thumb: vec![1, 2, 3, 4],
+                duration: 12,
                 ..Message::default()
             })
             .unwrap();
@@ -9018,16 +9050,38 @@ mod tests {
 
         assert_eq!(
             store.quote_preview("1@g.us", "img1"),
-            Some((
-                "image".to_owned(),
-                vec![10, 20, 30],
-                "C:/media/img1.jpg".to_owned()
-            ))
+            Some(QuotePreview {
+                kind: "image".to_owned(),
+                thumb: vec![10, 20, 30],
+                media_path: "C:/media/img1.jpg".to_owned(),
+                ..QuotePreview::default()
+            })
         );
         assert_eq!(
             store.quote_preview("1@g.us", "aud1"),
-            Some(("audio".to_owned(), Vec::new(), String::new()))
+            Some(QuotePreview {
+                kind: "audio".to_owned(),
+                duration: 12,
+                ..QuotePreview::default()
+            })
         );
+
+        // The voice message's length is with its quote; the view once one's
+        // says it was opened only once it was.
+        assert_eq!((r1.quote_duration, r2.quote_duration), (0, 12));
+        assert!(!r3.quote_opened);
+        store
+            .set_heard("1@g.us", &["vo1".to_owned(), "aud1".to_owned()])
+            .unwrap();
+        let messages = store.messages("1@g.us", 20).unwrap();
+        let opened: Vec<&str> = messages
+            .iter()
+            .filter(|message| message.quote_opened)
+            .map(|message| message.id.as_str())
+            .collect();
+        assert_eq!(opened, ["r3"]);
+        assert!(store.quote_preview("1@g.us", "vo1").unwrap().opened);
+        assert!(!store.quote_preview("1@g.us", "aud1").unwrap().opened);
     }
 
     #[test]

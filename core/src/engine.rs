@@ -3868,6 +3868,13 @@ impl Engine {
                 message.quote_kind = kind;
                 message.quote_thumb = thumb;
             }
+            // A voice message the archive doesn't have: as the reply says it.
+            if message.quote_kind == "audio"
+                && message.quote_duration == 0
+                && let Ok(Some(original)) = self.store.original(chat, &message.id)
+            {
+                message.quote_duration = content::quoted_length_from_proto(&original.proto);
+            }
             self.show_album_quoted(message);
             if let Some(given) = reactions.remove(&message.id) {
                 message.reactions = self.shown_reactions(given);
@@ -6593,18 +6600,21 @@ impl Engine {
             message.quote_album = std::mem::replace(&mut message.quote_id, photo);
         }
         if !message.quote_id.is_empty()
-            && let Some((kind, thumb, media_path)) =
-                self.store.quote_preview(&message.chat, &message.quote_id)
+            && let Some(quoted) = self.store.quote_preview(&message.chat, &message.quote_id)
         {
             if message.quote_kind.is_empty() {
-                message.quote_kind = kind;
+                message.quote_kind = quoted.kind;
             }
-            if message.quote_thumb.is_empty() && !thumb.is_empty() {
-                message.quote_thumb = thumb;
+            if message.quote_thumb.is_empty() && !quoted.thumb.is_empty() {
+                message.quote_thumb = quoted.thumb;
             }
-            if message.quote_media_path.is_empty() && !media_path.is_empty() {
-                message.quote_media_path = media_path;
+            if message.quote_media_path.is_empty() && !quoted.media_path.is_empty() {
+                message.quote_media_path = quoted.media_path;
             }
+            if quoted.duration > 0 {
+                message.quote_duration = quoted.duration;
+            }
+            message.quote_opened = quoted.opened;
         }
         self.show_album_quoted(message);
     }

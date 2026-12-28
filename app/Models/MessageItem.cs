@@ -203,6 +203,19 @@ public sealed partial class MessageItem : INotifyPropertyChanged
     public string QuoteText { get; set; } = "";
     public string QuoteKind { get; set; } = "";
     public string QuoteIconGlyph { get; private set; } = "";
+
+    /// <summary>A view once message answered here was opened since: its mark
+    /// changes in the quote too.</summary>
+    public bool QuotesOpened { get; private set; }
+
+    public void QuoteOpened()
+    {
+        if (QuoteKind == "view_once" && !QuotesOpened)
+        {
+            QuotesOpened = true;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(QuotesOpened)));
+        }
+    }
     private ImageSource? _quotePicture;
     private string _quoteSourcePath = "";
     private string _quoteSourceThumb = "";
@@ -753,7 +766,7 @@ public sealed partial class MessageItem : INotifyPropertyChanged
         "sticker" => (KindGlyphs.Sticker, Strings.T("Sticker")),
         "view_once" => (KindGlyphs.ViewOnce, Strings.T("View once message")),
         "revoked" => (KindGlyphs.Deleted, RevokedText),
-        "audio" => (KindGlyphs.Voice, Strings.Line(Kind, FileName)),
+        "audio" => (KindGlyphs.Voice, Strings.Line(Kind, FileName) + (Duration > 0 ? " · " + DurationText : "")),
         "document" => (KindGlyphs.Document, FileName),
         _ when KindGlyphs.ForLabel(Kind, Text, FromMe) is { Length: > 0 } glyph => (glyph, KindGlyphs.StripLead(Strings.Line(Kind, Text))),
         _ => ("", Text),
@@ -2797,7 +2810,11 @@ public sealed partial class MessageItem : INotifyPropertyChanged
             item.IsTimerNotice = item.Text.Contains(" disappearing messages.", StringComparison.Ordinal);
             item.Text = Strings.Line(item.Kind, item.Text);
         }
-        item.ConfigureQuoteDisplay(json.GetProperty("quote_text").GetString() ?? "");
+        item.ConfigureQuoteDisplay(json.GetProperty("quote_text").GetString() ?? "", QuoteLength(json));
+        if (QuoteWasOpened(json))
+        {
+            item.QuoteOpened();
+        }
         if (json.TryGetProperty("reactions", out JsonElement reactions))
         {
             item.SetReactions(reactions);
@@ -2930,10 +2947,17 @@ public sealed partial class MessageItem : INotifyPropertyChanged
         return item;
     }
 
+    private static int QuoteLength(JsonElement json) =>
+        json.TryGetProperty("quote_duration", out JsonElement length) && length.TryGetInt32(out int seconds) ? seconds : 0;
+
+    private static bool QuoteWasOpened(JsonElement json) =>
+        json.TryGetProperty("quote_opened", out JsonElement opened) && opened.ValueKind == JsonValueKind.True;
+
     /// <summary>Splits a quoted media label into its line icon (KindGlyphs, the
     /// chat list's) and clean localized text (dropping the redundant "Photo "/"Video " prefix
     /// before captions, as WhatsApp does).</summary>
-    private void ConfigureQuoteDisplay(string raw)
+    /// <param name="length">A voice message's, in seconds; 0 when it isn't known.</param>
+    private void ConfigureQuoteDisplay(string raw, int length)
     {
         if (QuoteId.Length == 0)
         {
@@ -2988,7 +3012,7 @@ public sealed partial class MessageItem : INotifyPropertyChanged
         if (raw.StartsWith("\U0001F3A4 Voice message", StringComparison.Ordinal))
         {
             QuoteIconGlyph = KindGlyphs.Voice;
-            QuoteText = Strings.T("Voice message") + raw["\U0001F3A4 Voice message".Length..];
+            QuoteText = Strings.T("Voice message") + raw["\U0001F3A4 Voice message".Length..] + (length > 0 ? " · " + Format.Duration(length) : "");
             return;
         }
         if (raw.StartsWith("\U0001F4C4 ", StringComparison.Ordinal))
@@ -3120,6 +3144,10 @@ public sealed partial class MessageItem : INotifyPropertyChanged
         if (json.TryGetProperty("heard", out JsonElement heard) && heard.ValueKind == JsonValueKind.True)
         {
             Heard = true;
+        }
+        if (QuoteWasOpened(json))
+        {
+            QuoteOpened();
         }
         // Answered meanwhile.
         if (json.TryGetProperty("replies", out JsonElement replies) && replies.ValueKind == JsonValueKind.Number)

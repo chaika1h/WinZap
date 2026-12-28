@@ -67,6 +67,7 @@ pub(super) fn content(message: &wa::Message) -> Option<Message> {
                 let (kind, thumb) = quoted_media(quoted);
                 shown.quote_kind = kind;
                 shown.quote_thumb = thumb;
+                shown.quote_duration = quoted_length(quoted);
                 // One card of several answered: that one, not all of them.
                 if let Some((text, thumb)) =
                     super::shop::answered_card(message.get_base_message(), quoted)
@@ -178,6 +179,23 @@ pub(super) fn quoted_media(message: &wa::Message) -> (String, Vec<u8>) {
     (String::new(), Vec::new())
 }
 
+/// A quoted voice message's length in seconds; 0 for anything else, one to
+/// be heard once included.
+fn quoted_length(message: &wa::Message) -> u32 {
+    if let Some(inner) = wrapped(message) {
+        return quoted_length(inner);
+    }
+    if is_view_once(message) {
+        return 0;
+    }
+    message
+        .get_base_message()
+        .audio_message
+        .as_option()
+        .and_then(|audio| audio.seconds)
+        .unwrap_or(0)
+}
+
 /// The small picture of a product or an order.
 fn card_picture(base: &wa::Message) -> Vec<u8> {
     super::shop::Shown::picture(base)
@@ -198,6 +216,18 @@ pub(super) fn quoted_media_from_proto(proto: &[u8]) -> Option<(String, Vec<u8>)>
     let quoted = inner.context_info()?.quoted_message.as_option()?;
     let (kind, thumb) = quoted_media(quoted);
     (!kind.is_empty() || !thumb.is_empty()).then_some((kind, thumb))
+}
+
+/// `quoted_length` from a reply's encoded `proto`.
+pub(super) fn quoted_length_from_proto(proto: &[u8]) -> u32 {
+    let Ok(message) = wa::Message::decode_from_slice(proto) else {
+        return 0;
+    };
+    let inner = wrapped(&message).unwrap_or(&message);
+    inner
+        .context_info()
+        .and_then(|context| context.quoted_message.as_option())
+        .map_or(0, quoted_length)
 }
 
 /// The message to quote or forward: as WhatsApp sent it when the archive
@@ -1918,6 +1948,23 @@ mod tests {
         let vo_shown = content(&vo_reply).unwrap();
         assert_eq!(vo_shown.quote_kind, "view_once");
         assert!(vo_shown.quote_thumb.is_empty());
+
+        // A reply to a voice message says how long that is, one to be heard
+        // once doesn't.
+        for (once, length) in [(false, 12), (true, 0)] {
+            let mut voice = wa::message::AudioMessage::default();
+            voice.seconds = Some(12);
+            voice.view_once = Some(once);
+            let mut quoted = wa::Message::default();
+            quoted.audio_message = MessageField::some(voice);
+            let mut context = wa::ContextInfo::default();
+            context.stanza_id = Some("m3".into());
+            context.quoted_message = MessageField::some(quoted);
+            let shown = content(&wa::Message::text_with_context("ok", context)).unwrap();
+            assert_eq!(shown.quote_duration, length);
+            assert_eq!(quoted_length_from_proto(&shown.proto), length);
+        }
+        assert_eq!(quoted_length_from_proto(&[1, 2, 3]), 0);
     }
 
     /// An album of so many photos and videos, answered with a text.
