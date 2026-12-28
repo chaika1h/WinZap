@@ -36,7 +36,8 @@ internal static class FileNames
         }
         try
         {
-            return Strict.GetString(Dos.GetBytes(name)).Normalize(NormalizationForm.FormC);
+            // Again: such a mark may have been among the box-drawing letters.
+            return Bare(Strict.GetString(Dos.GetBytes(name)).Normalize(NormalizationForm.FormC));
         }
         catch (Exception)
         {
