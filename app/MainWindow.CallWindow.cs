@@ -355,6 +355,7 @@ public sealed partial class MainWindow
             {
                 _callWindow = null;
                 StopTone();
+                PauseAfterCall();
             }
         };
         _callWindow = window;
@@ -428,6 +429,7 @@ public sealed partial class MainWindow
             {
                 PlayTone("ended");
             }
+            PauseAfterCall();
             return;
         }
         bool handRaised = json.TryGetProperty("hand_raised", out JsonElement hr) && hr.GetBoolean();

@@ -68,6 +68,16 @@ public sealed partial class MainWindow
         UpdateDndUi();
     }
 
+    /// <summary>A call ended that was let go on with: the pause begins.</summary>
+    private void PauseAfterCall()
+    {
+        if (_settings.DndMode && _callWindow is null or { Ended: true })
+        {
+            _networkReconnectTimer?.Stop();
+            Engine.Suspend();
+        }
+    }
+
     private void Dnd_Click(object sender, RoutedEventArgs e) => ToggleDndMode();
 
     private void ToggleDndMode() => SetDndMode(!_settings.DndMode);
@@ -86,6 +96,17 @@ public sealed partial class MainWindow
         if (enabled)
         {
             _networkReconnectTimer?.Stop();
+            if (_callWindow is { Ended: false, Ringing: true } ringing)
+            {
+                // Without a connection nobody would say that they gave up.
+                StopTone();
+                ringing.Dismiss();
+            }
+            if (_callWindow is { Ended: false })
+            {
+                // One being spoken in goes on, and the connection with it.
+                return;
+            }
             Engine.Suspend();
             if (AppWindow is not null && AppWindow.IsVisible)
             {
