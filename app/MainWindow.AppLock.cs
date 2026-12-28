@@ -551,7 +551,7 @@ public sealed partial class MainWindow
         body.Children.Add(warns);
         Step("");
         dialog = HeadedDialog.Make(Content.XamlRoot, Strings.T("Create a PIN"), body, 390);
-        dialog.Opened += (_, _) => entry.Focus();
+        entry.FocusIn(dialog);
         await HeadedDialog.AskAsync(dialog);
         if (chosen.Length == 0)
         {
@@ -595,7 +595,7 @@ public sealed partial class MainWindow
             dialog?.Hide();
         }, out LockEntry entry);
         dialog = HeadedDialog.Make(Content.XamlRoot, title, form, 390);
-        dialog.Opened += (_, _) => entry.Focus();
+        entry.FocusIn(dialog);
         await HeadedDialog.AskAsync(dialog);
         return given;
     }

@@ -31,6 +31,20 @@ internal abstract class LockEntry
 
     public void Focus() => Box.Focus(FocusState.Programmatic);
 
+    /// <summary>The keyboard is its own as a window opens; asked for again a
+    /// moment later, when the window gave it to its first button instead.</summary>
+    public void FocusIn(ContentDialog dialog) => dialog.Opened += (_, _) =>
+    {
+        Focus();
+        dialog.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            if (Box.FocusState == FocusState.Unfocused)
+            {
+                Focus();
+            }
+        });
+    };
+
     /// <summary>Nothing can be typed for now.</summary>
     public virtual void Hold(bool on) => Held = on;
 
@@ -68,12 +82,13 @@ internal sealed class PinEntry : LockEntry
         Box.MaxLength = Digits;
         Box.Opacity = 0;
         Box.MinHeight = 0;
-        // Clicked, it would put its caret between the digits.
-        Box.IsHitTestVisible = false;
         Box.InputScope = new InputScope { Names = { new InputScopeName(InputScopeNameValue.NumericPin) } };
         AutomationProperties.SetName(Box, "PIN");
         _view.Children.Add(Box);
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = cell / 5 };
+        // All over the box: clicked, that would put its caret between the
+        // digits. (Not made one that can't be clicked: it then has the
+        // keyboard, and takes nothing typed.)
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = cell / 5, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
         for (int at = 0; at < Digits; at++)
         {
             var dot = new Ellipse
