@@ -1071,7 +1071,9 @@ impl AppState {
                                 right: card_rect.right - 14.0,
                                 bottom: r3.bottom + folder_body_h - 12.0,
                             };
-                            let browse_w = 88.0f32;
+                            // As its word needs, about eight to a letter.
+                            let letters = self.strings.browse.chars().count() as f32;
+                            let browse_w = (letters * 8.0 + 20.0).max(88.0);
                             let path_rect = D2D_RECT_F {
                                 left: fb.left,
                                 top: fb.top + 4.0,

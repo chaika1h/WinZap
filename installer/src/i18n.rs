@@ -128,7 +128,7 @@ const DE: Strings = Strings {
     launch_btn: "WinZap starten",
     close_btn: "Schließen",
     keep_data: "Chats und Einstellungen behalten",
-    keep_data_desc: "Nachrichten, Medien und die Verknüpfung für später aufheben",
+    keep_data_desc: "Nachrichten, Medien und Verknüpfung für später aufheben",
     status_closing: "WinZap wird geschlossen…",
     status_extracting: "Dateien werden installiert…",
     status_finishing: "Verknüpfungen werden erstellt…",
