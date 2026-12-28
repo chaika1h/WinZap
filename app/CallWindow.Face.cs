@@ -35,6 +35,14 @@ internal sealed partial class CallWindow
     };
 
     private PersonPicture _picture = null!;
+    /// <summary>Round the photo, which grows by a transform: WinUI refuses an
+    /// element both that and a transition, and the call had no window.</summary>
+    private readonly Grid _pictureShade = new()
+    {
+        HorizontalAlignment = HorizontalAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Center,
+        OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(Motion.Slow) },
+    };
     private PersonPicture _compactPicture = null!;
     private readonly List<Ellipse> _ripples = new();
     private readonly List<(Ellipse Ring, float Reach)> _levels = new();
@@ -56,7 +64,6 @@ internal sealed partial class CallWindow
         _picture = Faces.Make(peer, name, FaceSize, picture, group);
         _picture.RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5);
         _picture.RenderTransform = new ScaleTransform();
-        _picture.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(Motion.Slow) };
         var face = new Grid { HorizontalAlignment = HorizontalAlignment.Center };
         for (int at = 0; at < 2; at++)
         {
@@ -65,7 +72,8 @@ internal sealed partial class CallWindow
             face.Children.Add(ripple);
         }
         AddLevels(face);
-        face.Children.Add(_picture);
+        _pictureShade.Children.Add(_picture);
+        face.Children.Add(_pictureShade);
         SizeFace(incoming ? RingFaceSize : FaceSize);
 
         _name = new TextBlock
@@ -288,7 +296,7 @@ internal sealed partial class CallWindow
         Ripple(false);
         ShowLevel(0);
         ShowHush(false);
-        _picture.Opacity = 0.5;
+        _pictureShade.Opacity = 0.5;
         Motion.Scale(_picture, 0.94, still: false);
     }
 
