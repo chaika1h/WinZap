@@ -35,6 +35,9 @@ internal interface IPdfHost
     /// <summary>The file in its own app.</summary>
     void OpenElsewhere(string path);
 
+    /// <summary>WinZap is locked: what is open under it is neither seen nor used.</summary>
+    bool Locked { get; }
+
     /// <summary>It came over the window, or leaves it (<see cref="PdfReader.IsOpen"/>).</summary>
     void CoverChanged(int fadeMs);
 
@@ -553,18 +556,32 @@ internal sealed partial class PdfReader(IPdfHost host)
         _pdfOpen = true;
         _pdfViewer!.IsHitTestVisible = true;
         _pdfViewer.Visibility = Visibility.Visible;
-        _pdfViewer.Opacity = 0;
+        _pdfViewer.Opacity = 1;
         host.CoverChanged(fadeMs: 160);
-        var scale = new ScaleTransform { ScaleX = 0.96, ScaleY = 0.96 };
+        var scale = new ScaleTransform();
         _pdfStage.RenderTransformOrigin = new Point(0.5, 0.5);
         _pdfStage.RenderTransform = scale;
         var storyboard = new Storyboard();
-        AddAnimation(storyboard, _pdfViewer, "Opacity", 0, 1, 220);
+        storyboard.Children.Add(Motion.Tween(_pdfViewer, "Opacity", 0, 1, Motion.Fast, Motion.DecelerateMin));
         AddAnimation(storyboard, _pdfStage, "(UIElement.RenderTransform).(ScaleTransform.ScaleX)", 0.96, 1, 220);
         AddAnimation(storyboard, _pdfStage, "(UIElement.RenderTransform).(ScaleTransform.ScaleY)", 0.96, 1, 220);
-        storyboard.Begin();
+        Motion.Play(_pdfViewer, storyboard);
         _pdfScroll.Focus(FocusState.Programmatic);
         LoadPdf(password: null);
+    }
+
+    /// <summary>Not seen while WinZap is locked; there again, where it was
+    /// read to, once it isn't.</summary>
+    public void Hide(bool hidden)
+    {
+        if (!_pdfOpen || _pdfViewer is null)
+        {
+            return;
+        }
+        StopPdfGlide();
+        Motion.Cancel(_pdfViewer);
+        _pdfViewer.Opacity = hidden ? 0 : 1;
+        _pdfViewer.IsHitTestVisible = !hidden;
     }
 
     private string PdfSender(MessageItem? message) => message is null ? ""
@@ -757,9 +774,7 @@ internal sealed partial class PdfReader(IPdfHost host)
         Grid viewer = _pdfViewer;
         viewer.IsHitTestVisible = false;
         host.CoverChanged(fadeMs: 150);
-        var storyboard = new Storyboard();
-        AddAnimation(storyboard, viewer, "Opacity", viewer.Opacity, 0, 150);
-        storyboard.Completed += (_, _) =>
+        Motion.Fade(viewer, 0, Motion.Fast, Motion.DecelerateMin, () =>
         {
             if (_pdfOpen)
             {
@@ -770,8 +785,7 @@ internal sealed partial class PdfReader(IPdfHost host)
             _pdfSearchBox.Text = "";
             _pdfSearchBar.Visibility = Visibility.Collapsed;
             _pdfSearchButton.Visibility = Visibility.Visible;
-        };
-        storyboard.Begin();
+        });
         if (_pdfBackToMedia)
         {
             _pdfBackToMedia = false;

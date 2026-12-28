@@ -17,6 +17,12 @@ public sealed partial class MainWindow : IPdfHost
     /// <summary>A document opened: a PDF here, anything else in its own app.</summary>
     private void OpenDocumentFile(string path, MessageItem? message)
     {
+        // Its download ended with WinZap locked: not over the lock.
+        if (_locked)
+        {
+            _whenUnlocked = () => OpenDocumentFile(path, message);
+            return;
+        }
         if (PdfReader.IsPdf(path))
         {
             _pdfReader ??= new PdfReader(this);
@@ -35,6 +41,8 @@ public sealed partial class MainWindow : IPdfHost
     ImageSource? IPdfHost.MyPicture => _meAvatar.ProfilePicture;
 
     string IPdfHost.MyId => _me;
+
+    bool IPdfHost.Locked => _locked;
 
     void IPdfHost.GoToMessage(MessageItem message)
     {

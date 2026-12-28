@@ -201,11 +201,12 @@ public sealed partial class MainWindow
         _pictureLoading.IsActive = small is null;
         _pictureView!.IsHitTestVisible = true;
         _pictureView.Visibility = Visibility.Visible;
+        _pictureView.Opacity = 1;
         SyncMicaOverlayBackdrop(fadeMs: 150);
 
         // In as Fluent opens things: a quick fade, the picture growing into place.
         var storyboard = new Storyboard();
-        AddAnimation(storyboard, _pictureView, "Opacity", 0, 1, 200);
+        storyboard.Children.Add(Motion.Tween(_pictureView, "Opacity", 0, 1, Motion.Fast, Motion.DecelerateMin));
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
         foreach (string axis in new[] { "ScaleX", "ScaleY" })
         {
@@ -214,7 +215,7 @@ public sealed partial class MainWindow
             Storyboard.SetTargetProperty(grow, $"(UIElement.RenderTransform).(ScaleTransform.{axis})");
             storyboard.Children.Add(grow);
         }
-        storyboard.Begin();
+        Motion.Play(_pictureView, storyboard);
         Engine.GetFullPicture(id);
     }
 
@@ -395,16 +396,13 @@ public sealed partial class MainWindow
         _pictureLoading.IsActive = false;
         view.IsHitTestVisible = false;
         SyncMicaOverlayBackdrop(fadeMs: 150);
-        var storyboard = new Storyboard();
-        AddAnimation(storyboard, view, "Opacity", view.Opacity, 0, 150);
-        storyboard.Completed += (_, _) =>
+        Motion.Fade(view, 0, Motion.Fast, Motion.DecelerateMin, () =>
         {
             if (!_pictureViewOpen)
             {
                 view.Visibility = Visibility.Collapsed;
             }
-        };
-        storyboard.Begin();
+        });
         ScheduleComposerFocusRestore();
     }
 

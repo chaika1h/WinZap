@@ -42,7 +42,7 @@ internal sealed partial class PdfReader
 
     private void PdfScrollKey(object sender, KeyRoutedEventArgs args)
     {
-        if (args.Handled || !_pdfOpen || _pdfViews.Count == 0 || args.OriginalSource is PasswordBox || PdfKeyHeld(VirtualKey.Menu))
+        if (args.Handled || !_pdfOpen || host.Locked || _pdfViews.Count == 0 || args.OriginalSource is PasswordBox || PdfKeyHeld(VirtualKey.Menu))
         {
             return;
         }

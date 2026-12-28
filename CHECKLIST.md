@@ -94,6 +94,7 @@ Run through this 2-minute check on Windows before installing or tagging a releas
 ## 6. Connectivity, Sleep/Wake & Privacy
 - [ ] Put PC to sleep (or disconnect/reconnect Wi-Fi) and wake: WinZap reconnects promptly without getting stuck on "Reconnecting…".
 - [ ] Verify App Lock (if enabled) locks and unlocks cleanly.
+- [ ] Lock WinZap with a PDF, a photo, a profile picture and a sticker's card open, each in turn: nothing of it is seen round the lock, and `Page Down` turns no page. Unlocked, the PDF is where it was read to. A document whose download ends while it is locked opens after it is unlocked.
 - [ ] **Settings › Storage and backup**: delete the media of a chat, and of one file; the messages stay, and the file can be downloaded again.
 
 ## 7. Settings

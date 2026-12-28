@@ -104,6 +104,8 @@ public sealed partial class MainWindow
         _locked = true;
         HoldRecording();
         CloseWhatIsOver();
+        DropStickerCard();
+        _pdfReader?.Hide(true);
         // What they said is on Windows' own list, and who wrote in the
         // taskbar's.
         Notifier.ClearMessages();
@@ -157,6 +159,7 @@ public sealed partial class MainWindow
             _lockScreen.Visibility = Visibility.Collapsed;
         }
         LayOutSettings();
+        _pdfReader?.Hide(false);
         SyncMicaOverlayBackdrop();
         CheckDueReminders();
         ScheduleJumpListRefresh();
