@@ -1,0 +1,28 @@
+name: A sentence that sounds wrong
+description: WinZap says something oddly in your language
+title: "Translation: "
+body:
+  - type: dropdown
+    id: language
+    attributes:
+      label: Language
+      options: [English, French, German, Portuguese (Brazil), Spanish, Turkish]
+    validations:
+      required: true
+  - type: input
+    id: now
+    attributes:
+      label: What it says now
+    validations:
+      required: true
+  - type: input
+    id: better
+    attributes:
+      label: What it should say
+    validations:
+      required: true
+  - type: textarea
+    id: where
+    attributes:
+      label: Where you saw it
+      description: The page or the button is enough. In a picture, everyone can read your chats and names.

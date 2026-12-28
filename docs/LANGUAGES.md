@@ -39,7 +39,7 @@ The groups' notices ("Ada added Bora") are in the table with everything else. Th
 
 - [ ] `installer/src/i18n.rs`: its words, and the number Windows has for the language in `detect` (one country's by the whole number, before the others).
 - [ ] `docs/releases/<version>.it.md` with each release from then on. The build takes it by its name, and WinZap shows it when it offers the update.
-- [ ] The README, where it names the languages.
+- [ ] The README, where it names the languages, and the list in `.github/ISSUE_TEMPLATE/translation.yml`, where people say what sounds wrong.
 
 Turning voice messages into text is another matter: each language there is a model of its own to download (`VoiceTranscriber.cs`), and a new one is the owner's decision.
 

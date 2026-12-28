@@ -182,7 +182,7 @@ gh attestation verify WinZap-Setup-0.16.2.exe --repo chaika1h/WinZap
 
 ## Contributing
 
-Found something wrong? [Open an issue](https://github.com/chaika1h/WinZap/issues): what you did, what happened, what you expected, and the versions of WinZap and Windows. If it crashed, add the end of `crash.log` or `engine-crash.log` (**Settings › About WinZap › Open the data folder**).
+A sentence that sounds wrong in your language? [Say how it should be](https://github.com/chaika1h/WinZap/issues/new?template=translation.yml). Something else wrong? [Open an issue](https://github.com/chaika1h/WinZap/issues): what you did, what happened, what you expected, and the versions of WinZap and Windows. If it crashed, add the end of `crash.log` or `engine-crash.log` (**Settings › About WinZap › Open the data folder**).
 
 > [!WARNING]
 > Issues are public. Cover names, numbers, photos and messages in screenshots, and read a log before you paste it.
