@@ -26,7 +26,7 @@ public sealed partial class MainWindow
         ("⏰", Strings.T("Slow to reply")),
         ("🤣", Strings.T("With friends")),
         ("✈️", Strings.T("Traveling")),
-        ("🔥", "Excited!"),
+        ("🔥", Strings.T("Excited!")),
     ];
 
     /// <summary>How long it can last: label, seconds (0: until changed).</summary>
