@@ -202,6 +202,7 @@ public sealed partial class MainWindow
     /// <summary>A message to share, with no number: a chat is picked for it.</summary>
     private async Task ShareLinkTextAsync(string text)
     {
+        await HeadedDialog.NoneOpenAsync();
         if (await PickChatAsync(Strings.T("Send message"), Format.OneLine(text)) is PersonRow chosen)
         {
             OpenChatById(chosen.Id, chosen.Name);
@@ -239,6 +240,7 @@ public sealed partial class MainWindow
     /// description, and Join.</summary>
     private async Task AskJoinAsync(string code, string id, string name, uint size, string description)
     {
+        await HeadedDialog.NoneOpenAsync();
         var body = new StackPanel { Spacing = 8, HorizontalAlignment = HorizontalAlignment.Stretch };
         PersonPicture picture = Picture(id, name, true, 88);
         picture.HorizontalAlignment = HorizontalAlignment.Center;

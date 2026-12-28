@@ -20,7 +20,7 @@ public sealed partial class MainWindow
         {
             return;
         }
-        if (_allChats.Count == 0)
+        if (_allChats.Count == 0 || _locked)
         {
             _sendFilesWaiting = paths;
             return;
@@ -31,7 +31,7 @@ public sealed partial class MainWindow
 
     private void RetryWaitingSendFiles()
     {
-        if (_sendFilesWaiting is string[] files && _allChats.Count > 0)
+        if (_sendFilesWaiting is string[] files && _allChats.Count > 0 && !_locked)
         {
             _sendFilesWaiting = null;
             DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => _ = ShowSendToChatPickerAsync(files));
@@ -52,6 +52,7 @@ public sealed partial class MainWindow
         _sendToPickerOpen = true;
         try
         {
+            await HeadedDialog.NoneOpenAsync();
             string names = string.Join(", ", existing.Take(3).Select(Path.GetFileName))
                 + (existing.Length > 3 ? "…" : "");
             string summary = existing.Length == 1

@@ -67,6 +67,33 @@ internal static class HeadedDialog
     /// its own ShowAsync.</summary>
     public static async Task<ContentDialogResult> AskAsync(ContentDialog dialog)
     {
+        var open = new TaskCompletionSource();
+        _open = open.Task;
+        try
+        {
+            return await ShowAsync(dialog);
+        }
+        finally
+        {
+            open.SetResult();
+        }
+    }
+
+    private static Task _open = Task.CompletedTask;
+
+    /// <summary>Done when no dialog is open. For what comes from outside (a
+    /// link, files to send) and can't know: WinUI shows one at a time and
+    /// throws at the second, and what was asked for was lost.</summary>
+    public static async Task NoneOpenAsync()
+    {
+        while (!_open.IsCompleted)
+        {
+            await _open;
+        }
+    }
+
+    private static async Task<ContentDialogResult> ShowAsync(ContentDialog dialog)
+    {
         // The window's own veil in place of WinUI's (Veil.cs).
         Veil? veil = Veil.Of(dialog.XamlRoot);
         bool veiled = false;

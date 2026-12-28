@@ -239,6 +239,7 @@ public sealed partial class MainWindow
     private async Task AddToCallAsync()
     {
         ShowFromBackground();
+        await HeadedDialog.NoneOpenAsync();
         List<string>? people = await PickChatsAsync(Strings.T("Add to call"), AddWords, peopleOnly: true);
         if (people is { Count: > 0 })
         {

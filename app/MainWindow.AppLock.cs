@@ -169,6 +169,7 @@ public sealed partial class MainWindow
         _whenUnlocked = null;
         then?.Invoke();
         RetryWaitingLink();
+        RetryWaitingSendFiles();
         RetryPendingReminderJump();
     }
 
