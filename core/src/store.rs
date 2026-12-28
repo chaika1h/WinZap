@@ -293,8 +293,8 @@ pub fn searchable(text: &str) -> String {
 }
 
 /// A letter in lower case as the letter of a to z it is without its accent;
-/// any other as it is. Those the search index has without it too, but for the
-/// "ı" ([`fts_query`]).
+/// any other as it is. Those the search index has without it too, but for
+/// "ı", "ł", "đ" and "ø" ([`fts_query`]).
 fn without_accent(letter: char) -> char {
     if letter < '\u{00E0}' {
         return letter;
@@ -306,7 +306,7 @@ fn without_accent(letter: char) -> char {
         }
         'ḃ' | 'ḅ' | 'ḇ' => 'b',
         'ç' | 'ć' | 'ĉ' | 'ċ' | 'č' | 'ḉ' => 'c',
-        'ď' | 'ḋ' | 'ḍ' | 'ḏ' | 'ḑ' | 'ḓ' => 'd',
+        'ď' | 'đ' | 'ḋ' | 'ḍ' | 'ḏ' | 'ḑ' | 'ḓ' => 'd',
         'è' | 'é' | 'ê' | 'ë' | 'ē' | 'ĕ' | 'ė' | 'ę' | 'ě' | 'ȅ' | 'ȇ' | 'ȩ' | 'ḕ' | 'ḗ' | 'ḙ'
         | 'ḛ' | 'ḝ' | 'ẹ' | 'ẻ' | 'ẽ' | 'ế' | 'ề' | 'ể' | 'ễ' | 'ệ' => 'e',
         'ḟ' => 'f',
@@ -316,12 +316,12 @@ fn without_accent(letter: char) -> char {
         | 'ı' => 'i',
         'ĵ' | 'ǰ' => 'j',
         'ķ' | 'ǩ' | 'ḱ' | 'ḳ' | 'ḵ' => 'k',
-        'ĺ' | 'ļ' | 'ľ' | 'ḷ' | 'ḹ' | 'ḻ' | 'ḽ' => 'l',
+        'ĺ' | 'ļ' | 'ľ' | 'ł' | 'ḷ' | 'ḹ' | 'ḻ' | 'ḽ' => 'l',
         'ḿ' | 'ṁ' | 'ṃ' => 'm',
         'ñ' | 'ń' | 'ņ' | 'ň' | 'ǹ' | 'ṅ' | 'ṇ' | 'ṉ' | 'ṋ' => 'n',
         'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ō' | 'ŏ' | 'ő' | 'ơ' | 'ǒ' | 'ǫ' | 'ǭ' | 'ȍ' | 'ȏ' | 'ȫ'
         | 'ȭ' | 'ȯ' | 'ȱ' | 'ṍ' | 'ṏ' | 'ṑ' | 'ṓ' | 'ọ' | 'ỏ' | 'ố' | 'ồ' | 'ổ' | 'ỗ' | 'ộ'
-        | 'ớ' | 'ờ' | 'ở' | 'ỡ' | 'ợ' => 'o',
+        | 'ớ' | 'ờ' | 'ở' | 'ỡ' | 'ợ' | 'ø' => 'o',
         'ṕ' | 'ṗ' => 'p',
         'ŕ' | 'ŗ' | 'ř' | 'ȑ' | 'ȓ' | 'ṙ' | 'ṛ' | 'ṝ' | 'ṟ' => 'r',
         'ś' | 'ŝ' | 'ş' | 'š' | 'ș' | 'ṡ' | 'ṣ' | 'ṥ' | 'ṧ' | 'ṩ' => 's',
@@ -371,8 +371,9 @@ fn may_run_into(shown: &str, needle: &str) -> bool {
 
 /// The full-text query for the messages that may have `needle` (made
 /// [`searchable`], 3+ letters) in them. The index is without accents, but has
-/// the dotless "ı" as a letter of its own, so each three letters are asked for
-/// with both i's; whoever asks still checks the texts found.
+/// the dotless "ı" and those with a stroke as letters of their own, so each
+/// three letters are asked for with both; whoever asks still checks the texts
+/// found.
 fn fts_query(needle: &str) -> String {
     // Enough to leave few messages to check, however long the needle.
     const MOST: usize = 32;
@@ -384,6 +385,9 @@ fn fts_query(needle: &str) -> String {
         for letter in three {
             let ways: &[&str] = match letter {
                 'i' => &["i", "ı"],
+                'l' => &["l", "ł"],
+                'd' => &["d", "đ"],
+                'o' => &["o", "ø"],
                 '"' => &["\"\""],
                 other => &[&other.to_string()],
             };
@@ -8556,6 +8560,49 @@ mod tests {
         let msgs = store.messages("chatA@s.whatsapp.net", 10).unwrap();
         assert_eq!(msgs.len(), 3); // messages themselves remain intact!
         store.vacuum().unwrap();
+    }
+
+    #[test]
+    fn a_letter_with_a_stroke_is_found_without_it() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        for (id, text) in [
+            ("a", "Wczoraj byłem w Łodzi"),
+            ("b", "đường"),
+            ("c", "Smørrebrød"),
+            ("d", "bylem zapisany"),
+        ] {
+            store
+                .add_message(&Message {
+                    id: id.into(),
+                    chat: "905551112233@s.whatsapp.net".into(),
+                    ts: 10,
+                    kind: "text".into(),
+                    text: text.into(),
+                    ..Message::default()
+                })
+                .unwrap();
+        }
+        let found = |words: &str| {
+            let needle = searchable(words);
+            let mut ids: Vec<String> = store
+                .db
+                .prepare(
+                    "SELECT id FROM messages WHERE rowid IN
+                     (SELECT rowid FROM messages_fts WHERE messages_fts MATCH ?1)",
+                )
+                .unwrap()
+                .query_map([fts_query(&needle)], |row| row.get(0))
+                .unwrap()
+                .collect::<rusqlite::Result<_>>()
+                .unwrap();
+            ids.sort();
+            ids
+        };
+        assert_eq!(found("bylem"), ["a", "d"]);
+        assert_eq!(found("lodzi"), ["a"]);
+        assert_eq!(found("duong"), ["b"]);
+        assert_eq!(found("smorrebrod"), ["c"]);
+        assert_eq!(searchable("Łódź"), "lodz");
     }
 
     #[test]

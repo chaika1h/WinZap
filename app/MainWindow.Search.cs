@@ -114,6 +114,17 @@ public sealed partial class MainWindow
             // Half of an emoji, or plain ASCII: nothing to take off.
             return char.ToLowerInvariant(letter);
         }
+        switch (char.ToLowerInvariant(letter))
+        {
+            // Letters of their own to Unicode, not an l, a d and an o with a
+            // stroke; typed as those all the same.
+            case 'ł':
+                return 'l';
+            case 'đ':
+                return 'd';
+            case 'ø':
+                return 'o';
+        }
         string plain = char.ToString(char.ToLowerInvariant(letter)).Normalize(System.Text.NormalizationForm.FormD);
         return plain.Length > 0 && char.IsLetterOrDigit(plain[0]) ? plain[0] : char.ToLowerInvariant(letter);
     }
