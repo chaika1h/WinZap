@@ -839,6 +839,37 @@ mod tests {
     }
 
     #[test]
+    fn a_poll_and_an_event_disappear_with_the_rest() {
+        let (mut engine, _) = engine();
+        engine.store.touch_chat(CHAT, None, 10, 0).unwrap();
+        engine.store.set_ephemeral(CHAT, 86_400).unwrap();
+        for multiple in [false, true] {
+            let options = vec!["Yes".to_owned(), "No".to_owned()];
+            engine.send_poll(CHAT.into(), "Lunch?".into(), options, multiple);
+        }
+        let event = serde_json::json!({"chat": CHAT, "name": "Lunch", "start": 1_900_000_000});
+        engine.send_event(serde_json::from_value(event).unwrap());
+        let mut going: Vec<&Going> = engine.outbox.going.values().collect();
+        going.sort_by_key(|going| going.order);
+        let wires: Vec<&wa::Message> = going
+            .iter()
+            .map(|going| going.wire.as_deref().unwrap())
+            .collect();
+        let one = wires[0].poll_creation_message_v3.as_option().unwrap();
+        let many = wires[1].poll_creation_message.as_option().unwrap();
+        let event = wires[2].event_message.as_option().unwrap();
+        assert_eq!(one.selectable_options_count, Some(1));
+        assert_eq!(many.selectable_options_count, Some(0));
+        for context in [&one.context_info, &many.context_info, &event.context_info] {
+            assert_eq!(context.as_option().unwrap().expiration, Some(86_400));
+        }
+        for wire in &wires {
+            let context = wire.message_context_info.as_option().unwrap();
+            assert_eq!(context.message_secret.as_ref().map(Vec::len), Some(32));
+        }
+    }
+
+    #[test]
     fn an_unsent_one_stands_by_its_time() {
         let at = |id: &str, ts: i64| Message {
             id: id.into(),

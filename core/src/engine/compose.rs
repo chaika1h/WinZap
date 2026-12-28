@@ -864,12 +864,9 @@ impl Engine {
         options: Vec<String>,
         multiple: bool,
     ) {
-        let Some(client) = self.client.clone() else {
-            return self.error("Not connected to WhatsApp");
-        };
-        let Ok(to) = chat.parse::<Jid>() else {
+        if chat.parse::<Jid>().is_err() {
             return self.error("This chat has no usable WhatsApp ID");
-        };
+        }
         let options: Vec<String> = options
             .into_iter()
             .map(|option| option.trim().to_owned())
@@ -878,58 +875,72 @@ impl Engine {
         if question.trim().is_empty() || options.len() < 2 {
             return self.error("A poll needs a question and at least two options");
         }
-        let inputs = self.inputs.clone();
-        tokio::spawn(async move {
-            // WhatsApp's count: 1 for one answer, 0 for any number.
-            let count = if multiple { 0 } else { 1 };
-            let input = match client
-                .polls()
-                .create(to, question.trim(), &options, count)
-                .await
-            {
-                Ok(created) => super::sent_input(chat, created.send_result()),
-                Err(error) => Input::Error(format!("Couldn't send the poll: {error}")),
-            };
-            let _ = inputs.send(input);
-        });
+        let mut poll = wa::message::PollCreationMessage::default();
+        poll.name = Some(question.trim().to_owned());
+        poll.options = options
+            .into_iter()
+            .map(|name| {
+                let mut option = wa::message::poll_creation_message::Option::default();
+                option.option_name = Some(name);
+                option
+            })
+            .collect();
+        // WhatsApp's count: 1 for one answer, 0 for any number; and the first
+        // kind of poll goes as another message than the second.
+        poll.selectable_options_count = Some(if multiple { 0 } else { 1 });
+        poll.poll_content_type = Some(wa::message::PollContentType::TEXT);
+        let mut message = wa::Message::default();
+        let poll = whatsapp_rust::waproto::protobuf::MessageField::some(poll);
+        if multiple {
+            message.poll_creation_message = poll;
+        } else {
+            message.poll_creation_message_v3 = poll;
+        }
+        self.send_answerable(chat, message);
     }
 
     /// An event: its name, what it is about, when (seconds), and where.
     pub(super) fn send_event(&mut self, request: EventRequest) {
-        let Some(client) = self.client.clone() else {
-            return self.error("Not connected to WhatsApp");
-        };
-        let Ok(to) = request.chat.parse::<Jid>() else {
+        if request.chat.parse::<Jid>().is_err() {
             return self.error("This chat has no usable WhatsApp ID");
-        };
+        }
         if request.name.trim().is_empty() {
             return self.error("An event needs a name");
         }
-        let inputs = self.inputs.clone();
-        tokio::spawn(async move {
-            let location = Some(request.location.trim().to_owned())
-                .filter(|place| !place.is_empty())
-                .map(|place| {
-                    let mut location = wa::message::LocationMessage::default();
-                    location.name = Some(place);
-                    location
-                });
-            let params = whatsapp_rust::EventCreationParams::builder()
-                .name(request.name.trim().to_owned())
-                .maybe_description(
-                    Some(request.description.trim().to_owned()).filter(|text| !text.is_empty()),
-                )
-                .maybe_start_time(Some(request.start).filter(|time| *time > 0))
-                .maybe_end_time(request.end.filter(|time| *time > 0))
-                .maybe_location(location)
-                .extra_guests_allowed(request.guests)
-                .build();
-            let input = match client.events().create(to, params).await {
-                Ok(created) => super::sent_input(request.chat, created.send_result()),
-                Err(error) => Input::Error(format!("Couldn't send the event: {error}")),
-            };
-            let _ = inputs.send(input);
-        });
+        let place = request.location.trim();
+        let mut event = wa::message::EventMessage::default();
+        event.name = Some(request.name.trim().to_owned());
+        event.description =
+            Some(request.description.trim().to_owned()).filter(|text| !text.is_empty());
+        event.start_time = Some(request.start).filter(|time| *time > 0);
+        event.end_time = request.end.filter(|time| *time > 0);
+        event.extra_guests_allowed = Some(request.guests);
+        if !place.is_empty() {
+            let mut location = wa::message::LocationMessage::default();
+            location.name = Some(place.to_owned());
+            event.location = whatsapp_rust::waproto::protobuf::MessageField::some(location);
+        }
+        let mut message = wa::Message::default();
+        message.event_message = whatsapp_rust::waproto::protobuf::MessageField::some(event);
+        self.send_answerable(request.chat, message);
+    }
+
+    /// A poll or an event, with the secret its answers are sealed with. In a
+    /// chat with disappearing messages it disappears too.
+    fn send_answerable(&mut self, chat: String, mut message: wa::Message) {
+        let mut secret = vec![0u8; 32];
+        if let Err(error) = getrandom::fill(&mut secret) {
+            return self.error(&format!("Couldn't send the message: {error}"));
+        }
+        let mut context = wa::MessageContextInfo::default();
+        context.message_secret = Some(secret);
+        message.message_context_info =
+            whatsapp_rust::waproto::protobuf::MessageField::some(context);
+        let expiration = self.store.ephemeral(&chat);
+        if expiration > 0 {
+            message.set_ephemeral_expiration(expiration);
+        }
+        self.send_ready(chat, message, outbox::With::default());
     }
 
     /// A sticker's hash (how WhatsApp names favourites) and whether it is one.
