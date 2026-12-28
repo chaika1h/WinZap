@@ -125,7 +125,7 @@ if ($Publish) {
     $notes = [IO.File]::ReadAllText($notesPath).Trim()
     $notesIn = [ordered]@{}
     foreach ($file in Get-ChildItem (Split-Path $notesPath) -File | Sort-Object Name) {
-        if ($file.Name -match ('^' + [regex]::Escape($version) + '\.([a-z]{2})\.md$')) {
+        if ($file.Name -match ('^' + [regex]::Escape($version) + '\.([a-z]{2,3}(-[a-z]{2,4})?)\.md$')) {
             $notesIn[$Matches[1]] = [IO.File]::ReadAllText($file.FullName).Trim()
         }
     }

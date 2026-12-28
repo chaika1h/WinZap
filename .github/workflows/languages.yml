@@ -1,0 +1,21 @@
+name: Languages
+
+# Whether every sentence is in every language, once and with the same values in
+# it, for whoever sends a translation or a new sentence. Takes a few seconds.
+on:
+  pull_request:
+    paths: ['app/**.cs', 'tools/languages.py']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Languages
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: python3 tools/languages.py

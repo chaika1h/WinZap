@@ -178,7 +178,7 @@ gh attestation verify WinZap-Setup-0.16.2.exe --repo chaika1h/WinZap
 | [`app`](app) | The app: C#, WinUI 3. `MainWindow.*.cs` has a file for each part of the main window, `CallWindow.*.cs` for each part of a call's |
 | [`core`](core) | The engine: Rust, built as `winzap_core.dll`. JSON commands go in, events come out (`src/lib.rs`, `src/engine.rs`); the archive is in `src/store.rs`, what speaks WhatsApp in `src/engine` |
 | [`installer`](installer) | The installer: Rust, one small program |
-| [`tools`](tools) | What draws the logo, makes the icon and emoji fonts and gathers the licenses |
+| [`tools`](tools) | What draws the logo, makes the icon and emoji fonts, gathers the licenses and checks the languages |
 
 ## Contributing
 

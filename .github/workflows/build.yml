@@ -34,6 +34,8 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - name: Languages
+        run: python3 tools/languages.py
       - name: Sound library
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev
       # rust-toolchain.toml says which compiler, and rustup fetches it.

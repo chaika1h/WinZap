@@ -78,6 +78,17 @@ internal static partial class Strings
 
     private static bool Known(string code) => Languages.Any(language => language.Code == code && code.Length > 0);
 
+    /// <summary>The language there is for one of Windows': a country's own
+    /// ("pt-PT", "zh-Hant") before the one it is a kind of; "" for none.</summary>
+    private static string Nearest(CultureInfo culture)
+    {
+        while (culture.Name.Length > 0 && !Known(culture.Name))
+        {
+            culture = culture.Parent;
+        }
+        return culture.Name;
+    }
+
     /// <summary>Windows' language, as a two-letter code. Read once, as WinZap
     /// starts: with another language chosen, <see cref="Use"/> puts that one
     /// in the place this is read from.</summary>
@@ -98,10 +109,10 @@ internal static partial class Strings
     /// them.</summary>
     public static void Use(string code)
     {
-        string wanted = code.Length > 0 ? code : SystemLanguage;
-        Current = Known(wanted) ? wanted : "en";
+        string wanted = Known(code) ? code : code.Length > 0 ? "" : Nearest(CultureInfo.CurrentUICulture);
+        Current = wanted.Length > 0 ? wanted : "en";
         _table = TableOf(Current);
-        if (code.Length > 0 && CultureInfo.CurrentUICulture.TwoLetterISOLanguageName != Current)
+        if (code.Length > 0 && Nearest(CultureInfo.CurrentUICulture) != Current)
         {
             var culture = (CultureInfo)CultureInfo.GetCultureInfo(CultureOf(Current)).Clone();
             // Dates of another calendar can't be written by this one's.
@@ -170,7 +181,7 @@ internal static partial class Strings
         }
         try
         {
-            return string.Format(CultureInfo.CurrentCulture, shape, text.GetArguments());
+            return Filled(shape, text.GetArguments());
         }
         catch (FormatException)
         {
@@ -278,7 +289,7 @@ internal static partial class Strings
             if ((match.Groups[1].Value.Contains(" and ") && _table!.TryGetValue(shape + "|several", out told))
                 || _table!.TryGetValue(shape + "|notice", out told) || _table.TryGetValue(shape, out told))
             {
-                return string.Format(CultureInfo.CurrentCulture, told, match.Groups.Values.Skip(1).Select(group => (object)group.Value).ToArray());
+                return Filled(told, match.Groups.Values.Skip(1).Select(group => (object)group.Value).ToArray());
             }
         }
         return null;
