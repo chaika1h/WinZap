@@ -4176,6 +4176,17 @@ impl Engine {
                     }
                     self.goes_by(&self.chat_id(who), name);
                 }
+                // Who is in it is asked for again when it is needed: how many
+                // have to have read a message of ours, and who can be mentioned.
+                if matches!(
+                    update.action.as_ref(),
+                    Action::Add { .. } | Action::Remove { .. } | Action::Modify { .. }
+                ) {
+                    let chat = self.chat_id(&update.group_jid);
+                    self.group_members.remove(&chat);
+                    self.group_sizes.remove(&chat);
+                    self.rosters_fresh = false;
+                }
                 // A group's disappearing messages changed (by an admin, or by
                 // us on the phone): the line the group shows for it. The same
                 // change made here was filed already, and isn't again.
