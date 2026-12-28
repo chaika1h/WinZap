@@ -86,6 +86,7 @@ Run through this 2-minute check on Windows before installing or tagging a releas
 - [ ] With "Silence unknown callers" on, call somebody whose own call is ringing unseen: when theirs ends, your call and its window go on.
 - [ ] Video call, made and answered: sound both ways, their picture without black bars, yours in the corner once your camera is on; turn the camera off and on, and choose another one.
 - [ ] Voice call to a video call, asked for from each side; declining it leaves the voice call going.
+- [ ] Miss a call with WinZap in another section, then open Calls: a number is beside Missed. Go to another section or window and back: it is gone, and the call still stands in the list and under those not called back. A row's arrow and words begin right under its name.
 - [ ] In Calls, go from one person's info to another's: the picture, the buttons and the cards stay exactly where they are, whatever is on them.
 - [ ] Make the window small in a video call: only the picture stays, with its buttons under the pointer; and back again.
 - [ ] Group video call, made and answered: a picture for each person and yours last; click one to bring it to the front, Esc to go back; someone's camera off shows their photo.

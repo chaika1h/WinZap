@@ -146,6 +146,10 @@ public sealed partial class MainWindow
             // is seen.
             DevicesSeen(_windowActive && AppWindow.IsVisible);
             _photoMaker?.Seen(!_away);
+            if (!_windowActive && _activePage == "calls")
+            {
+                CallsSeen();
+            }
             if (_windowActive)
             {
                 LookForLanguages();
@@ -365,6 +369,10 @@ public sealed partial class MainWindow
         if (pageChanged && _activePage == "profile")
         {
             LeaveSettings();
+        }
+        if (pageChanged && _activePage == "calls")
+        {
+            CallsSeen();
         }
         _activePage = page;
         foreach ((string name, FrameworkElement element) in _pages)

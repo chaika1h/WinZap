@@ -170,7 +170,7 @@ public sealed partial class MainWindow
     private (string Key, string Name, int Count)[] CallsTabs() =>
     [
         ("", Strings.T("All"), 0),
-        (MissedTab, Strings.T("Missed"), UnreturnedCalls().Count),
+        (MissedTab, Strings.T("Missed"), UnreturnedCalls().Count(theirs => theirs[0].Ts > _settings.CallsSeenAt)),
         (GroupsTab, Strings.T("Groups"), 0),
     ];
 
@@ -183,10 +183,27 @@ public sealed partial class MainWindow
             return;
         }
         _callsTab = tab;
+        if (tab == MissedTab)
+        {
+            CallsSeen();
+        }
         ShowCallsTabs();
         RebuildCallsList();
         _callsRows.ToTop();
         Motion.FadeIn(_callsRows.View, 0.35);
+    }
+
+    /// <summary>The calls were looked at: the number beside Missed is of
+    /// those that come after. Not at once, or it would never be seen itself:
+    /// as they are left, or as those missed are asked for.</summary>
+    private void CallsSeen()
+    {
+        if (SeenCalls().FirstOrDefault() is CallRecord last && last.Ts > _settings.CallsSeenAt)
+        {
+            _settings.CallsSeenAt = last.Ts;
+            _settings.Save();
+            ShowCallsTabs();
+        }
     }
 
     /// <summary>All the tabs, when not all fit in a narrow column.</summary>

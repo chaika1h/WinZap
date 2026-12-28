@@ -139,6 +139,10 @@ public sealed class Settings
     /// <summary>The chats last opened from search results, newest first.</summary>
     public List<string> RecentSearches { get; set; } = new();
 
+    /// <summary>When the last of the calls was that had come as they were
+    /// looked at (Unix seconds).</summary>
+    public long CallsSeenAt { get; set; }
+
     /// <summary>The places last sent as a location, newest first.</summary>
     public List<SentPlace> SentPlaces { get; set; } = new();
 

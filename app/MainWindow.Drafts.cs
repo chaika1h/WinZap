@@ -70,6 +70,7 @@ public sealed partial class MainWindow
         _settings.FindWords.Clear();
         _settings.RecentSearches.Clear();
         _settings.ChatThemes.Clear();
+        _settings.CallsSeenAt = 0;
         _settings.Save();
     }
 
