@@ -324,6 +324,7 @@ public sealed partial class MainWindow : Window
                     downloading.DownloadPercent = dlPercent;
                 }
                 ViewerDownloading(dlChat, dlId, dlPercent);
+                BulkExportDownloading(dlChat, dlId);
                 break;
             }
             case "tick":
@@ -605,7 +606,7 @@ public sealed partial class MainWindow : Window
                 // it stays where it is read.
                 if (wasDisconnected && _open is not null && !_inBackground && !_moreNewer && _jumpTo is null && _stickToEnd)
                 {
-                    Engine.GetMessages(_open.Id, 60);
+                    Engine.GetMessages(_open.Id);
                 }
                 if (_detailsFor is not null && _communityInfoFor is null && !_detailsBuiltComplete)
                 {

@@ -412,17 +412,44 @@ public sealed partial class MainWindow
         return WaitWithTimeoutAsync(tcs, chat, id, ct);
     }
 
+    /// <summary>For as long as more of it comes: a long video takes minutes.
+    /// The engine says when it can't be had, unless the connection stands still.</summary>
     private async Task<string?> WaitWithTimeoutAsync(TaskCompletionSource<string?> tcs, string chat, string id, CancellationToken ct)
     {
+        const long StandsStill = 45_000;
         using CancellationTokenRegistration reg = ct.Register(() => tcs.TrySetCanceled(ct));
+        _bulkExportHeard[(chat, id)] = Environment.TickCount64;
         try
         {
-            return await tcs.Task.WaitAsync(TimeSpan.FromSeconds(45), ct);
+            while (true)
+            {
+                long left = _bulkExportHeard[(chat, id)] + StandsStill - Environment.TickCount64;
+                if (left <= 0)
+                {
+                    DispatcherQueue.TryEnqueue(() => _bulkExportDownloads.Remove((chat, id)));
+                    return null;
+                }
+                if (await Task.WhenAny(tcs.Task, Task.Delay((int)left, ct)) == tcs.Task)
+                {
+                    return await tcs.Task;
+                }
+                ct.ThrowIfCancellationRequested();
+            }
         }
-        catch (TimeoutException)
+        finally
         {
-            DispatcherQueue.TryEnqueue(() => _bulkExportDownloads.Remove((chat, id)));
-            return null;
+            _bulkExportHeard.TryRemove((chat, id), out _);
+        }
+    }
+
+    /// <summary>When more of a file being fetched for the export last came.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<(string Chat, string Id), long> _bulkExportHeard = new();
+
+    private void BulkExportDownloading(string chat, string id)
+    {
+        if (_bulkExportHeard.ContainsKey((chat, id)))
+        {
+            _bulkExportHeard[(chat, id)] = Environment.TickCount64;
         }
     }
 
