@@ -30,6 +30,7 @@ mod linking;
 mod media;
 mod outbox;
 mod people;
+mod phone_copies;
 mod phone_history;
 mod polls;
 mod previews;
@@ -73,6 +74,7 @@ use crate::store::{
 use actions::Deleter;
 use content::*;
 use media::*;
+use phone_copies::Unhashed;
 use sections::{MediaRequest, STATUS_CHAT};
 
 /// What the interface asks for.
@@ -1322,9 +1324,10 @@ enum Event<'a> {
     },
     /// The picture could not be downloaded; the preview stays. `why`:
     /// `gone` (not on WhatsApp's servers, nor on the phone), `phone` (not on
-    /// the servers, and the phone didn't answer), `offline` (no connection,
-    /// or the server failed), `too_large`, or `missing` (nothing here to
-    /// download it with).
+    /// the servers, and the phone didn't answer), `sealed` (not on the
+    /// servers, and the phone's copy can't be opened here), `offline` (no
+    /// connection, or the server failed), `too_large`, or `missing` (nothing
+    /// here to download it with).
     MediaFailed {
         chat: &'a str,
         id: &'a str,
@@ -1993,6 +1996,8 @@ enum Input {
         /// The media message with its new download path, when the phone had
         /// to upload the picture again.
         refreshed: Option<Vec<u8>>,
+        /// What the phone said, if it was asked.
+        phone: PhoneAnswer,
         /// Base64 SHA-256 hash when the downloaded item is a sticker.
         sticker_hash: Option<String>,
         /// Small static WebP thumbnail path generated alongside a sticker.
@@ -2283,6 +2288,9 @@ struct Engine {
     stickers_fetched_ahead: bool,
     /// Stickers gone from WhatsApp's servers, asked of the phone.
     sticker_again: sticker_again::Again,
+    /// How many files the phone uploaded again last couldn't be opened here
+    /// (phone_copies.rs).
+    sealed_copies: u32,
     /// True while awaiting QR scan on an unpaired session (skip wake reconnect nudges).
     pairing: bool,
     /// The codes to scan have run out while one to type on the phone was out
@@ -2566,6 +2574,7 @@ impl Engine {
             sticker_looks: sticker_twins::Looks::default(),
             stickers_came: false,
             sticker_again: sticker_again::Again::default(),
+            sealed_copies: 0,
             stickers_fetched_ahead: false,
             pairing: false,
             codes_gone: false,
@@ -2826,10 +2835,12 @@ impl Engine {
                     id,
                     result,
                     refreshed,
+                    phone,
                     sticker_hash,
                     thumb_path,
                 } => {
                     self.media_in_flight.remove(&(chat.clone(), id.clone()));
+                    self.phone_answered(phone, result.is_ok());
                     if let Some(media) = refreshed {
                         let _ = self.store.set_media(&chat, &id, &media);
                     }
@@ -5785,6 +5796,7 @@ impl Engine {
         // from WhatsApp's servers. Skipped for automatic sticker fetches so
         // scrolling the picker never stalls waiting on the phone.
         let skip_reupload = ahead && is_sticker;
+        let would_seal = ahead && !is_sticker && self.phone_seals_copies();
         let message = shop::card_named(&id).map_or(id.as_str(), |(message, _)| message);
         let origin = if skip_reupload {
             None
@@ -5859,7 +5871,9 @@ impl Engine {
                 }
             }
             let mut phone = PhoneAnswer::NotAsked;
-            if result.is_err()
+            if would_seal {
+                phone = PhoneAnswer::WouldSeal;
+            } else if result.is_err()
                 && !media::too_large(&first)
                 && let Some(origin) = origin
                 && let Some(again) = match reupload(&client, &kind, &media, &message, &origin).await {
@@ -5871,37 +5885,32 @@ impl Engine {
                 }
             {
                 phone = PhoneAnswer::Sent;
+                // Not held to the hashes of the file first sent: the phone's
+                // copy can be another. That it is the message's, its key says.
+                let bare = media::without_hashes(&kind, &again).unwrap_or_else(|| again.clone());
                 for attempt in 0..2u64 {
                     if attempt > 0 {
                         tokio::time::sleep(Duration::from_secs(2)).await;
                     }
                     result = {
                         let _slot = slots.acquire().await;
-                        download_picture(&client, &kind, &again, &data_dir, &chat, &id, progress.clone()).await
-                    };
-                    match &result {
-                        Ok(_) => {
-                            refreshed = Some(again.clone());
-                            break;
-                        }
-                        // The same file would come again.
-                        Err(error) if media::hash_mismatch(error) => break,
-                        Err(_) => {}
-                    }
-                }
-                // Encrypted with the message's key but not the very file
-                // first sent: the phone's copy differs. Taken as it is.
-                if let Err(error) = &result
-                    && media::hash_mismatch(error)
-                    && let Some(bare) = media::without_hashes(&kind, &again)
-                {
-                    result = {
-                        let _slot = slots.acquire().await;
                         download_picture(&client, &kind, &bare, &data_dir, &chat, &id, progress.clone()).await
                     };
-                    if result.is_ok() {
-                        log::info!("{kind} {id} downloaded as the phone has it, not as first sent");
-                        refreshed = Some(again.clone());
+                    match &result {
+                        Ok(path) => {
+                            if phone_copies::as_first_sent(&kind, &media, path).await {
+                                refreshed = Some(again.clone());
+                            } else {
+                                log::info!("{kind} {id} downloaded as the phone has it, not as first sent");
+                            }
+                            break;
+                        }
+                        // The same would come again.
+                        Err(error) if phone_copies::sealed_anew(error) => {
+                            phone = PhoneAnswer::Sealed;
+                            break;
+                        }
+                        Err(_) => {}
                     }
                 }
                 if let Err(error) = &result {
@@ -5923,6 +5932,7 @@ impl Engine {
                 id,
                 result,
                 refreshed,
+                phone,
                 sticker_hash,
                 thumb_path,
             });
@@ -5993,6 +6003,7 @@ impl Engine {
         self.sticker_twins.clear();
         self.sticker_looks = sticker_twins::Looks::default();
         self.sticker_again = sticker_again::Again::default();
+        self.sealed_copies = 0;
         self.status("logged_out", "");
         self.stop_bot().await;
         if let Err(error) = self.store.clear() {

@@ -1445,6 +1445,7 @@ internal static partial class Strings
         ["It's no longer on WhatsApp's servers or on your phone."] = "Artık ne WhatsApp sunucularında ne de telefonunuzda.",
         ["It's no longer on WhatsApp's servers or on your phone. Ask {0} to send it again."] = "Artık ne WhatsApp sunucularında ne de telefonunuzda. {0} adlı kişiden tekrar göndermesini isteyin.",
         ["It's no longer on WhatsApp's servers, but your phone can send it again. Open WhatsApp on your phone, then try again."] = "Artık WhatsApp sunucularında değil, ancak telefonunuz tekrar gönderebilir. Telefonunuzda WhatsApp'ı açıp tekrar deneyin.",
+        ["It's no longer on WhatsApp's servers, and the copy your phone sends can't be opened here. Open it on your phone, or forward it to yourself there to have it here too."] = "Artık WhatsApp sunucularında değil ve telefonunuzun gönderdiği kopya burada açılamıyor. Telefonunuzda açın ya da burada da olması için telefondan kendinize iletin.",
         ["This computer didn't get what's needed to download it. Open it on your phone instead."] = "Bu bilgisayar, indirmek için gerekenleri almadı. Bunun yerine telefonunuzda açın.",
         // Disappearing messages: a timer notice's link, and the page's footer.
         ["Change duration"] = "Süreyi değiştir",

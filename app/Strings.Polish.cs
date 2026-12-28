@@ -1429,6 +1429,7 @@ internal static partial class Strings
         ["It's no longer on WhatsApp's servers or on your phone."] = "Nie ma go już na serwerach WhatsApp ani na telefonie.",
         ["It's no longer on WhatsApp's servers or on your phone. Ask {0} to send it again."] = "Nie ma go już na serwerach WhatsApp ani na telefonie. Poproś o ponowne wysłanie: {0}.",
         ["It's no longer on WhatsApp's servers, but your phone can send it again. Open WhatsApp on your phone, then try again."] = "Nie ma go już na serwerach WhatsApp, ale telefon może go wysłać ponownie. Otwórz WhatsApp na telefonie i spróbuj jeszcze raz.",
+        ["It's no longer on WhatsApp's servers, and the copy your phone sends can't be opened here. Open it on your phone, or forward it to yourself there to have it here too."] = "Nie ma go już na serwerach WhatsApp, a kopii wysłanej przez telefon nie da się tutaj otworzyć. Otwórz to na telefonie albo prześlij stamtąd do siebie, aby mieć to także tutaj.",
         ["This computer didn't get what's needed to download it. Open it on your phone instead."] = "Ten komputer nie dostał tego, co jest potrzebne do pobrania. Otwórz to na telefonie.",
         ["Change duration"] = "Zmień czas trwania",
         ["You can update your {0} in Settings."] = "{0} można zmienić w Ustawieniach.",

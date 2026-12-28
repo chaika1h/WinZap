@@ -349,6 +349,12 @@ async fn download_to_vec(
         said_len,
         progress,
     );
+    let unhashed = Unhashed(downloadable);
+    let downloadable = if Unhashed::needed(downloadable) {
+        &unhashed
+    } else {
+        downloadable
+    };
     let finished = client
         .download_to_writer(downloadable, writer, limits(said_len))
         .await
@@ -388,6 +394,12 @@ async fn download_to_file(
         said_len,
         progress,
     );
+    let unhashed = Unhashed(downloadable);
+    let downloadable = if Unhashed::needed(downloadable) {
+        &unhashed
+    } else {
+        downloadable
+    };
     match client
         .download_to_writer(downloadable, writer, limits(said_len))
         .await
@@ -545,17 +557,10 @@ fn download_failed(error: &(dyn std::error::Error + 'static)) -> String {
     text
 }
 
-/// Whether a download failed only on the file's hash: it decrypted with
-/// the message's key (its MAC checked), but isn't byte for byte the file
-/// first sent.
-pub(super) fn hash_mismatch(error: &str) -> bool {
-    error.contains("SHA-256 mismatch")
-}
-
 /// The media message without the hashes of the file first sent. A file the
 /// phone uploaded again can differ from that one (it kept another copy),
 /// while still being encrypted with the message's key, which the download
-/// checks all the same.
+/// checks all the same. A sticker is kept by its hash, and has to be the same.
 pub(super) fn without_hashes(kind: &str, media: &[u8]) -> Option<Vec<u8>> {
     macro_rules! bare {
         ($kind:ty) => {{
@@ -567,10 +572,31 @@ pub(super) fn without_hashes(kind: &str, media: &[u8]) -> Option<Vec<u8>> {
     }
     match kind {
         "image" => bare!(wa::message::ImageMessage),
-        "sticker" => bare!(wa::message::StickerMessage),
+        "sticker" => {
+            let mut sticker = wa::message::StickerMessage::decode_from_slice(media).ok()?;
+            sticker.file_enc_sha256 = None;
+            Some(sticker.encode_to_vec())
+        }
         "video" | "ptv" => bare!(wa::message::VideoMessage),
         "audio" => bare!(wa::message::AudioMessage),
         "document" => bare!(wa::message::DocumentMessage),
+        _ => None,
+    }
+}
+
+/// The hash of the file a media message was sent with.
+pub(super) fn file_hash(kind: &str, media: &[u8]) -> Option<Vec<u8>> {
+    macro_rules! hash {
+        ($kind:ty) => {
+            <$kind>::decode_from_slice(media).ok()?.file_sha256
+        };
+    }
+    match kind {
+        "image" => hash!(wa::message::ImageMessage),
+        "sticker" => hash!(wa::message::StickerMessage),
+        "video" | "ptv" => hash!(wa::message::VideoMessage),
+        "audio" => hash!(wa::message::AudioMessage),
+        "document" => hash!(wa::message::DocumentMessage),
         _ => None,
     }
 }
@@ -643,6 +669,10 @@ pub(super) enum PhoneAnswer {
     NotAsked,
     /// It uploaded it again.
     Sent,
+    /// It uploaded it again under a key it doesn't tell (phone_copies.rs).
+    Sealed,
+    /// Not asked, since it is known to do that.
+    WouldSeal,
     /// It can't: it no longer has the file.
     Refused,
     /// No answer: it is offline, or we are.
@@ -738,6 +768,8 @@ pub(super) async fn reupload(
 /// - `offline`: no connection, or the server failed: a later try can bring it;
 /// - `phone`: gone from WhatsApp's servers, and the phone didn't answer:
 ///   it can send it again once it is online;
+/// - `sealed`: gone from the servers, and what the phone sends in its place
+///   can't be opened here: it is to be seen on the phone;
 /// - `gone`: gone from the servers, and the phone no longer has it (or
 ///   couldn't be asked): only its sender can send it again.
 pub(super) fn why_not(first: &str, phone: PhoneAnswer, last: &str) -> &'static str {
@@ -749,6 +781,7 @@ pub(super) fn why_not(first: &str, phone: PhoneAnswer, last: &str) -> &'static s
     }
     match phone {
         PhoneAnswer::Silent => "phone",
+        PhoneAnswer::Sealed | PhoneAnswer::WouldSeal => "sealed",
         PhoneAnswer::Sent if !gone_for_good(last) => "offline",
         _ => "gone",
     }
@@ -827,10 +860,9 @@ mod tests {
             text.ends_with(" (SHA-256 mismatch for encrypted media bytes)"),
             "{text}"
         );
-        assert!(hash_mismatch(&text));
         let text = download_failed(&hosts_failed(MediaDecryptionError::InvalidMac));
         assert!(text.ends_with(" (invalid MAC signature)"), "{text}");
-        assert!(!hash_mismatch(&text));
+        assert!(phone_copies::sealed_anew(&text));
     }
 
     #[test]
@@ -866,6 +898,9 @@ mod tests {
         // Sent again, but its download dropped: tried again later.
         assert_eq!(why_not(gone, PhoneAnswer::Sent, dropped), "offline");
         assert_eq!(why_not(gone, PhoneAnswer::Sent, gone), "gone");
+        // Its copy doesn't open here, or wouldn't.
+        assert_eq!(why_not(gone, PhoneAnswer::Sealed, dropped), "sealed");
+        assert_eq!(why_not(gone, PhoneAnswer::WouldSeal, gone), "sealed");
         // No connection: whatever the phone said.
         assert_eq!(why_not(dropped, PhoneAnswer::Silent, dropped), "offline");
         assert_eq!(why_not(dropped, PhoneAnswer::Refused, dropped), "offline");

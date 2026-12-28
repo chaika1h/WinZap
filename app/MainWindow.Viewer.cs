@@ -1043,6 +1043,9 @@ public sealed partial class MainWindow
         "phone" => (
             Strings.T("Can't download right now"),
             Strings.T("It's no longer on WhatsApp's servers, but your phone can send it again. Open WhatsApp on your phone, then try again.")),
+        "sealed" => (
+            Strings.T("Can't download here"),
+            Strings.T("It's no longer on WhatsApp's servers, and the copy your phone sends can't be opened here. Open it on your phone, or forward it to yourself there to have it here too.")),
         "too_large" => (
             Strings.T("Too large to download"),
             Strings.T("Open it on your phone instead.")),
@@ -1338,7 +1341,7 @@ public sealed partial class MainWindow
     {
         if (ShopPicture.Arrived(chat, id, ""))
         {
-            bool gone = why is "gone" or "missing";
+            bool gone = why is "gone" or "missing" or "sealed";
             Toast(Strings.T(gone ? "No longer available" : "Couldn't download"), ToastKind.Error);
         }
         VoiceMediaFailed(chat, id);
@@ -1375,6 +1378,7 @@ public sealed partial class MainWindow
             message.FileState = why switch
             {
                 "gone" or "missing" => Strings.T("No longer available"),
+                "sealed" => Strings.T("Open it on your phone"),
                 "too_large" => Strings.T("Too large to download"),
                 _ => Strings.T("Couldn't download. Click to try again"),
             };

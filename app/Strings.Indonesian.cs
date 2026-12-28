@@ -1429,6 +1429,7 @@ internal static partial class Strings
         ["It's no longer on WhatsApp's servers or on your phone."] = "File sudah tidak ada di server WhatsApp maupun di telepon Anda.",
         ["It's no longer on WhatsApp's servers or on your phone. Ask {0} to send it again."] = "File sudah tidak ada di server WhatsApp maupun di telepon Anda. Minta {0} mengirimnya lagi.",
         ["It's no longer on WhatsApp's servers, but your phone can send it again. Open WhatsApp on your phone, then try again."] = "File sudah tidak ada di server WhatsApp, tetapi telepon Anda dapat mengirimnya lagi. Buka WhatsApp di telepon Anda, lalu coba lagi.",
+        ["It's no longer on WhatsApp's servers, and the copy your phone sends can't be opened here. Open it on your phone, or forward it to yourself there to have it here too."] = "File sudah tidak ada di server WhatsApp, dan salinan yang dikirim telepon Anda tidak dapat dibuka di sini. Buka di telepon Anda, atau teruskan ke diri sendiri dari sana agar ada di sini juga.",
         ["This computer didn't get what's needed to download it. Open it on your phone instead."] = "Komputer ini tidak menerima yang diperlukan untuk mengunduhnya. Buka di telepon Anda.",
         ["Change duration"] = "Ubah durasi",
         ["You can update your {0} in Settings."] = "Anda bisa mengubah {0} di Pengaturan.",

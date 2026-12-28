@@ -423,11 +423,11 @@ public sealed partial class MessageItem : INotifyPropertyChanged
         }
     }
 
-    /// <summary>Gone for good (only its sender can send it again), not
-    /// just not downloaded this time.</summary>
+    /// <summary>Not to be had here (only its sender can send it again, or
+    /// only the phone can show it), not just not downloaded this time.</summary>
     public bool UnavailableForGood => GoneForGood(_unavailable);
 
-    public static bool GoneForGood(string why) => why is "gone" or "missing" or "too_large";
+    public static bool GoneForGood(string why) => why is "gone" or "missing" or "sealed" or "too_large";
 
     /// <summary>On a photo or video that couldn't be downloaded, as
     /// WhatsApp's: why, small, on its middle; opening it tries again.</summary>

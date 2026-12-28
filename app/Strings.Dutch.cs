@@ -1429,6 +1429,7 @@ internal static partial class Strings
         ["It's no longer on WhatsApp's servers or on your phone."] = "Het staat niet meer op de servers van WhatsApp of op je telefoon.",
         ["It's no longer on WhatsApp's servers or on your phone. Ask {0} to send it again."] = "Het staat niet meer op de servers van WhatsApp of op je telefoon. Vraag {0} om het opnieuw te sturen.",
         ["It's no longer on WhatsApp's servers, but your phone can send it again. Open WhatsApp on your phone, then try again."] = "Het staat niet meer op de servers van WhatsApp, maar je telefoon kan het opnieuw sturen. Open WhatsApp op je telefoon en probeer het opnieuw.",
+        ["It's no longer on WhatsApp's servers, and the copy your phone sends can't be opened here. Open it on your phone, or forward it to yourself there to have it here too."] = "Het staat niet meer op de servers van WhatsApp en de kopie die je telefoon stuurt, kan hier niet worden geopend. Open het op je telefoon, of stuur het daar door naar jezelf om het ook hier te hebben.",
         ["This computer didn't get what's needed to download it. Open it on your phone instead."] = "Deze computer kreeg niet wat nodig is om het te downloaden. Open het op je telefoon.",
         ["Change duration"] = "Duur wijzigen",
         ["You can update your {0} in Settings."] = "Je kunt je {0} wijzigen in Instellingen.",
