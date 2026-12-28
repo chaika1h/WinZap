@@ -430,6 +430,12 @@ internal static class VoiceTranscriber
         {
             string path = Path.Combine(dir, savedAs);
             string part = path + ".part";
+            if (await IsWholeAsync(path, sha256, ct))
+            {
+                // Put there before the download was cut short at a later one.
+                before += FileLength(path);
+                continue;
+            }
             await DownloadVerifiedFileAsync($"{pack.BaseUrl}{pack.Revision}/{name}", part, sha256, (done, _, speed) => report(before + done, speed), ct);
             File.Move(part, path, overwrite: true);
             before += FileLength(path);
@@ -440,6 +446,23 @@ internal static class VoiceTranscriber
         }
         File.WriteAllText(Path.Combine(dir, VersionFile), pack.Revision);
         return pack.Size;
+    }
+
+    private static async Task<bool> IsWholeAsync(string path, string sha256, CancellationToken ct)
+    {
+        try
+        {
+            if (!File.Exists(path))
+            {
+                return false;
+            }
+            await using FileStream file = File.OpenRead(path);
+            return Convert.ToHexString(await SHA256.HashDataAsync(file, ct)).Equals(sha256, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (IOException)
+        {
+            return false;
+        }
     }
 
     /// <summary>Takes a language off this PC (once a transcript under way is
@@ -524,6 +547,15 @@ internal static class VoiceTranscriber
             string answer = await worker.StandardOutput.ReadLineAsync(ct)
                 ?? throw new InvalidOperationException("The speech worker ended without an answer.");
             using JsonDocument json = JsonDocument.Parse(answer);
+            if (json.RootElement.TryGetProperty("broken", out JsonElement broken))
+            {
+                foreach (JsonElement one in broken.EnumerateArray())
+                {
+                    DownloadAgain(one.GetString() ?? "");
+                }
+                // The languages it goes on with aren't those it was started with.
+                StopWorker();
+            }
             if (json.RootElement.TryGetProperty("error", out JsonElement error))
             {
                 throw new InvalidOperationException($"The speech worker failed: {error.GetString()}");
@@ -546,6 +578,20 @@ internal static class VoiceTranscriber
                     _workerIdleTimer.Change(_inBackground ? WorkerIdleInBackground : WorkerIdleTimeout, Timeout.InfiniteTimeSpan);
                 }
             }
+        }
+    }
+
+    /// <summary>The engine's or a language's files can't be loaded (an
+    /// antivirus took one, say): it counts as not here, and what of it is
+    /// missing or damaged is downloaded the next time it is wanted.</summary>
+    private static void DownloadAgain(string what)
+    {
+        string dir = what == SpeechWorker.Engine ? EngineDir
+            : Packs.Append(Recogniser).FirstOrDefault(pack => pack.Code == what) is { } pack ? PackDir(pack) : "";
+        if (dir.Length > 0)
+        {
+            CrashLog.WriteMessage("speech", $"{what} can't be loaded, and is to be downloaded again");
+            TryDeleteFile(Path.Combine(dir, VersionFile));
         }
     }
 
