@@ -15,8 +15,8 @@ namespace WinZap;
 
 /// <summary>
 /// A call's own window, in Windows' own look: Mica behind, the app's light
-/// or dark theme, the app and "End-to-end encrypted" in its title bar. Shows a
-/// live speaking wave around the avatar, compact Picture-in-Picture mini-bar mode,
+/// or dark theme, the app and "End-to-end encrypted" in its title bar. Shows
+/// whose call it is (CallWindow.Face.cs), a compact Picture-in-Picture mini-bar mode,
 /// group-call participant tiles with raised hands and floating emoji reactions,
 /// a waiting-room lobby banner and participants drawer for call links, pre-answer
 /// mute on incoming calls, and retry/message controls when a call fails or goes
@@ -31,23 +31,6 @@ internal sealed partial class CallWindow : Window
 {
     [LibraryImport("user32.dll")]
     private static partial uint GetDpiForWindow(IntPtr window);
-
-    // Segoe Fluent Icons.
-    private const string MicGlyph = "\uE720";
-    private const string MicOffGlyph = "\uF781";
-    private const string PhoneGlyph = "\uE717";
-    private const string HangUpGlyph = "\uE778";
-    private const string EmojiGlyph = "\uE76E";
-    private const string AddPersonGlyph = "\uE8FA";
-    private const string PeopleGlyph = "\uE716";
-    private const string ChatGlyph = "\uE8BD";
-    private const string LockGlyph = "\uE72E";
-    private const string LinkGlyph = "\uE71B";
-    private const string CompactGlyph = "\uE8A7";
-    private const string ExpandGlyph = "\uE740";
-    private const string CheckGlyph = "\uE73E";
-    private const string CloseGlyph = "\uE711";
-    private const string SilenceGlyph = "\uE74F";
 
     private static readonly string[] CallReactionEmojis = ["👍", "❤️", "😂", "😮", "😢", "🙏", "🎉", "👏"];
 
@@ -66,29 +49,6 @@ internal sealed partial class CallWindow : Window
     private const int LeastWidth = 380;
     private const int CompactWidth = 356;
     private const int CompactHeight = 104;
-
-    /// <summary>Buttons with no fill until pointed at (the bar's middle
-    /// ones), as Windows' subtle buttons, per theme.</summary>
-    private const string SubtleButtons =
-        "<ResourceDictionary xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" " +
-        "xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\"><ResourceDictionary.ThemeDictionaries>" +
-        "<ResourceDictionary x:Key=\"Light\">" +
-        "<SolidColorBrush x:Key=\"ButtonBackground\" Color=\"#00000000\" />" +
-        "<SolidColorBrush x:Key=\"ButtonBackgroundPointerOver\" Color=\"#09000000\" />" +
-        "<SolidColorBrush x:Key=\"ButtonBackgroundPressed\" Color=\"#06000000\" />" +
-        "<SolidColorBrush x:Key=\"ButtonBorderBrush\" Color=\"#00000000\" />" +
-        "<SolidColorBrush x:Key=\"ButtonBorderBrushPointerOver\" Color=\"#00000000\" />" +
-        "<SolidColorBrush x:Key=\"ButtonBorderBrushPressed\" Color=\"#00000000\" />" +
-        "</ResourceDictionary>" +
-        "<ResourceDictionary x:Key=\"Dark\">" +
-        "<SolidColorBrush x:Key=\"ButtonBackground\" Color=\"#00FFFFFF\" />" +
-        "<SolidColorBrush x:Key=\"ButtonBackgroundPointerOver\" Color=\"#0FFFFFFF\" />" +
-        "<SolidColorBrush x:Key=\"ButtonBackgroundPressed\" Color=\"#0AFFFFFF\" />" +
-        "<SolidColorBrush x:Key=\"ButtonBorderBrush\" Color=\"#00FFFFFF\" />" +
-        "<SolidColorBrush x:Key=\"ButtonBorderBrushPointerOver\" Color=\"#00FFFFFF\" />" +
-        "<SolidColorBrush x:Key=\"ButtonBorderBrushPressed\" Color=\"#00FFFFFF\" />" +
-        "</ResourceDictionary>" +
-        "</ResourceDictionary.ThemeDictionaries></ResourceDictionary>";
 
     /// <summary>The person called, calling, or the call link URL.</summary>
     public string Peer { get; }
@@ -145,19 +105,10 @@ internal sealed partial class CallWindow : Window
     private readonly Grid _root;
     private readonly Grid _fullLayout;
     private readonly Grid _compactLayout;
-    private readonly PersonPicture _picture;
-    private readonly PersonPicture _compactPicture;
     private readonly TextBlock _compactName;
     private readonly TextBlock _compactStatus;
     private readonly Border _compactDrag;
-    private readonly FontIcon _compactMicIcon;
-    private readonly ToggleButton _compactMic;
-    private readonly Ellipse _waveOuter;
-    private readonly Ellipse _waveInner;
-    private readonly ScaleTransform _waveOuterScale;
-    private readonly ScaleTransform _waveInnerScale;
-    private readonly TextBlock _name;
-    private readonly TextBlock _status;
+    private readonly CallKey _compactMic;
     private readonly InfoBar _notice;
     private readonly Border _waitingBanner;
     private readonly TextBlock _waitingText;
@@ -185,18 +136,16 @@ internal sealed partial class CallWindow : Window
     private IReadOnlyList<Person> _people = [];
     /// <summary>The stage, without the drawer beside it.</summary>
     private readonly Grid _inside;
+    private readonly Border _stage;
     private readonly Grid _bar;
     private readonly Border _controls;
     private readonly StackPanel _ringPanel;
     private readonly StackPanel _endedButtons;
-    private readonly ToggleSplitButton _mic;
-    private readonly FontIcon _micIcon;
-    private readonly ToggleButton _ringMute;
-    private readonly FontIcon _ringMuteIcon;
-    private readonly TextBlock _ringMuteLabel;
-    private readonly Button _ringSilence;
-    private bool _showingMute;
-    private bool _showingHand;
+    private readonly CallKey _mic;
+    private readonly RingChoice _ringMute;
+    private readonly RingChoice _ringSilence;
+    /// <summary>The handset on Accept, which shakes while it rings.</summary>
+    private readonly PathIcon _ringSign;
     private bool _compact;
     /// <summary>A video call: from the start, or since both agreed.</summary>
     private bool _video;
@@ -264,7 +213,7 @@ internal sealed partial class CallWindow : Window
         var encrypted = new Grid { ColumnSpacing = 4, VerticalAlignment = VerticalAlignment.Center };
         encrypted.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         encrypted.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        encrypted.Children.Add(new FontIcon { Glyph = LockGlyph, FontSize = 10, Foreground = Theme.Brush("TextFillColorSecondaryBrush") });
+        encrypted.Children.Add(FluentIcons.MakeSmall(FluentIcons.Small.Lock, 12, Theme.Brush("TextFillColorSecondaryBrush")));
         var encryptedWords = new TextBlock
         {
             Text = Strings.T("End-to-end encrypted"),
@@ -282,61 +231,7 @@ internal sealed partial class CallWindow : Window
         _fullLayout.Children.Add(titleBar);
         SetTitleBar(titleBar);
 
-        // Live audio speaking rings around the 1:1 avatar.
-        _waveOuterScale = new ScaleTransform { ScaleX = 1, ScaleY = 1 };
-        _waveInnerScale = new ScaleTransform { ScaleX = 1, ScaleY = 1 };
-        _waveOuter = new Ellipse
-        {
-            Width = incoming ? 96 : 120,
-            Height = incoming ? 96 : 120,
-            Fill = Theme.Brush("AccentFillColorDefaultBrush"),
-            Opacity = 0,
-            RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5),
-            RenderTransform = _waveOuterScale,
-        };
-        _waveInner = new Ellipse
-        {
-            Width = incoming ? 96 : 120,
-            Height = incoming ? 96 : 120,
-            Fill = Theme.Brush("AccentFillColorDefaultBrush"),
-            Opacity = 0,
-            RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5),
-            RenderTransform = _waveInnerScale,
-        };
-        _picture = Faces.Make(peer, name, incoming ? 96 : 120, picture, group);
-        var avatarBox = new Grid { Margin = new Thickness(0, 0, 0, 16), HorizontalAlignment = HorizontalAlignment.Center };
-        avatarBox.Children.Add(_waveOuter);
-        avatarBox.Children.Add(_waveInner);
-        avatarBox.Children.Add(_picture);
-
-        _single = new StackPanel
-        {
-            Spacing = 4,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            Padding = new Thickness(24, 0, 24, 0),
-        };
-        _single.Children.Add(avatarBox);
-        _name = new TextBlock
-        {
-            Text = name,
-            Style = Style(incoming ? "SubtitleTextBlockStyle" : "TitleTextBlockStyle"),
-            HorizontalAlignment = HorizontalAlignment.Center,
-            TextAlignment = TextAlignment.Center,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-            MaxLines = 2,
-            TextWrapping = TextWrapping.Wrap,
-        };
-        _single.Children.Add(WithMuted(_name, name, 16, HorizontalAlignment.Center));
-        _status = Secondary("BodyTextBlockStyle");
-        if (group && incoming && caller.Length > 0)
-        {
-            TextBlock calling = Secondary("BodyTextBlockStyle");
-            calling.Text = Strings.F($"{caller} is calling");
-            _single.Children.Add(calling);
-        }
-        _single.Children.Add(_status);
-
+        _single = Face(peer, name, picture, group, incoming, caller);
         _groupView = GroupView();
 
         // Waiting room banner (call links when someone is waiting for approval).
@@ -421,9 +316,11 @@ internal sealed partial class CallWindow : Window
         {
             Width = 272,
             Visibility = Visibility.Collapsed,
-            BorderBrush = Theme.Brush("DividerStrokeColorDefaultBrush"),
-            BorderThickness = new Thickness(1, 0, 0, 0),
-            Background = Theme.Brush("LayerFillColorAltBrush"),
+            Margin = new Thickness(0, 0, 12, 0),
+            CornerRadius = new CornerRadius(8),
+            BorderBrush = Theme.Brush("CardStrokeColorDefaultBrush"),
+            BorderThickness = new Thickness(1),
+            Background = Theme.Brush("LayerFillColorDefaultBrush"),
             Child = drawerScroll,
         };
 
@@ -441,122 +338,70 @@ internal sealed partial class CallWindow : Window
         _inside.Children.Add(_reactionBanner);
         _inside.Children.Add(_notice);
         _inside.SizeChanged += (_, _) => PlaceMirror();
-        stageContent.Children.Add(_inside);
-        Grid.SetColumn(_drawer, 1);
-        stageContent.Children.Add(_drawer);
-
-        var stage = new Border
+        _stage = new Border
         {
             Margin = new Thickness(12, 0, 12, 0),
-            CornerRadius = new CornerRadius(8),
-            Background = Theme.Brush("LayerFillColorDefaultBrush"),
             BorderBrush = Theme.Brush("CardStrokeColorDefaultBrush"),
-            BorderThickness = new Thickness(1),
-            Child = stageContent,
+            Child = _inside,
         };
-        Grid.SetRow(stage, 1);
-        _fullLayout.Children.Add(stage);
+        stageContent.Children.Add(_stage);
+        Grid.SetColumn(_drawer, 1);
+        stageContent.Children.Add(_drawer);
+        Grid.SetRow(stageContent, 1);
+        _fullLayout.Children.Add(stageContent);
 
         // --- Controls bar -----------------------------------------------------------
-        _micIcon = new FontIcon { Glyph = MicGlyph, FontSize = 16 };
-        _mic = new ToggleSplitButton
-        {
-            Content = _micIcon,
-            Height = 40,
-            MinWidth = 76,
-            Flyout = DeviceMenu(("mic", Strings.T("Microphone")), ("speaker", Strings.T("Speakers"))),
-        };
-        Tip(_mic, Strings.T("Mute"));
-        _mic.IsCheckedChanged += (_, _) =>
-        {
-            if (!_showingMute && _mic.IsChecked != _muted)
-            {
-                ToggleMute();
-            }
-        };
-        _buttons.Children.Add(_mic);
+        _mic = new CallKey(FluentIcons.Mic, Strings.T("Mute"), ToggleMute);
+        _micGroup.Children.Add(_mic.Button);
+        _micGroup.Children.Add(CallKey.Chooser($"{Strings.T("Microphone")}, {Strings.T("Speakers")}",
+            DeviceMenu(("mic", Strings.T("Microphone")), ("speaker", Strings.T("Speakers")))));
+        _buttons.Children.Add(_micGroup);
         _buttons.Children.Add(CameraButton());
         _buttons.Children.Add(Divider());
-
         _buttons.Children.Add(Between());
-        _buttons.Children.Add(Divider());
-
-        Button hangUp = Critical(Icon(HangUpGlyph), Strings.T("End call"), () => HungUp?.Invoke());
-        hangUp.Width = 64;
+        Button hangUp = HangUpButton(66, CallKey.Size, 24);
+        hangUp.Margin = new Thickness(8, 0, 0, 0);
         _buttons.Children.Add(hangUp);
-        _controls = new Border
-        {
-            HorizontalAlignment = HorizontalAlignment.Center,
-            Padding = new Thickness(4),
-            CornerRadius = new CornerRadius(8),
-            Background = Theme.Brush("CardBackgroundFillColorDefaultBrush"),
-            BorderBrush = Theme.Brush("CardStrokeColorDefaultBrush"),
-            BorderThickness = new Thickness(1),
-            Child = _buttons,
-        };
+        _controls = Ui.FloatingCard(_buttons, 18);
+        _controls.Padding = new Thickness(7);
+        _controls.HorizontalAlignment = HorizontalAlignment.Center;
+        _controls.Background = Theme.Brush("SolidBackgroundFillColorQuarternaryBrush");
 
         // Incoming call controls: pre-answer mic toggle + Silence ringtone + Decline / Accept.
-        _ringMuteIcon = new FontIcon { Glyph = MicGlyph, FontSize = 14 };
-        _ringMuteLabel = new TextBlock { Text = Strings.T("Mic on"), VerticalAlignment = VerticalAlignment.Center, Style = Style("CaptionTextBlockStyle") };
-        var ringMuteBody = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        ringMuteBody.Children.Add(_ringMuteIcon);
-        ringMuteBody.Children.Add(_ringMuteLabel);
-        _ringMute = new ToggleButton
+        _ringMute = new RingChoice(FluentIcons.Mic, Strings.T("Mic on"), Strings.T("Answer muted"), () => UpdateRingMute(!_ringMuted));
+        _ringSilence = new RingChoice(FluentIcons.Bell, Strings.T("Silence"), Strings.T("Silence"), () =>
         {
-            Content = ringMuteBody,
-            Padding = new Thickness(12, 4, 12, 4),
-        };
-        Tip(_ringMute, Strings.T("Answer muted"));
-        _ringMute.Checked += (_, _) => UpdateRingMute(true);
-        _ringMute.Unchecked += (_, _) => UpdateRingMute(false);
-
-        var ringSilenceBody = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        ringSilenceBody.Children.Add(new FontIcon { Glyph = SilenceGlyph, FontSize = 14 });
-        // Beside the camera's button there is no room for its words: its tip has them.
-        if (!_video)
-        {
-            ringSilenceBody.Children.Add(new TextBlock { Text = Strings.T("Silence"), VerticalAlignment = VerticalAlignment.Center, Style = Style("CaptionTextBlockStyle") });
-        }
-        _ringSilence = new Button
-        {
-            Content = ringSilenceBody,
-            Padding = new Thickness(12, 4, 12, 4),
-            Visibility = silenced ? Visibility.Collapsed : Visibility.Visible,
-        };
-        Tip(_ringSilence, Strings.T("Silence"));
-        _ringSilence.Click += (_, _) =>
-        {
-            _ringSilenced = true;
-            _ringSilence.Visibility = Visibility.Collapsed;
-            Silenced?.Invoke();
-            if (_state == "incoming")
+            if (_ringSilenced)
             {
-                SetStatus(IncomingLabel());
+                return;
             }
-        };
+            _ringSilenced = true;
+            ShowSilenced();
+            SetStatus(IncomingLabel());
+            Silenced?.Invoke();
+        });
+        ShowSilenced();
 
         var ringOptions = new StackPanel
         {
             Orientation = Orientation.Horizontal,
-            Spacing = 8,
+            Spacing = 4,
             HorizontalAlignment = HorizontalAlignment.Center,
+            Children = { _ringMute.Button, RingCamera(), _ringSilence.Button },
         };
-        ringOptions.Children.Add(_ringMute);
-        ringOptions.Children.Add(RingCamera());
-        ringOptions.Children.Add(_ringSilence);
 
-        var ringButtons = new Grid { ColumnSpacing = 8 };
+        var ringButtons = new Grid { ColumnSpacing = 10 };
         ringButtons.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         ringButtons.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        Button decline = Critical(Labelled(HangUpGlyph, Strings.T("Decline")), Strings.T("Decline"), () => Declined?.Invoke());
+        Button decline = Filled(Red, Labelled(FluentIcons.HangUp, Strings.T("Decline"), out _), Strings.T("Decline"), () => Declined?.Invoke(), 48);
         decline.HorizontalAlignment = HorizontalAlignment.Stretch;
         ringButtons.Children.Add(decline);
-        Button accept = Filled(Green, Labelled(PhoneGlyph, Strings.T("Accept")), Strings.T("Accept"), () => Accepted?.Invoke());
+        Button accept = Filled(Green, Labelled(FluentIcons.CallNow, Strings.T("Accept"), out _ringSign), Strings.T("Accept"), () => Accepted?.Invoke(), 48);
         accept.HorizontalAlignment = HorizontalAlignment.Stretch;
         Grid.SetColumn(accept, 1);
         ringButtons.Children.Add(accept);
 
-        _ringPanel = new StackPanel { Spacing = 8 };
+        _ringPanel = new StackPanel { Spacing = 16, Margin = new Thickness(8, 0, 8, 6) };
         _ringPanel.Children.Add(ringOptions);
         _ringPanel.Children.Add(ringButtons);
 
@@ -564,35 +409,23 @@ internal sealed partial class CallWindow : Window
         _endedButtons = new StackPanel
         {
             Orientation = Orientation.Horizontal,
-            Spacing = 8,
+            Spacing = 10,
             HorizontalAlignment = HorizontalAlignment.Center,
             Visibility = Visibility.Collapsed,
         };
-        Button callAgain = Filled(Green, Labelled(PhoneGlyph, Strings.T("Call again")), Strings.T("Call again"), () => CallAgainPressed?.Invoke());
+        Button callAgain = Filled(Green, Labelled(FluentIcons.CallNow, Strings.T("Call again"), out _), Strings.T("Call again"), () => CallAgainPressed?.Invoke(), 44);
         _endedButtons.Children.Add(callAgain);
         if (peer.Contains('@'))
         {
-            var msgBtn = new Button
-            {
-                Content = Labelled(ChatGlyph, Strings.T("Message")),
-                Height = 40,
-            };
-            msgBtn.Click += (_, _) =>
+            _endedButtons.Children.Add(Round(FluentIcons.Chat, Strings.T("Message"), () =>
             {
                 ChatPressed?.Invoke();
                 Close();
-            };
-            _endedButtons.Children.Add(msgBtn);
+            }));
         }
-        var closeBtn = new Button
-        {
-            Content = Strings.T("Close"),
-            Height = 40,
-        };
-        closeBtn.Click += (_, _) => Close();
-        _endedButtons.Children.Add(closeBtn);
+        _endedButtons.Children.Add(Round(FluentIcons.Dismiss, Strings.T("Close"), Close));
 
-        _bar = new Grid { Margin = new Thickness(12) };
+        _bar = new Grid { Margin = new Thickness(12, 4, 12, 14) };
         _bar.Children.Add(About(name));
         _bar.Children.Add(_controls);
         _bar.Children.Add(_ringPanel);
@@ -603,8 +436,7 @@ internal sealed partial class CallWindow : Window
         _fullLayout.Children.Add(_bar);
 
         // --- Compact Picture-in-Picture mini-bar layout -----------------------------
-        _compactPicture = Faces.Make(peer, name, 40, picture, group);
-        _compactPicture.VerticalAlignment = VerticalAlignment.Center;
+        Grid compactFace = CompactFace(peer, name, picture, group);
         _compactName = new TextBlock
         {
             Text = name,
@@ -623,29 +455,13 @@ internal sealed partial class CallWindow : Window
         compactText.Children.Add(WithMuted(_compactName, name, 12, HorizontalAlignment.Left));
         compactText.Children.Add(_compactStatus);
 
-        _compactMicIcon = new FontIcon { Glyph = MicGlyph, FontSize = 14 };
-        _compactMic = new ToggleButton
-        {
-            Content = _compactMicIcon,
-            Width = 36,
-            Height = 36,
-            Padding = new Thickness(0),
-        };
-        Tip(_compactMic, Strings.T("Mute"));
-        _compactMic.Checked += (_, _) => { if (!_showingMute && !_muted) ToggleMute(); };
-        _compactMic.Unchecked += (_, _) => { if (!_showingMute && _muted) ToggleMute(); };
-
-        Button expandBtn = IconButton(ExpandGlyph, Strings.T("Expand call"), () => SetCompact(false));
-        expandBtn.Width = 36;
-        expandBtn.Height = 36;
-
-        Button compactHangUp = Critical(Icon(HangUpGlyph), Strings.T("End call"), () => HungUp?.Invoke());
-        compactHangUp.Width = 40;
-        compactHangUp.Height = 36;
+        _compactMic = new CallKey(FluentIcons.Mic, Strings.T("Mute"), ToggleMute, 38, 20);
+        var expand = new CallKey(FluentIcons.Expand, Strings.T("Expand call"), () => SetCompact(false), 38, 20);
+        Button compactHangUp = HangUpButton(44, 38, 20);
 
         var compactControls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
-        compactControls.Children.Add(_compactMic);
-        compactControls.Children.Add(expandBtn);
+        compactControls.Children.Add(_compactMic.Button);
+        compactControls.Children.Add(expand.Button);
         compactControls.Children.Add(compactHangUp);
 
         _compactDrag = new Border
@@ -662,7 +478,7 @@ internal sealed partial class CallWindow : Window
         compactRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         compactRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         compactRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        compactRow.Children.Add(_compactPicture);
+        compactRow.Children.Add(compactFace);
         Grid.SetColumn(compactText, 1);
         compactRow.Children.Add(compactText);
         Grid.SetColumn(compactControls, 2);
@@ -679,10 +495,13 @@ internal sealed partial class CallWindow : Window
         Grid.SetRow(compactRow, 1);
         _compactLayout.Children.Add(compactRow);
 
+        _root.Children.Add(_light);
         _root.Children.Add(_fullLayout);
         _root.Children.Add(_compactLayout);
         _root.Children.Add(PipLayout(peer, name, picture, group));
         ShowPipMute();
+        ShowLight(Faces.Glow(peer));
+        DressStage();
         Content = _root;
         Veil.Give(_root);
 
@@ -862,6 +681,7 @@ internal sealed partial class CallWindow : Window
         _root.RequestedTheme = theme;
         Theme.Swap(from, theme, new DependencyObject[] { _root });
         Theme.TitleBar(AppWindow, theme);
+        ShowLight(_tone);
     }
 
     // --- state & live signals -------------------------------------------------------
@@ -876,11 +696,11 @@ internal sealed partial class CallWindow : Window
         {
             _link = true;
         }
-        UpdateGroupControlsVisibility();
-
         bool wasRinging = _state == "incoming";
+        bool other = state != _state;
         _state = state;
-        _shareButton.IsEnabled = state == "active";
+        ShowShare();
+        UpdateGroupControlsVisibility();
         if (state != "incoming")
         {
             Ringing = false;
@@ -889,14 +709,26 @@ internal sealed partial class CallWindow : Window
         _ringPanel.Visibility = ringing ? Visibility.Visible : Visibility.Collapsed;
         _controls.Visibility = ringing ? Visibility.Collapsed : Visibility.Visible;
         _endedButtons.Visibility = Visibility.Collapsed;
+        Ripple(state is "incoming" or "calling" or "ringing");
+        if (other && ringing)
+        {
+            Motion.Ring(_ringSign, _ringSign.Width);
+        }
         if (wasRinging && !ringing)
         {
-            _picture.Width = _picture.Height = 120;
-            _waveOuter.Width = _waveOuter.Height = 120;
-            _waveInner.Width = _waveInner.Height = 120;
-            _name.Style = Style("TitleTextBlockStyle");
+            Motion.Settle(_ringSign);
+            SizeFace(FaceSize);
+            _name.FontSize = 28;
+            _status.FontSize = 16;
+            _hushRoom.Visibility = Visibility.Visible;
+            if (_calling is not null)
+            {
+                _calling.Visibility = Visibility.Collapsed;
+            }
             CallSize();
             SetPeople(_people);
+            Motion.SlideUp(_single, 16);
+            Motion.SlideUp(_controls, 16);
         }
         _answered = answered;
         if (muted != _muted)
@@ -907,9 +739,7 @@ internal sealed partial class CallWindow : Window
         if (handRaised != _handRaised)
         {
             _handRaised = handRaised;
-            _showingHand = true;
-            _handButton.IsChecked = handRaised;
-            _showingHand = false;
+            ShowHand();
             UpdateTiles();
         }
         SetStatus(state switch
@@ -918,7 +748,7 @@ internal sealed partial class CallWindow : Window
             "calling" => Strings.T("Calling…"),
             "ringing" => Strings.T("Ringing…"),
             "connecting" => Strings.T("Connecting…"),
-            _ => _status.Text,
+            _ => _said,
         });
         if (state == "active" && answered > 0)
         {
@@ -933,30 +763,6 @@ internal sealed partial class CallWindow : Window
             ? (_video ? Strings.T("Incoming group video call") : Strings.T("Incoming group voice call"))
             : (_video ? Strings.T("Incoming video call") : Strings.T("Incoming voice call"));
         return _ringSilenced ? $"{label} · {Strings.T("Silenced")}" : label;
-    }
-
-    /// <summary>Live audio levels (0..100) for the speaking wave around the avatar.</summary>
-    public void SetLevels(int mic, int speaker)
-    {
-        if (Ended || Ringing)
-        {
-            return;
-        }
-        double level = Math.Clamp(Math.Max(speaker, mic * 0.7) / 100.0, 0, 1);
-        if (level < 0.04)
-        {
-            _waveInner.Opacity = 0;
-            _waveOuter.Opacity = 0;
-            _waveInnerScale.ScaleX = _waveInnerScale.ScaleY = 1;
-            _waveOuterScale.ScaleX = _waveOuterScale.ScaleY = 1;
-            return;
-        }
-        _waveInner.Opacity = 0.14 + level * 0.22;
-        _waveOuter.Opacity = 0.06 + level * 0.14;
-        double inner = 1.06 + level * 0.22;
-        double outer = 1.14 + level * 0.42;
-        _waveInnerScale.ScaleX = _waveInnerScale.ScaleY = inner;
-        _waveOuterScale.ScaleX = _waveOuterScale.ScaleY = outer;
     }
 
     /// <summary>Shows a floating reaction pill in the call stage and on the sender's tile.</summary>
@@ -995,13 +801,13 @@ internal sealed partial class CallWindow : Window
             var admit = new Button
             {
                 Style = Style("AccentButtonStyle"),
-                Content = Labelled(CheckGlyph, Strings.T("Admit")),
+                Content = Labelled(FluentIcons.Tick, Strings.T("Admit"), out _),
                 Padding = new Thickness(10, 4, 10, 4),
             };
             admit.Click += (_, _) => AdmitPressed?.Invoke(first.Jid);
             var deny = new Button
             {
-                Content = Labelled(CloseGlyph, Strings.T("Deny")),
+                Content = Labelled(FluentIcons.Dismiss, Strings.T("Deny"), out _),
                 Padding = new Thickness(10, 4, 10, 4),
             };
             deny.Click += (_, _) => DenyPressed?.Invoke(first.Jid);
@@ -1034,8 +840,7 @@ internal sealed partial class CallWindow : Window
         _ticker.Stop();
         _reactionTimer.Stop();
         _waitingBanner.Visibility = Visibility.Collapsed;
-        _waveInner.Opacity = 0;
-        _waveOuter.Opacity = 0;
+        Fade();
         // Small, it says so where it is, and goes; large only for its buttons.
         bool showRetry = reason is "declined" or "unanswered" or "failed" or "lost";
         if (_compact && showRetry)
@@ -1055,6 +860,10 @@ internal sealed partial class CallWindow : Window
         _ringPanel.Visibility = Visibility.Collapsed;
         _endedButtons.Visibility = showRetry ? Visibility.Visible : Visibility.Collapsed;
         _bar.Visibility = showRetry ? Visibility.Visible : Visibility.Collapsed;
+        for (int at = 0; showRetry && at < _endedButtons.Children.Count; at++)
+        {
+            Motion.Rise((FrameworkElement)_endedButtons.Children[at], at, 50);
+        }
 
         SetStatus(reason switch
         {
@@ -1071,7 +880,7 @@ internal sealed partial class CallWindow : Window
         });
         if (_answered > 0 && reason is "ended" or "lost")
         {
-            SetStatus(_status.Text + " · " + Format.Duration(Math.Max(0, DateTimeOffset.UtcNow.ToUnixTimeSeconds() - _answered)));
+            SetStatus(_said + " · " + Format.Duration(Math.Max(0, DateTimeOffset.UtcNow.ToUnixTimeSeconds() - _answered)));
         }
 
         if (!showRetry)
@@ -1112,47 +921,47 @@ internal sealed partial class CallWindow : Window
         }
     }
 
+    /// <summary>The time is on already, and only goes on.</summary>
+    private bool _timed;
+
     private void ShowTime()
     {
         if (_state == "active" && _answered > 0 && !Ended)
         {
-            SetStatus(Format.Duration(Math.Max(0, DateTimeOffset.UtcNow.ToUnixTimeSeconds() - _answered)));
+            SetStatus(Format.Duration(Math.Max(0, DateTimeOffset.UtcNow.ToUnixTimeSeconds() - _answered)), still: _timed);
+            _timed = true;
         }
-    }
-
-    private void SetStatus(string text)
-    {
-        _status.Text = text;
-        _screenStatus.Text = text;
-        _compactStatus.Text = text;
-        _pipStatus.Text = text;
-        SayAbout();
     }
 
     private void UpdateGroupControlsVisibility()
     {
-        _cameraButton.Visibility = HasCamera ? Visibility.Visible : Visibility.Collapsed;
+        _cameraGroup.Visibility = HasCamera ? Visibility.Visible : Visibility.Collapsed;
         FitBar();
     }
 
     private void UpdateRingMute(bool muted)
     {
         _ringMuted = muted;
-        _ringMuteIcon.Glyph = muted ? MicOffGlyph : MicGlyph;
-        _ringMuteLabel.Text = muted ? Strings.T("Answer muted") : Strings.T("Mic on");
+        _ringMute.Show(muted ? FluentIcons.MicOff : FluentIcons.Mic, muted ? Strings.T("Answer muted") : Strings.T("Mic on"),
+            muted ? Strings.T("Unmute") : Strings.T("Answer muted"), muted);
+    }
+
+    private void ShowSilenced()
+    {
+        _ringSilence.Show(_ringSilenced ? FluentIcons.BellOff : FluentIcons.Bell, Strings.T(_ringSilenced ? "Silenced" : "Silence"),
+            Strings.T(_ringSilenced ? "Silenced" : "Silence"), _ringSilenced);
     }
 
     private void SetOwnHand(bool raised)
     {
-        if (_showingHand)
-        {
-            return;
-        }
         _handRaised = raised;
-        Tip(_handButton, raised ? Strings.T("Lower hand") : Strings.T("Raise hand"));
+        ShowHand();
         HandRaisedChanged?.Invoke(raised);
         UpdateTiles();
     }
+
+    private void ShowHand() => _hand.Show(_handRaised ? FluentIcons.HandUp : FluentIcons.Hand,
+        _handRaised ? Strings.T("Lower hand") : Strings.T("Raise hand"), _handRaised ? KeyLook.On : KeyLook.Plain);
 
     private void CopyCallLink()
     {
@@ -1169,10 +978,14 @@ internal sealed partial class CallWindow : Window
     private void ToggleDrawer()
     {
         bool open = _drawer.Visibility != Visibility.Visible;
-        _drawer.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
         if (open)
         {
             RebuildDrawer();
+            Motion.SlideIn(_drawer);
+        }
+        else
+        {
+            Motion.SlideOut(_drawer);
         }
     }
 
@@ -1188,9 +1001,7 @@ internal sealed partial class CallWindow : Window
             Style = Style("BodyStrongTextBlockStyle"),
             VerticalAlignment = VerticalAlignment.Center,
         });
-        Button close = IconButton(CloseGlyph, Strings.T("Close"), () => _drawer.Visibility = Visibility.Collapsed);
-        close.Width = 28;
-        close.Height = 28;
+        Button close = InfoPieces.Tool(FluentIcons.Dismiss, Strings.T("Close"), ToggleDrawer, 30, 30, 15);
         Grid.SetColumn(close, 1);
         headerRow.Children.Add(close);
         _drawerContent.Children.Add(headerRow);
@@ -1199,7 +1010,7 @@ internal sealed partial class CallWindow : Window
         {
             var copy = new Button
             {
-                Content = Labelled(LinkGlyph, Strings.T("Copy call link")),
+                Content = Labelled(FluentIcons.Link, Strings.T("Copy call link"), out _),
                 HorizontalAlignment = HorizontalAlignment.Stretch,
             };
             copy.Click += (_, _) => CopyCallLink();
@@ -1235,17 +1046,13 @@ internal sealed partial class CallWindow : Window
                 });
                 if (_waitingIsAdmin)
                 {
-                    Button admit = IconButton(CheckGlyph, Strings.T("Admit"), () => AdmitPressed?.Invoke(person.Jid));
-                    admit.Width = 30;
-                    admit.Height = 30;
-                    admit.Foreground = new SolidColorBrush(Green);
+                    Button admit = InfoPieces.Quiet(FluentIcons.Make(FluentIcons.Tick, 18, new SolidColorBrush(Green)), 32, Strings.T("Admit"), () => AdmitPressed?.Invoke(person.Jid));
+                    admit.Width = 32;
                     Grid.SetColumn(admit, 1);
                     row.Children.Add(admit);
 
-                    Button deny = IconButton(CloseGlyph, Strings.T("Deny"), () => DenyPressed?.Invoke(person.Jid));
-                    deny.Width = 30;
-                    deny.Height = 30;
-                    deny.Foreground = new SolidColorBrush(Red);
+                    Button deny = InfoPieces.Quiet(FluentIcons.Make(FluentIcons.Dismiss, 16, InfoPieces.Danger), 32, Strings.T("Deny"), () => DenyPressed?.Invoke(person.Jid));
+                    deny.Width = 32;
                     Grid.SetColumn(deny, 2);
                     row.Children.Add(deny);
                 }
@@ -1314,15 +1121,11 @@ internal sealed partial class CallWindow : Window
         {
             RebuildDrawer();
         }
-        _showingMute = true;
-        _mic.IsChecked = _muted;
-        _compactMic.IsChecked = _muted;
-        _showingMute = false;
-        _micIcon.Glyph = _muted ? MicOffGlyph : MicGlyph;
-        _compactMicIcon.Glyph = _muted ? MicOffGlyph : MicGlyph;
+        string icon = _muted ? FluentIcons.MicOff : FluentIcons.Mic, tip = _muted ? Strings.T("Unmute") : Strings.T("Mute");
+        KeyLook look = _muted ? KeyLook.Off : KeyLook.Plain;
+        _mic.Show(icon, tip, look);
+        _compactMic.Show(icon, tip, look);
         ShowPipMute();
-        Tip(_mic, _muted ? Strings.T("Unmute") : Strings.T("Mute"));
-        Tip(_compactMic, _muted ? Strings.T("Unmute") : Strings.T("Mute"));
     }
 
     // --- reactions flyout & audio devices -------------------------------------------
@@ -1459,14 +1262,16 @@ internal sealed partial class CallWindow : Window
         TextWrapping = TextWrapping.Wrap,
     };
 
-    private static FontIcon Icon(string glyph) => new() { Glyph = glyph, FontSize = 16 };
-
-    private static StackPanel Labelled(string glyph, string text)
+    /// <summary>An icon and a word, in the button's own colour.</summary>
+    private static StackPanel Labelled(string icon, string text, out PathIcon sign)
     {
-        var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        content.Children.Add(Icon(glyph));
-        content.Children.Add(new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center });
-        return content;
+        sign = FluentIcons.Sign(icon);
+        return new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 9,
+            Children = { sign, new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center } },
+        };
     }
 
     private static void Tip(FrameworkElement element, string tip)
@@ -1475,23 +1280,43 @@ internal sealed partial class CallWindow : Window
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(element, tip);
     }
 
-    private static Button IconButton(string glyph, string tip, Action click)
+    /// <summary>What ends the call. Its handset lifts a little as it is
+    /// pointed at.</summary>
+    private Button HangUpButton(double width, double height, double drawn)
     {
-        var button = new Button { Content = Icon(glyph), Width = 40, Height = 40, Padding = new Thickness(0) };
-        Tip(button, tip);
+        PathIcon sign = FluentIcons.Sign(FluentIcons.HangUp, drawn);
+        var lift = new RotateTransform();
+        sign.RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5);
+        sign.RenderTransform = lift;
+        Button button = Filled(Red, sign, Strings.T("End call"), () => HungUp?.Invoke(), height);
+        button.Width = width;
+        button.Padding = new Thickness(0);
+        button.PointerEntered += (_, _) => Motion.Turn(lift, -10);
+        button.PointerExited += (_, _) => Motion.Turn(lift, 0);
+        return button;
+    }
+
+    /// <summary>One beside <see cref="Filled"/>, of the button's usual colour.</summary>
+    private static Button Round(string icon, string text, Action click)
+    {
+        var button = new Button
+        {
+            Content = Labelled(icon, text, out _),
+            Height = 44,
+            Padding = new Thickness(17, 0, 20, 0),
+            CornerRadius = new CornerRadius(22),
+        };
+        Tip(button, text);
         button.Click += (_, _) => click();
         return button;
     }
 
-    /// <summary>What ends or refuses the call.</summary>
-    private static Button Critical(UIElement content, string tip, Action click) => Filled(Red, content, tip, click);
-
     /// <summary>A button in a colour of its own, whatever the app's is: red
     /// for no, green for yes (with the app in red, Accept looked as Decline
     /// does).</summary>
-    private static Button Filled(Windows.UI.Color colour, UIElement content, string tip, Action click)
+    private static Button Filled(Windows.UI.Color colour, UIElement content, string tip, Action click, double height)
     {
-        var button = new Button { Content = content, Height = 40, Background = new SolidColorBrush(colour), Foreground = new SolidColorBrush(Colors.White) };
+        var button = new Button { Content = content, Height = height, MinWidth = 0, Padding = new Thickness(17, 0, 20, 0), CornerRadius = new CornerRadius(height / 2), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Background = new SolidColorBrush(colour), Foreground = new SolidColorBrush(Colors.White) };
         button.Resources["ButtonBackgroundPointerOver"] = new SolidColorBrush(Mix(colour, Colors.White, 0.1));
         button.Resources["ButtonBackgroundPressed"] = new SolidColorBrush(Mix(colour, Colors.Black, 0.12));
         foreach (string state in new[] { "", "PointerOver", "Pressed" })

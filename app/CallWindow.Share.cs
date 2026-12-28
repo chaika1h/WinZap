@@ -16,26 +16,12 @@ namespace WinZap;
 /// </summary>
 internal sealed partial class CallWindow
 {
-    // Fluent's own, as the camera's are (fluentui-system-icons, 20 regular):
-    // share screen start, and stop.
-    private const string ShareShape =
-        "F1 M10,14 A0.5,0.5,0,0,1,9.5,13.5 L9.5,7.7 L7.85,9.36 A0.5,0.5,0,1,1,7.15,8.66 L9.65,6.16 "
-        + "C9.85,5.96,10.15,5.96,10.35,6.16 L12.85,8.66 A0.5,0.5,0,0,1,12.15,9.36 L10.5,7.71 L10.5,13.5 "
-        + "A0.5,0.5,0,0,1,10,14 Z M2,6 C2,4.9,2.9,4,4,4 L16,4 A2,2,0,0,1,18,6 L18,14 A2,2,0,0,1,16,16 L4,16 "
-        + "A2,2,0,0,1,2,14 Z M4,5 A1,1,0,0,0,3,6 L3,14 A1,1,0,0,0,4,15 L16,15 A1,1,0,0,0,17,14 L17,6 A1,1,0,0,0,16,5 Z";
-    private const string ShareStopShape =
-        "F1 M 7.15,7.15 c 0.2,-0.2,0.5,-0.2,0.7,0 L 10,9.29 l 2.15,-2.14 a 0.5,0.5,0,0,1,0.7,0.7 L 10.71,10 l 2.14,2.15 " +
-        "a 0.5,0.5,0,0,1,-0.7,0.7 L 10,10.71 l -2.15,2.14 a 0.5,0.5,0,0,1,-0.7,-0.7 L 9.29,10 L 7.15,7.85 a 0.5,0.5,0,0,1,0,-0.7 z " +
-        "M 2,6.5 A 2.5,2.5,0,0,1,4.5,4 h 11 A 2.5,2.5,0,0,1,18,6.5 v 7 a 2.5,2.5,0,0,1,-2.5,2.5 h -11 A 2.5,2.5,0,0,1,2,13.5 z " +
-        "M 4.5,5 C 3.67,5,3,5.67,3,6.5 v 7 c 0,0.83,0.67,1.5,1.5,1.5 h 11 c 0.83,0,1.5,-0.67,1.5,-1.5 v -7 c 0,-0.83,-0.67,-1.5,-1.5,-1.5 z";
-
     /// <summary>Our screen is shared, in place of our camera, or no longer:
     /// for the engine, which tells the others.</summary>
     public event Action<bool>? ShareChanged;
 
-    private ToggleButton _shareButton = null!;
+    private CallKey _shareKey = null!;
     private Button _pipShare = null!;
-    private bool _showingShare;
     /// <summary>Our screen is shared (it may still be starting).</summary>
     private bool _sharing;
     /// <summary>What to share is being asked.</summary>
@@ -54,40 +40,21 @@ internal sealed partial class CallWindow
     /// <summary>The others get a picture of us: our camera's, or our screen's.</summary>
     private bool Shown => _cameraOn || _sharing;
 
-    private static PathIcon ShareIcon(bool stop) => new() { Data = Ui.ShapeOf(stop ? ShareStopShape : ShareShape), Width = 20, Height = 20 };
-
     // --- ours -----------------------------------------------------------------------
 
-    private ToggleButton ShareButton()
-    {
-        _shareButton = new ToggleButton { Width = SpareWidth, Height = 40, Padding = new Thickness(0) };
-        void Pressed(bool on)
-        {
-            if (!_showingShare && on != _sharing)
-            {
-                ToggleShare();
-            }
-        }
-        _shareButton.Checked += (_, _) => Pressed(on: true);
-        _shareButton.Unchecked += (_, _) => Pressed(on: false);
-        return _shareButton;
-    }
+    private CallKey ShareButton() => _shareKey = new CallKey(FluentIcons.ShareScreen, ShareWords, ToggleShare);
 
     private Button PipShareKey()
     {
-        _pipShare = PictureZoom.Key(ShareIcon(stop: true), Strings.T("Stop sharing"), 40, () => StopSharing(cameraBack: true));
+        _pipShare = PictureZoom.Key(FluentIcons.Sign(FluentIcons.ShareStop, 20), Strings.T("Stop sharing"), 40, () => StopSharing(cameraBack: true));
         _pipShare.Visibility = Visibility.Collapsed;
         return _pipShare;
     }
 
     private void ShowShare()
     {
-        _showingShare = true;
-        _shareButton.IsChecked = _sharing;
-        _showingShare = false;
-        _shareButton.IsEnabled = _state == "active";
-        _shareButton.Content = ShareIcon(_sharing);
-        Tip(_shareButton, ShareWords);
+        _shareKey.Button.IsEnabled = _state == "active";
+        _shareKey.Show(_sharing ? FluentIcons.ShareStop : FluentIcons.ShareScreen, ShareWords, _sharing ? KeyLook.On : KeyLook.Plain);
         _pipShare.Visibility = _sharing ? Visibility.Visible : Visibility.Collapsed;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_mirror, _sharing ? Strings.T("Your screen") : Strings.T("Your camera"));
     }
@@ -258,7 +225,7 @@ internal sealed partial class CallWindow
     /// screen's.</summary>
     private Grid WithShare(Grid row, string name, double size)
     {
-        FrameworkElement sign = Ui.ShapeIcon(ShareShape, size, new SolidColorBrush(Microsoft.UI.Colors.White));
+        FrameworkElement sign = Ui.ShapeIcon(FluentIcons.ShareScreen, size, new SolidColorBrush(Microsoft.UI.Colors.White));
         sign.Margin = new Thickness(6, 0, 0, 0);
         sign.Visibility = Visibility.Collapsed;
         Tip(sign, Strings.F($"{name} is sharing their screen"));

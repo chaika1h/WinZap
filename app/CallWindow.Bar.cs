@@ -11,64 +11,55 @@ namespace WinZap;
 /// </summary>
 internal sealed partial class CallWindow
 {
-    private const string MoreGlyph = "\uE712";
     /// <summary>One of the buttons between, and the space to the next.</summary>
-    private const double SpareWidth = 40;
+    private const double SpareWidth = CallKey.Size;
     private const double BarSpacing = 4;
 
     /// <summary>A button that may give way.</summary>
-    /// <param name="Sign">Its sign in the menu: a glyph, or a shape.</param>
+    /// <param name="Sign">Its icon in the menu.</param>
     /// <param name="Fits">Whether this call has any use for it.</param>
-    private sealed record Spare(ButtonBase Button, string Sign, Func<string> Words, Func<bool> Fits, Action Press);
+    private sealed record Spare(CallKey Key, Func<string> Sign, Func<string> Words, Func<bool> Fits, Action Press);
 
     /// <summary>The first gives way last.</summary>
     private readonly List<Spare> _spares = new();
     private readonly StackPanel _buttons = new() { Orientation = Orientation.Horizontal, Spacing = BarSpacing, VerticalAlignment = VerticalAlignment.Center };
+    private readonly StackPanel _micGroup = new() { Orientation = Orientation.Horizontal, Spacing = 1 };
     private StackPanel _between = null!;
-    private ToggleButton _handButton = null!;
-    private Button _more = null!;
+    private CallKey _hand = null!;
+    private CallKey _more = null!;
 
     /// <summary>The buttons in the bar's middle, in their order there.</summary>
     private StackPanel Between()
     {
         bool Several() => _group || _link;
-        ToggleButton share = ShareButton();
         Flyout reactions = ReactionFlyout();
-        Button react = IconButton(EmojiGlyph, Strings.T("Reactions"), () => { });
-        react.Flyout = reactions;
-        _handButton = new ToggleButton
-        {
-            Content = new TextBlock { Text = "✋", FontSize = 15, VerticalAlignment = VerticalAlignment.Center },
-            Width = SpareWidth,
-            Height = 40,
-            Padding = new Thickness(0),
-        };
-        Tip(_handButton, Strings.T("Raise hand"));
-        _handButton.Checked += (_, _) => SetOwnHand(true);
-        _handButton.Unchecked += (_, _) => SetOwnHand(false);
-        Button people = IconButton(PeopleGlyph, Strings.T("Participants"), ToggleDrawer);
-        Button add = IconButton(AddPersonGlyph, Strings.T("Add people"), AddPeople);
-        Button link = IconButton(LinkGlyph, Strings.T("Copy call link"), CopyCallLink);
-        Button chat = IconButton(ChatGlyph, Strings.T("Message"), () => ChatPressed?.Invoke());
-        Button small = IconButton(CompactGlyph, Strings.T("Compact mode"), () => SetCompact(true));
-        _more = IconButton(MoreGlyph, Strings.T("More"), () => { });
-        _more.Flyout = MoreMenu();
-        _more.Visibility = Visibility.Collapsed;
+        CallKey share = ShareButton();
+        var react = new CallKey(FluentIcons.Emoji, Strings.T("Reactions"));
+        react.Button.Flyout = reactions;
+        _hand = new CallKey(FluentIcons.Hand, Strings.T("Raise hand"), () => SetOwnHand(!_handRaised));
+        var people = new CallKey(FluentIcons.People, Strings.T("Participants"), ToggleDrawer);
+        var add = new CallKey(FluentIcons.PersonAdd, Strings.T("Add people"), AddPeople);
+        var link = new CallKey(FluentIcons.Link, Strings.T("Copy call link"), CopyCallLink);
+        var chat = new CallKey(FluentIcons.Chat, Strings.T("Message"), () => ChatPressed?.Invoke());
+        var small = new CallKey(FluentIcons.PipIn, Strings.T("Compact mode"), () => SetCompact(true));
+        _more = new CallKey(FluentIcons.More, Strings.T("More"));
+        _more.Button.Flyout = MoreMenu();
+        _more.Button.Visibility = Visibility.Collapsed;
 
-        _spares.Add(new Spare(share, ShareShape, () => ShareWords, () => _video, ToggleShare));
-        _spares.Add(new Spare(_handButton, "\uE7C9", () => Strings.T("Raise hand"), Several, () => _handButton.IsChecked = !_handRaised));
-        _spares.Add(new Spare(people, PeopleGlyph, () => Strings.T("Participants"), Several, ToggleDrawer));
-        _spares.Add(new Spare(small, CompactGlyph, () => Strings.T("Compact mode"), () => true, () => SetCompact(true)));
+        _spares.Add(new Spare(share, () => _sharing ? FluentIcons.ShareStop : FluentIcons.ShareScreen, () => ShareWords, () => _video && _state == "active", ToggleShare));
+        _spares.Add(new Spare(_hand, () => _handRaised ? FluentIcons.HandUp : FluentIcons.Hand, () => _handRaised ? Strings.T("Lower hand") : Strings.T("Raise hand"), Several, () => SetOwnHand(!_handRaised)));
+        _spares.Add(new Spare(people, () => FluentIcons.People, () => Strings.T("Participants"), Several, ToggleDrawer));
+        _spares.Add(new Spare(small, () => FluentIcons.PipIn, () => Strings.T("Compact mode"), () => true, () => SetCompact(true)));
         // Direct 1:1 call reactions need whatsapp-rust 0.10; keep them to group and link calls until then.
-        _spares.Add(new Spare(react, EmojiGlyph, () => Strings.T("Reactions"), Several, () => reactions.ShowAt(_more)));
-        _spares.Add(new Spare(chat, ChatGlyph, () => Strings.T("Message"), () => true, () => ChatPressed?.Invoke()));
-        _spares.Add(new Spare(add, AddPersonGlyph, () => Strings.T("Add people"), () => true, AddPeople));
-        _spares.Add(new Spare(link, LinkGlyph, () => Strings.T("Copy call link"), () => _link, CopyCallLink));
+        _spares.Add(new Spare(react, () => FluentIcons.Emoji, () => Strings.T("Reactions"), Several, () => reactions.ShowAt(_more.Button)));
+        _spares.Add(new Spare(chat, () => FluentIcons.Chat, () => Strings.T("Message"), () => true, () => ChatPressed?.Invoke()));
+        _spares.Add(new Spare(add, () => FluentIcons.PersonAdd, () => Strings.T("Add people"), () => true, AddPeople));
+        _spares.Add(new Spare(link, () => FluentIcons.Link, () => Strings.T("Copy call link"), () => _link, CopyCallLink));
 
-        _between = new StackPanel { Orientation = Orientation.Horizontal, Spacing = BarSpacing, Resources = Xaml.Load<ResourceDictionary>(SubtleButtons) };
-        foreach (ButtonBase button in new ButtonBase[] { share, react, _handButton, people, add, link, chat, small, _more })
+        _between = new StackPanel { Orientation = Orientation.Horizontal, Spacing = BarSpacing };
+        foreach (CallKey key in new[] { share, react, _hand, people, add, link, chat, small, _more })
         {
-            _between.Children.Add(button);
+            _between.Children.Add(key.Button);
         }
         return _between;
     }
@@ -94,17 +85,15 @@ internal sealed partial class CallWindow
             menu.Items.Clear();
             foreach (Spare spare in _spares)
             {
-                if (spare.Button.Visibility == Visibility.Visible || !spare.Fits())
+                if (spare.Key.Button.Visibility == Visibility.Visible || !spare.Fits())
                 {
                     continue;
                 }
                 var item = new MenuFlyoutItem
                 {
                     Text = spare.Words(),
-                    Icon = spare.Sign.Length == 1
-                        ? new FontIcon { Glyph = spare.Sign }
-                        : new PathIcon { Data = Ui.ShapeOf(spare.Sign), Width = 20, Height = 20 },
-                    IsEnabled = spare.Button.IsEnabled,
+                    Icon = FluentIcons.ForMenu(spare.Sign()),
+                    IsEnabled = spare.Key.Button.IsEnabled,
                 };
                 // Once the menu is gone: what it opens may be in its place.
                 item.Click += (_, _) => DispatcherQueue.TryEnqueue(() => spare.Press());
@@ -126,7 +115,7 @@ internal sealed partial class CallWindow
         int wanted = _spares.Count(spare => spare.Fits());
         int shown = wanted;
         // Before it is first laid out nothing is known of any width.
-        if (_bar.ActualWidth > 0 && _mic.DesiredSize.Width > 0)
+        if (_bar.ActualWidth > 0 && _micGroup.DesiredSize.Width > 0)
         {
             double around = _controls.Padding.Left + _controls.Padding.Right + _controls.BorderThickness.Left + _controls.BorderThickness.Right;
             double others = _buttons.Children
@@ -137,9 +126,15 @@ internal sealed partial class CallWindow
         int left = shown;
         foreach (Spare spare in _spares)
         {
-            spare.Button.Visibility = spare.Fits() && left-- > 0 ? Visibility.Visible : Visibility.Collapsed;
+            Button button = spare.Key.Button;
+            bool seen = spare.Fits() && left-- > 0;
+            if (seen && button.Visibility != Visibility.Visible && _bar.ActualWidth > 0)
+            {
+                Motion.PopIn(button);
+            }
+            button.Visibility = seen ? Visibility.Visible : Visibility.Collapsed;
         }
-        _more.Visibility = shown < wanted ? Visibility.Visible : Visibility.Collapsed;
+        _more.Button.Visibility = shown < wanted ? Visibility.Visible : Visibility.Collapsed;
         FitAbout();
     }
 }

@@ -306,6 +306,72 @@ internal static class Motion
         element.Unloaded += (_, _) => visual.StopAnimation("Opacity");
     }
 
+    /// <summary>A ring that goes out from under something and is gone, over
+    /// and over (who calls). <see cref="Settle"/> ends it.</summary>
+    public static void Ripple(FrameworkElement ring, double size, float reach, int milliseconds, int wait)
+    {
+        if (!Enabled)
+        {
+            return;
+        }
+        Visual visual = ElementCompositionPreview.GetElementVisual(ring);
+        visual.CenterPoint = new Vector3((float)size / 2, (float)size / 2, 0);
+        Vector3KeyFrameAnimation grow = visual.Compositor.CreateVector3KeyFrameAnimation();
+        grow.InsertKeyFrame(0, Vector3.One);
+        grow.InsertKeyFrame(1, new Vector3(reach, reach, 1), Ease(visual.Compositor, DecelerateMin));
+        ScalarKeyFrameAnimation fade = visual.Compositor.CreateScalarKeyFrameAnimation();
+        fade.InsertKeyFrame(0, 0.4f);
+        fade.InsertKeyFrame(1, 0, Ease(visual.Compositor, EasyEase));
+        Forever(visual, "Scale", grow, milliseconds, wait);
+        Forever(visual, "Opacity", fade, milliseconds, wait);
+    }
+
+    /// <summary>A handset that rings: it shakes, and rests, over and over.
+    /// <see cref="Settle"/> ends it.</summary>
+    public static void Ring(FrameworkElement icon, double size)
+    {
+        if (!Enabled)
+        {
+            return;
+        }
+        Visual visual = ElementCompositionPreview.GetElementVisual(icon);
+        visual.CenterPoint = new Vector3((float)size / 2, (float)size / 2, 0);
+        ScalarKeyFrameAnimation shake = visual.Compositor.CreateScalarKeyFrameAnimation();
+        shake.InsertKeyFrame(0, 0);
+        for (int turn = 0; turn < 6; turn++)
+        {
+            shake.InsertKeyFrame(0.08f * (turn + 1), turn % 2 == 0 ? -14 : 14, Ease(visual.Compositor, EasyEase));
+        }
+        shake.InsertKeyFrame(0.56f, 0, Ease(visual.Compositor, EasyEase));
+        shake.InsertKeyFrame(1, 0);
+        Forever(visual, "RotationAngleInDegrees", shake, 1500, 0);
+    }
+
+    private static void Forever(Visual visual, string property, KeyFrameAnimation animation, int milliseconds, int wait)
+    {
+        animation.Duration = TimeSpan.FromMilliseconds(milliseconds);
+        animation.IterationBehavior = AnimationIterationBehavior.Forever;
+        animation.DelayTime = TimeSpan.FromMilliseconds(wait);
+        animation.DelayBehavior = AnimationDelayBehavior.SetInitialValueBeforeDelay;
+        visual.StartAnimation(property, animation);
+    }
+
+    /// <summary>What goes on by itself (<see cref="Ripple"/>,
+    /// <see cref="Ring"/>) stops, and is as it was.</summary>
+    public static void Settle(FrameworkElement element)
+    {
+        if (!Enabled)
+        {
+            return;
+        }
+        Visual visual = ElementCompositionPreview.GetElementVisual(element);
+        foreach (string property in new[] { "Scale", "Opacity", "RotationAngleInDegrees" })
+        {
+            visual.StopAnimation(property);
+        }
+        (visual.Scale, visual.Opacity, visual.RotationAngleInDegrees) = (Vector3.One, 1, 0);
+    }
+
     /// <summary>A list's rows, just put elsewhere all together: drawn from
     /// where they were seen, they go to their new place. Evenly slower, not on
     /// Fluent's curves, half of whose way is gone in two frames: that is right

@@ -66,6 +66,25 @@ internal static class InfoGlow
         return Keep(key, Fade(light, Wide, 0));
     }
 
+    /// <summary>A picture's glow as one colour: the light round it where there
+    /// is no room for all of them.</summary>
+    public static async Task<Color?> Tone(string path)
+    {
+        if (await Of(path) is not { } glow)
+        {
+            return null;
+        }
+        byte[] pixels = glow.PixelBuffer.ToArray();
+        // Those at the top, which don't fade yet.
+        int whole = (int)(Tall * Whole) * Wide;
+        long red = 0, green = 0, blue = 0;
+        for (int at = 0; at < whole * 4; at += 4)
+        {
+            (blue, green, red) = (blue + pixels[at], green + pixels[at + 1], red + pixels[at + 2]);
+        }
+        return Color.FromArgb(0xFF, (byte)(red / whole), (byte)(green / whole), (byte)(blue / whole));
+    }
+
     private static WriteableBitmap Keep(string key, byte[] pixels)
     {
         var bitmap = new WriteableBitmap(Wide, Tall);

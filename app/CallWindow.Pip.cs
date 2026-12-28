@@ -26,7 +26,8 @@ internal sealed partial class CallWindow
     private Grid _pipOver = null!;
     private TextBlock _pipStatus = null!;
     private Border _pipMuted = null!;
-    private readonly FontIcon _pipMicIcon = new() { FontSize = 16 };
+    private readonly PathIcon _pipMicIcon = FluentIcons.Sign(FluentIcons.Mic, 20);
+    private readonly PathIcon _pipCameraIcon = FluentIcons.Sign(FluentIcons.Video, 20);
     private Button _pipMic = null!;
     private Button _pipCamera = null!;
     /// <summary>All of the window that Windows itself drags it by, which gets
@@ -59,7 +60,7 @@ internal sealed partial class CallWindow
         {
             heading.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, unit) });
         }
-        heading.Children.Add(PictureZoom.Key(new FontIcon { Glyph = ExpandGlyph, FontSize = 14 }, Strings.T("Expand call"), 32, () => SetCompact(false)));
+        heading.Children.Add(PictureZoom.Key(FluentIcons.Sign(FluentIcons.Expand), Strings.T("Expand call"), 32, () => SetCompact(false)));
         Grid whose = WithShare(WithMuted(who, name, 12, HorizontalAlignment.Left, new SolidColorBrush(Colors.White)), name, 13);
         Grid.SetColumn(whose, 1);
         heading.Children.Add(whose);
@@ -70,11 +71,8 @@ internal sealed partial class CallWindow
         top.VerticalAlignment = VerticalAlignment.Top;
 
         _pipMic = PictureZoom.Key(_pipMicIcon, Strings.T("Mute"), 40, ToggleMute);
-        _pipCamera = PictureZoom.Key(CameraIcon(_cameraOn), Strings.T("Turn on camera"), 40, () => TurnCamera(!_cameraOn));
-        Button hangUp = Critical(Icon(HangUpGlyph), Strings.T("End call"), () => HungUp?.Invoke());
-        hangUp.Width = 48;
-        hangUp.Height = 32;
-        hangUp.Padding = new Thickness(0);
+        _pipCamera = PictureZoom.Key(_pipCameraIcon, Strings.T("Turn on camera"), 40, () => TurnCamera(!_cameraOn));
+        Button hangUp = HangUpButton(48, 32, 20);
         var keys = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Padding = new Thickness(2) };
         keys.Children.Add(_pipMic);
         keys.Children.Add(_pipCamera);
@@ -99,7 +97,8 @@ internal sealed partial class CallWindow
         _pipOver.DoubleTapped += (_, args) => args.Handled = true;
 
         // Muted is seen without the pointer, too.
-        _pipMuted = PipPanel(new FontIcon { Glyph = MicOffGlyph, FontSize = 14, Margin = new Thickness(8, 7, 8, 7), Foreground = new SolidColorBrush(Colors.White) });
+        _pipMuted = PipPanel(FluentIcons.Make(FluentIcons.MicOff, 17, new SolidColorBrush(Colors.White)));
+        _pipMuted.Padding = new Thickness(7, 6, 7, 6);
         _pipMuted.HorizontalAlignment = HorizontalAlignment.Left;
         _pipMuted.VerticalAlignment = VerticalAlignment.Bottom;
         _pipMuted.Visibility = Visibility.Collapsed;
@@ -211,14 +210,14 @@ internal sealed partial class CallWindow
 
     private void ShowPipMute()
     {
-        _pipMicIcon.Glyph = _muted ? MicOffGlyph : MicGlyph;
+        FluentIcons.Put(_pipMicIcon, _muted ? FluentIcons.MicOff : FluentIcons.Mic);
         Tip(_pipMic, _muted ? Strings.T("Unmute") : Strings.T("Mute"));
         _pipMuted.Visibility = _muted ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void ShowPipCamera()
     {
-        _pipCamera.Content = CameraIcon(_cameraOn);
+        FluentIcons.Put(_pipCameraIcon, CameraIcon(_cameraOn));
         Tip(_pipCamera, _cameraOn ? Strings.T("Turn off camera") : Strings.T("Turn on camera"));
     }
 

@@ -121,7 +121,7 @@ internal sealed partial class CallWindow
                 WatchFrames();
             }
         }
-        _cameraButton.IsEnabled = _video || _state == "active";
+        AllowCamera(_video || _state == "active");
         UpdateGroupControlsVisibility();
         ShowAsks(asks == "theirs");
     }

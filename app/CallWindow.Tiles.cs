@@ -19,22 +19,6 @@ namespace WinZap;
 /// </summary>
 internal sealed partial class CallWindow
 {
-    private const string GridShape =
-        "F1 M7.5,11 C8.33,11,9,11.67,9,12.5 L9,16.5 C9,17.33,8.33,18,7.5,18 L3.5,18 A1.5,1.5,0,0,1,2,16.5 L2,12.5 "
-        + "C2,11.67,2.67,11,3.5,11 Z M16.5,11 C17.33,11,18,11.67,18,12.5 L18,16.5 C18,17.33,17.33,18,16.5,18 L12.5,18 "
-        + "A1.5,1.5,0,0,1,11,16.5 L11,12.5 C11,11.67,11.67,11,12.5,11 Z M7.5,12 L3.5,12 A0.5,0.5,0,0,0,3,12.5 L3,16.5 "
-        + "C3,16.78,3.22,17,3.5,17 L7.5,17 A0.5,0.5,0,0,0,8,16.5 L8,12.5 A0.5,0.5,0,0,0,7.5,12 M16.5,12 L12.5,12 "
-        + "A0.5,0.5,0,0,0,12,12.5 L12,16.5 C12,16.78,12.22,17,12.5,17 L16.5,17 A0.5,0.5,0,0,0,17,16.5 L17,12.5 "
-        + "A0.5,0.5,0,0,0,16.5,12 M7.5,2 C8.33,2,9,2.67,9,3.5 L9,7.5 C9,8.33,8.33,9,7.5,9 L3.5,9 A1.5,1.5,0,0,1,2,7.5 "
-        + "L2,3.5 C2,2.67,2.67,2,3.5,2 Z M16.5,2 C17.33,2,18,2.67,18,3.5 L18,7.5 C18,8.33,17.33,9,16.5,9 L12.5,9 "
-        + "A1.5,1.5,0,0,1,11,7.5 L11,3.5 C11,2.67,11.67,2,12.5,2 Z M7.5,3 L3.5,3 A0.5,0.5,0,0,0,3,3.5 L3,7.5 "
-        + "C3,7.78,3.22,8,3.5,8 L7.5,8 A0.5,0.5,0,0,0,8,7.5 L8,3.5 A0.5,0.5,0,0,0,7.5,3 M16.5,3 L12.5,3 "
-        + "A0.5,0.5,0,0,0,12,3.5 L12,7.5 C12,7.78,12.22,8,12.5,8 L16.5,8 A0.5,0.5,0,0,0,17,7.5 L17,3.5 "
-        + "A0.5,0.5,0,0,0,16.5,3";
-    private const string LargerShape =
-        "F1 M 15.5,4 c 0.28,0,0.5,0.22,0.5,0.5 v 6 a 0.5,0.5,0,0,1,-1,0 V 5.7 L 5.7,15 h 4.8 a 0.5,0.5,0,0,1,0,1 h -6 " +
-        "a 0.5,0.5,0,0,1,-0.5,-0.5 v -6 a 0.5,0.5,0,0,1,1,0 v 4.8 L 14.3,5 H 9.5 a 0.5,0.5,0,0,1,0,-1 z";
-
     /// <summary>Between the tiles, and round them; closer in the small window.</summary>
     private const double TileGap = 8;
     private const double SmallGap = 3;
@@ -242,6 +226,7 @@ internal sealed partial class CallWindow
             }
         }
         _single.Visibility = shown || _showingVideo ? Visibility.Collapsed : Visibility.Visible;
+        DressStage();
     }
 
     /// <summary>The call is over: the pictures, each as large as it was sent,
@@ -426,8 +411,8 @@ internal sealed partial class CallWindow
         private readonly ProgressRing _waits;
         private readonly Border _chip;
         private readonly TextBlock _name = new() { TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1 };
-        private readonly FontIcon _mute = new() { Glyph = MicOffGlyph, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
-        private readonly Microsoft.UI.Xaml.Shapes.Path _shares = Ui.ShapeIcon(ShareShape, 14, White);
+        private readonly PathIcon _mute = FluentIcons.Sign(FluentIcons.MicOff, 15);
+        private readonly Microsoft.UI.Xaml.Shapes.Path _shares = Ui.ShapeIcon(FluentIcons.ShareScreen, 14, White);
         private readonly Border _hand;
         private readonly Border _reaction;
         private readonly TextBlock _emoji = new() { FontSize = 16 };
@@ -458,7 +443,7 @@ internal sealed partial class CallWindow
             _how.Style = Style("CaptionTextBlockStyle");
             _ring = new Button
             {
-                Content = Labelled(PhoneGlyph, Strings.T("Ring")),
+                Content = Labelled(FluentIcons.CallNow, Strings.T("Ring"), out _),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 Margin = new Thickness(0, 4, 0, 0),
             };
@@ -730,7 +715,7 @@ internal sealed partial class CallWindow
             if (front != _inFront || _key.Content is not PathIcon)
             {
                 _inFront = front;
-                _key.Content = new PathIcon { Data = Ui.ShapeOf(front ? GridShape : LargerShape), Width = 20, Height = 20 };
+                _key.Content = new PathIcon { Data = Ui.ShapeOf(front ? FluentIcons.Tiles : FluentIcons.Expand), Width = 20, Height = 20 };
                 Tip(_key, front ? Strings.T("Back to the grid") : Strings.T("Bring to front"));
             }
             Canvas.SetZIndex(Box, front ? 1 : 0);

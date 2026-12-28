@@ -20,21 +20,6 @@ namespace WinZap;
 /// </summary>
 internal sealed partial class CallWindow
 {
-    // Fluent's own video camera, and the same crossed out (Windows' icon font
-    // has only the first): fluentui-system-icons, 20 regular, which is as large
-    // and as fine as the font's signs beside it are at 16.
-    private const string CameraShape =
-        "F1 M 5,4 a 3,3,0,0,0,-3,3 v 6 a 3,3,0,0,0,3,3 h 5 a 3,3,0,0,0,3,-3 v -0.32 l 3.04,2.1 c " +
-        "0.83,0.57,1.96,-0.03,1.96,-1.03 v -7.5 c 0,-1,-1.13,-1.6,-1.96,-1.03 L 13,7.32 V 7 a 3,3,0,0,0,-3,-3 z M 13,8.54 " +
-        "l 3.6,-2.5 c 0.17,-0.1,0.4,0.01,0.4,0.21 v 7.5 c 0,0.2,-0.23,0.32,-0.4,0.2 L 13,11.46 z M 3,7 c " +
-        "0,-1.1,0.9,-2,2,-2 h 5 a 2,2,0,0,1,2,2 v 6 a 2,2,0,0,1,-2,2 H 5 a 2,2,0,0,1,-2,-2 z";
-    private const string CameraOffShape =
-        "F1 M 2.85,2.15 a 0.5,0.5,0,1,0,-0.7,0.7 l 1.48,1.48 A 3,3,0,0,0,2,7 v 6 a 3,3,0,0,0,3,3 h 5 a " +
-        "3,3,0,0,0,2.93,-2.36 l 4.22,4.21 a 0.5,0.5,0,0,0,0.7,-0.7 z M 12,12.7 V 13 a 2,2,0,0,1,-2,2 H 5 a " +
-        "2,2,0,0,1,-2,-2 V 7 a 2,2,0,0,1,1.39,-1.9 z M 12,7 v 2.88 l 1,1 V 8.54 l 3.6,-2.5 c 0.17,-0.1,0.4,0.01,0.4,0.21 " +
-        "v 7.5 c 0,0.2,-0.23,0.32,-0.4,0.2 l -1.71,-1.18 l 2.19,2.18 c 0.5,-0.14,0.92,-0.6,0.92,-1.2 v -7.5 c " +
-        "0,-1,-1.13,-1.6,-1.96,-1.03 L 13,7.32 V 7 a 3,3,0,0,0,-3,-3 H 6.12 l 1,1 H 10 a 2,2,0,0,1,2,2";
-
     /// <summary>Our camera is on (its frames come), or off: for the engine,
     /// which tells the other side.</summary>
     public event Action<bool>? CameraChanged;
@@ -42,11 +27,10 @@ internal sealed partial class CallWindow
     /// <summary>Whether a call answered now is answered with our camera on.</summary>
     public bool AcceptCamera => _cameraOn;
 
-    private ToggleSplitButton _cameraButton = null!;
-    private Microsoft.UI.Xaml.Controls.Primitives.ToggleButton _ringCamera = null!;
-    private TextBlock _ringCameraLabel = null!;
-    private Viewbox _ringCameraIcon = null!;
-    private bool _showingCamera;
+    private readonly StackPanel _cameraGroup = new() { Orientation = Orientation.Horizontal, Spacing = 1 };
+    private CallKey _cameraKey = null!;
+    private Button _cameraChooser = null!;
+    private RingChoice _ringCamera = null!;
 
     /// <summary>The user has it on (it may still be opening).</summary>
     private bool _cameraOn;
@@ -74,71 +58,46 @@ internal sealed partial class CallWindow
 
     // --- its buttons ----------------------------------------------------------------
 
-    private static PathIcon CameraIcon(bool on) => new() { Data = Ui.ShapeOf(on ? CameraShape : CameraOffShape), Width = 20, Height = 20 };
+    private static string CameraIcon(bool on) => on ? FluentIcons.Video : FluentIcons.VideoOff;
 
-    /// <summary>The button in the bar. As the microphone's: lit, and its sign
+    /// <summary>The button in the bar. As the microphone's: red, and its sign
     /// crossed out, while the other side doesn't get it.</summary>
-    private ToggleSplitButton CameraButton()
+    private StackPanel CameraButton()
     {
-        _cameraButton = new ToggleSplitButton
-        {
-            Height = 40,
-            MinWidth = 76,
-            Flyout = DeviceMenu(("camera", Strings.T("Camera"))),
-            // A voice call's: once it is answered (SetVideoCall).
-            IsEnabled = _video,
-            Visibility = HasCamera ? Visibility.Visible : Visibility.Collapsed,
-        };
-        _cameraButton.IsCheckedChanged += (_, _) =>
-        {
-            if (!_showingCamera && _cameraButton.IsChecked == _cameraOn)
-            {
-                TurnCamera(!_cameraOn);
-            }
-        };
-        return _cameraButton;
+        _cameraKey = new CallKey(CameraIcon(_cameraOn), Strings.T("Camera"), () => TurnCamera(!_cameraOn));
+        _cameraChooser = CallKey.Chooser(Strings.T("Camera"), DeviceMenu(("camera", Strings.T("Camera"))));
+        _cameraGroup.Children.Add(_cameraKey.Button);
+        _cameraGroup.Children.Add(_cameraChooser);
+        _cameraGroup.Visibility = HasCamera ? Visibility.Visible : Visibility.Collapsed;
+        // A voice call's: once it is answered (SetVideoCall).
+        AllowCamera(_video);
+        return _cameraGroup;
     }
+
+    private void AllowCamera(bool allowed) => _cameraKey.Button.IsEnabled = _cameraChooser.IsEnabled = allowed;
 
     /// <summary>While it rings: with the camera or not, chosen before it is
     /// answered. Only then does the camera open.</summary>
-    private FrameworkElement RingCamera()
+    private Button RingCamera()
     {
-        _ringCameraIcon = new Viewbox { Width = 18, Height = 18 };
-        _ringCameraLabel = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Style = Style("CaptionTextBlockStyle") };
-        var body = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        body.Children.Add(_ringCameraIcon);
-        body.Children.Add(_ringCameraLabel);
-        _ringCamera = new Microsoft.UI.Xaml.Controls.Primitives.ToggleButton
+        _ringCamera = new RingChoice(CameraIcon(_cameraOn), Strings.T("Camera off"), Strings.T("Camera"), () =>
         {
-            Content = body,
-            Padding = new Thickness(12, 4, 12, 4),
-            Visibility = _video ? Visibility.Visible : Visibility.Collapsed,
-        };
-        void Chosen(bool off)
-        {
-            if (!_showingCamera)
-            {
-                _cameraOn = !off;
-                ShowCamera();
-            }
-        }
-        _ringCamera.Checked += (_, _) => Chosen(off: true);
-        _ringCamera.Unchecked += (_, _) => Chosen(off: false);
-        return _ringCamera;
+            _cameraOn = !_cameraOn;
+            ShowCamera();
+        });
+        _ringCamera.Button.Visibility = _video ? Visibility.Visible : Visibility.Collapsed;
+        return _ringCamera.Button;
     }
 
     private void ShowCamera()
     {
-        _showingCamera = true;
-        _cameraButton.IsChecked = !_cameraOn;
-        _ringCamera.IsChecked = !_cameraOn;
-        _showingCamera = false;
-        _cameraButton.Content = CameraIcon(_cameraOn);
-        _ringCameraIcon.Child = CameraIcon(_cameraOn);
-        _ringCameraLabel.Text = _cameraOn ? Strings.T("Camera on") : Strings.T("Camera off");
-        Tip(_cameraButton, _cameraOn ? Strings.T("Turn off camera") : _video ? Strings.T("Turn on camera") : Strings.T("Switch to a video call"));
+        // A voice call has none to be off: turning it on asks for video.
+        _cameraKey.Show(CameraIcon(_cameraOn),
+            _cameraOn ? Strings.T("Turn off camera") : _video ? Strings.T("Turn on camera") : Strings.T("Switch to a video call"),
+            _video && !_cameraOn ? KeyLook.Off : KeyLook.Plain);
+        _ringCamera.Show(CameraIcon(_cameraOn), _cameraOn ? Strings.T("Camera on") : Strings.T("Camera off"),
+            _cameraOn ? Strings.T("Answer with the camera off") : Strings.T("Answer with the camera on"), !_cameraOn);
         ShowPipCamera();
-        Tip(_ringCamera, _cameraOn ? Strings.T("Answer with the camera off") : Strings.T("Answer with the camera on"));
     }
 
     // --- on and off -----------------------------------------------------------------

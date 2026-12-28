@@ -355,6 +355,7 @@ internal sealed partial class CallWindow
         _showingVideo = on;
         _screen.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         _single.Visibility = on || _tilesShown ? Visibility.Collapsed : Visibility.Visible;
+        DressStage();
         PicturesChanged();
         if (on)
         {

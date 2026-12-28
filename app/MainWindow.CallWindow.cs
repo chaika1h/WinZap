@@ -267,6 +267,7 @@ public sealed partial class MainWindow
             if (its.TryGetTarget(out CallWindow? open))
             {
                 open.SetPicture(photo);
+                open.SetLight(PictureFile(peer));
             }
         });
         window.Accepted += () =>

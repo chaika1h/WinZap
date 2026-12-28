@@ -332,6 +332,10 @@ public sealed partial class MainWindow
         }
     }
 
+    /// <summary>Somebody's picture's file, as far as it is known; else empty.</summary>
+    private string PictureFile(string id) => _pictureFiles.GetValueOrDefault(id)
+        ?? _allChats.FirstOrDefault(chat => chat.Id == id)?.AvatarPath ?? "";
+
     /// <summary>The last light asked for: one made meanwhile for an earlier
     /// picture is not shown.</summary>
     private int _glowAsked;
@@ -342,8 +346,7 @@ public sealed partial class MainWindow
     private async void GlowOf(string id)
     {
         int asked = ++_glowAsked;
-        string path = _pictureFiles.GetValueOrDefault(id)
-            ?? _allChats.FirstOrDefault(chat => chat.Id == id)?.AvatarPath ?? "";
+        string path = PictureFile(id);
         if (path.Length == 0 || !File.Exists(path))
         {
             ShowGlow(InfoGlow.Of(Faces.Glow(id)));

@@ -16,21 +16,20 @@ namespace WinZap;
 /// </summary>
 internal sealed partial class CallWindow
 {
-    private const string WeakGlyph = "\uEC37";
-    private const string SlowGlyph = "\uE977";
-    private const string AskedGlyph = "\uE714";
     private const double WeakEdge = 12;
 
     private Border _weak = null!;
-    private readonly FontIcon _weakIcon = new() { FontSize = 14, Foreground = new SolidColorBrush(Colors.White) };
-    private readonly TextBlock _weakText = new() { TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Colors.White) };
+    private readonly PathIcon _weakIcon = FluentIcons.Sign(FluentIcons.WifiWarning, 18);
+    /// <summary>What isn't as it should be, though the call goes on.</summary>
+    private static readonly SolidColorBrush Warns = Theme.Paired(ColorHelper.FromArgb(0xFF, 0xB8, 0x62, 0x00), ColorHelper.FromArgb(0xFF, 0xFF, 0xB4, 0x54));
+    private readonly TextBlock _weakText = InfoPieces.Words("", 13);
     private string _weakWhy = "";
 
-    /// <summary>The label, as the name's under the picture: dark and
-    /// see-through, to be read over anything.</summary>
+    /// <summary>The label, on a ground of its own to be read over anything.</summary>
     private Border WeakLabel()
     {
-        _weakText.Style = Style("CaptionTextBlockStyle");
+        _weakText.TextWrapping = TextWrapping.Wrap;
+        _weakText.VerticalAlignment = VerticalAlignment.Center;
         AutomationProperties.SetLiveSetting(_weakText, AutomationLiveSetting.Polite);
         var body = new Grid { ColumnSpacing = 8 };
         body.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -44,9 +43,11 @@ internal sealed partial class CallWindow
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(WeakEdge),
-            Padding = new Thickness(10, 6, 12, 7),
-            CornerRadius = new CornerRadius(6),
-            Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0x99, 0, 0, 0)),
+            Padding = new Thickness(11, 5, 14, 6),
+            CornerRadius = new CornerRadius(15),
+            Background = Theme.Brush("SolidBackgroundFillColorQuarternaryBrush"),
+            BorderBrush = Theme.Brush("SurfaceStrokeColorFlyoutBrush"),
+            BorderThickness = new Thickness(1),
             IsHitTestVisible = false,
             Child = body,
         };
@@ -79,7 +80,8 @@ internal sealed partial class CallWindow
             Motion.Leave(_weak);
             return;
         }
-        _weakIcon.Glyph = why switch { "computer" => SlowGlyph, "asked" => AskedGlyph, _ => WeakGlyph };
+        FluentIcons.Put(_weakIcon, why switch { "computer" => FluentIcons.Slow, "asked" => FluentIcons.Video, _ => FluentIcons.WifiWarning });
+        _weakIcon.Foreground = why == "asked" ? Theme.Brush("AccentTextFillColorPrimaryBrush") : Warns;
         _weakText.Text = text;
         if (_weak.Visibility != Visibility.Visible || Motion.Leaving(_weak))
         {
