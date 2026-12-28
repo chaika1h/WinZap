@@ -981,7 +981,11 @@ internal static class FluentIcons
             return false;
         }
         Geometry shape = ShapeOf(data);
-        shape.Transform = new ScaleTransform { ScaleX = icon.Width / 20, ScaleY = icon.Height / 20 };
+        // Not one that changes nothing: WinUI doesn't draw a shape that has it.
+        if (icon.Width != 20)
+        {
+            shape.Transform = new ScaleTransform { ScaleX = icon.Width / 20, ScaleY = icon.Height / 20 };
+        }
         icon.Data = shape;
         icon.Tag = data;
         return true;
