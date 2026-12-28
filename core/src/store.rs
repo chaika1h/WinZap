@@ -5671,6 +5671,19 @@ impl Store {
                  )",
                 [],
             );
+            // Deleted for everyone since the backup was made: as the line in
+            // its place, not with its words again.
+            self.db.execute(
+                "UPDATE main.messages SET kind = 'revoked', caption = '', thumb = NULL,
+                     media = NULL, proto = NULL, mentions = '', quote_id = '', quote_album = '',
+                     quote_text = '', quote_kind = '', quote_thumb = NULL, file_name = '',
+                     media_path = '', starred = 0, text = gone.text
+                 FROM main.gone_messages AS gone
+                 WHERE gone.chat = messages.chat AND gone.id = messages.id
+                   AND gone.text IS NOT NULL AND messages.kind <> 'revoked'
+                   AND (gone.sender = '' OR (gone.sender = messages.sender AND NOT messages.from_me))",
+                [],
+            )?;
             // Rebuild FTS5 index so all restored messages are immediately searchable.
             self.db.execute_batch(&index_anew())?;
             self.db.execute_batch("COMMIT;")?;
@@ -8637,6 +8650,37 @@ mod tests {
             .unwrap();
         assert_eq!((unread, sync), (true, 95));
         assert_eq!(store.outbox().unwrap()[0].chat, pn);
+    }
+
+    #[test]
+    fn a_backup_does_not_bring_back_what_was_deleted_for_everyone() {
+        let chat = "905551112233@s.whatsapp.net";
+        let message = |id: &str| Message {
+            id: id.into(),
+            chat: chat.into(),
+            sender: chat.into(),
+            ts: 10,
+            kind: "text".into(),
+            text: "hello".into(),
+            ..Message::default()
+        };
+        let mut source = Store::open(Path::new(":memory:")).unwrap();
+        for id in ["a", "b", "c"] {
+            source.add_message(&message(id)).unwrap();
+        }
+        let (mut plain, _, _) = source.export_snapshot().unwrap();
+        let mut here = Store::open(Path::new(":memory:")).unwrap();
+        let line = Some("This message was deleted");
+        here.mark_gone(chat, "a", line, chat).unwrap();
+        here.mark_gone(chat, "b", line, "905551112244@s.whatsapp.net")
+            .unwrap();
+        here.import_snapshot(&plain, &|_| false).unwrap();
+        crate::backup::zeroize_vec(&mut plain);
+        let text = |id: &str| here.message(chat, id).unwrap().text;
+        assert_eq!(text("a"), "This message was deleted");
+        // Said by somebody whose message it isn't.
+        assert_eq!(text("b"), "hello");
+        assert_eq!(text("c"), "hello");
     }
 
     #[test]
