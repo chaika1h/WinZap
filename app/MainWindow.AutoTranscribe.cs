@@ -185,7 +185,7 @@ public sealed partial class MainWindow
                 // Turned off, asked for by hand, or its languages removed since.
                 // (Written out and nothing said in it is kept too, as "".)
                 if (!Transcribes(voice.Chat) || !VoiceTranscriber.IsReady
-                    || _transcribing.Contains(voice) || VoiceTranscriber.GetCached(voice.Chat, voice.Id) is not null)
+                    || _transcribing.ContainsKey(voice) || VoiceTranscriber.GetCached(voice.Chat, voice.Id) is not null)
                 {
                     _autoKnown.Remove(voice);
                     continue;

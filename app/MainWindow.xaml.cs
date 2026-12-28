@@ -435,8 +435,14 @@ public sealed partial class MainWindow : Window
                     kept.Messages.RemoveAll(message => ids.Contains(message.Id));
                 }
                 ThreadForgets(chat, ids);
+                ForgetTranscripts(chat, ids);
                 break;
             }
+            case "emptied":
+                // A chat deleted or cleared, here or on the phone.
+                VoiceTranscriber.ForgetChat(json.GetProperty("chat").GetString() ?? "",
+                    json.GetProperty("left").EnumerateArray().Select(id => id.GetString() ?? "").ToHashSet());
+                break;
             case "order":
             case "order_picture":
             case "order_failed":
@@ -639,6 +645,7 @@ public sealed partial class MainWindow : Window
                 ReleasePictures();
                 MessageItem.ClearVerifiedFileCache();
                 ClearAutoTranscribeOnLogout();
+                _transcribing.Clear();
                 VoiceTranscriber.ClearCache();
                 ClearRemindersOnLogout();
                 ClearScheduledOnLogout();

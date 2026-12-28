@@ -1149,6 +1149,12 @@ enum Event<'a> {
         id: &'a str,
         text: &'a str,
     },
+    /// A chat was deleted or cleared; `left`, what there still is in it that
+    /// somebody says something in (the app keeps the words of those).
+    Emptied {
+        chat: &'a str,
+        left: Vec<String>,
+    },
     /// A message of ours couldn't be sent, or is being sent again.
     Going {
         chat: &'a str,
@@ -4583,6 +4589,7 @@ impl Engine {
                 let chat = self.chat_id(&update.jid);
                 let through = range_end(update.action.message_range.as_option());
                 let _ = self.store.delete_chat_through(&chat, through);
+                self.emptied(&chat);
                 self.chats_changed();
             }
             E::ClearChatUpdate(update) => {
@@ -4591,6 +4598,7 @@ impl Engine {
                 let _ = self
                     .store
                     .clear_messages_through(&chat, through, !update.delete_starred);
+                self.emptied(&chat);
                 self.send_messages(&chat, 300);
                 self.chats_changed();
             }

@@ -815,6 +815,7 @@ public sealed partial class MainWindow
                     }
                 }
                 KeptChatDeleted(chat, id, text);
+                ForgetTranscripts(chat, new[] { id });
                 ThreadChanged(chat, id);
                 break;
             }
@@ -877,6 +878,7 @@ public sealed partial class MainWindow
                 }
                 // Deleted on the phone while this chat was kept, not open.
                 KeptChatDeleted(chat, id, null);
+                ForgetTranscripts(chat, new[] { id });
                 ThreadForgets(chat, [id]);
                 break;
             }

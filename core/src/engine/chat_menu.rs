@@ -61,6 +61,7 @@ impl Engine {
         };
         let newest = self.store.newest_message(&chat).ok().flatten();
         let _ = self.store.clear_messages(&chat, keep_starred);
+        self.emptied(&chat);
         self.send_messages(&chat, 300);
         self.emit_chats();
         let inputs = self.inputs.clone();
@@ -183,12 +184,19 @@ impl Engine {
         });
     }
 
+    /// Its messages went, or most of them.
+    pub(super) fn emptied(&self, chat: &str) {
+        let left = self.store.spoken(chat).unwrap_or_default();
+        self.emit.emit(&Event::Emptied { chat, left });
+    }
+
     pub(super) fn delete_chat(&mut self, chat: String) {
         let (Some(client), Ok(jid)) = (self.client.clone(), chat.parse::<Jid>()) else {
             return self.error("Not connected to WhatsApp");
         };
         let newest = self.store.newest_message(&chat).ok().flatten();
         let _ = self.store.delete_chat(&chat);
+        self.emptied(&chat);
         self.outbox.forget_chat(&chat);
         self.emit_chats();
         let inputs = self.inputs.clone();
@@ -204,5 +212,46 @@ impl Engine {
                 )));
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_cleared_chat_says_which_voice_messages_are_left() {
+        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        let (inputs, _) = mpsc::unbounded_channel();
+        let (urgent, _) = mpsc::unbounded_channel();
+        let key = crate::vault::DbKey::for_tests(7);
+        let said = Arc::new(std::sync::Mutex::new(Vec::<serde_json::Value>::new()));
+        let heard = said.clone();
+        let emit = Emitter::new(move |event| {
+            heard
+                .lock()
+                .unwrap()
+                .push(serde_json::from_str(event).unwrap());
+        });
+        let engine = Engine::new(std::env::temp_dir(), key, store, emit, inputs, urgent);
+        let chat = "905551112233@s.whatsapp.net";
+        for (id, kind) in [("A", "audio"), ("B", "audio"), ("C", "text")] {
+            let message = Message {
+                id: id.into(),
+                chat: chat.into(),
+                ts: 10,
+                kind: kind.into(),
+                ..Message::default()
+            };
+            engine.store.add_message(&message).unwrap();
+        }
+        engine.store.set_starred(chat, "B", true).unwrap();
+        engine.store.clear_messages(chat, true).unwrap();
+        engine.emptied(chat);
+        engine.store.delete_chat(chat).unwrap();
+        engine.emptied(chat);
+        let said = said.lock().unwrap();
+        assert_eq!(said[0]["left"], serde_json::json!(["B"]));
+        assert_eq!(said[1]["left"], serde_json::json!([]));
     }
 }

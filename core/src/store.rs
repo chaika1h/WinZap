@@ -4854,6 +4854,15 @@ impl Store {
         Ok(())
     }
 
+    /// The voice messages and round videos there are in a chat.
+    pub fn spoken(&self, chat: &str) -> Result<Vec<String>> {
+        self.db
+            .prepare_cached("SELECT id FROM messages WHERE chat = ?1 AND kind IN ('audio', 'ptv')")?
+            .query_map([chat], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()
+            .map_err(Into::into)
+    }
+
     /// A chat deleted on the phone: its messages up to `through` (seconds;
     /// all when unknown) go, and the chat with them when none is left
     /// (newer ones keep it, as WhatsApp's).

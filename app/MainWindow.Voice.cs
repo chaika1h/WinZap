@@ -485,7 +485,50 @@ public sealed partial class MainWindow
 
     private readonly Dictionary<(string Chat, string Id), MessageItem> _transcribeWaitingMedia = new();
     private readonly Dictionary<string, MessageItem> _transcribeWaitingWav = new(StringComparer.OrdinalIgnoreCase);
-    private readonly HashSet<(string Chat, string Id)> _transcribing = new();
+
+    /// <summary>Those being written out because somebody asked, each with the
+    /// bubble it was asked at last: a chat let go of and opened again has
+    /// others for the same messages.</summary>
+    private readonly Dictionary<(string Chat, string Id), MessageItem> _transcribing = new();
+
+    /// <summary>What came of it, in the bubble that waits for it; false when
+    /// nothing does any more (logged out meanwhile).</summary>
+    private bool Transcribed(MessageItem message, string text, bool words)
+    {
+        if (!_transcribing.Remove((message.Chat, message.Id), out MessageItem? asked))
+        {
+            return false;
+        }
+        if (words)
+        {
+            ShowAutoTranscript(message.Chat, message.Id, text);
+        }
+        if (asked.VoiceTranscribing)
+        {
+            asked.CompleteVoiceTranscript(text, animateWords: words);
+        }
+        return true;
+    }
+
+    /// <summary>Messages that are gone: what they said isn't kept, nor when it
+    /// is only being written out now.</summary>
+    private void ForgetTranscripts(string chat, IReadOnlyCollection<string> ids)
+    {
+        foreach (string id in ids)
+        {
+            _transcribing.Remove((chat, id));
+            _autoKnown.Remove((chat, id));
+        }
+        VoiceTranscriber.Forget(chat, ids);
+    }
+
+    private void TranscribeStatus(MessageItem message, string status)
+    {
+        if (_transcribing.TryGetValue((message.Chat, message.Id), out MessageItem? asked))
+        {
+            asked.UpdateVoiceTranscriptStatus(status);
+        }
+    }
 
     private void VoiceAudioArrived(string path, string wav)
     {
@@ -498,8 +541,7 @@ public sealed partial class MainWindow
             }
             else
             {
-                transcribeMsg.CompleteVoiceTranscript(Strings.T("Couldn't decode audio."), animateWords: false);
-                _transcribing.Remove((transcribeMsg.Chat, transcribeMsg.Id));
+                Transcribed(transcribeMsg, Strings.T("Couldn't decode audio."), words: false);
             }
         }
         if (_voiceDecoding != path || _voiceFor is not MessageItem message)
@@ -775,8 +817,7 @@ public sealed partial class MainWindow
     {
         if (_transcribeWaitingMedia.Remove((chat, id), out MessageItem? transcribeMsg))
         {
-            transcribeMsg.CompleteVoiceTranscript(Strings.T("Couldn't download"), animateWords: false);
-            _transcribing.Remove((chat, id));
+            Transcribed(transcribeMsg, Strings.T("Couldn't download"), words: false);
         }
         if (_voiceWhenReady is (string waitingChat, string waitingId) && waitingChat == chat && waitingId == id
             && _voiceFor is MessageItem message)
@@ -809,8 +850,13 @@ public sealed partial class MainWindow
             message.BeginVoiceTranscript(Strings.T("Transcribing…"));
             return;
         }
-        if (!_transcribing.Add(key))
+        if (!_transcribing.TryAdd(key, message))
         {
+            if (_transcribing[key] != message)
+            {
+                _transcribing[key] = message;
+                message.BeginVoiceTranscript(Strings.T("Transcribing…"));
+            }
             return;
         }
         if (message.MediaPath.Length > 0 && File.Exists(message.MediaPath))
@@ -852,9 +898,7 @@ public sealed partial class MainWindow
         string? wav = await VideoSound.SpeechAsync(path);
         if (wav is not { Length: > 0 })
         {
-            message.CompleteVoiceTranscript(
-                wav is null ? Strings.T("Couldn't decode audio.") : Strings.T("(No speech detected)"), animateWords: false);
-            _transcribing.Remove((message.Chat, message.Id));
+            Transcribed(message, wav is null ? Strings.T("Couldn't decode audio.") : Strings.T("(No speech detected)"), words: false);
             return;
         }
         await TranscribeWavAsync(message, wav);
@@ -863,30 +907,22 @@ public sealed partial class MainWindow
 
     private async Task TranscribeWavAsync(MessageItem message, string wavPath)
     {
-        message.BeginVoiceTranscript(Strings.T("Transcribing…"));
+        TranscribeStatus(message, Strings.T("Transcribing…"));
         try
         {
             string text = await VoiceTranscriber.TranscribeWavAsync(
                 wavPath,
-                status => DispatcherQueue.TryEnqueue(() => message.UpdateVoiceTranscriptStatus(status)));
-            if (text.Length > 0)
+                status => DispatcherQueue.TryEnqueue(() => TranscribeStatus(message, status)));
+            // Logged out meanwhile: nothing of it is kept.
+            if (Transcribed(message, text.Length > 0 ? text : Strings.T("(No speech detected)"), words: text.Length > 0) && text.Length > 0)
             {
                 VoiceTranscriber.SaveCached(message.Chat, message.Id, text);
-                message.CompleteVoiceTranscript(text, animateWords: true);
-            }
-            else
-            {
-                message.CompleteVoiceTranscript(Strings.T("(No speech detected)"), animateWords: false);
             }
         }
         catch (Exception error)
         {
             CrashLog.Write("transcribing a voice message", error);
-            message.CompleteVoiceTranscript(Strings.T("Couldn't transcribe voice message."), animateWords: false);
-        }
-        finally
-        {
-            _transcribing.Remove((message.Chat, message.Id));
+            Transcribed(message, Strings.T("Couldn't transcribe voice message."), words: false);
         }
     }
 

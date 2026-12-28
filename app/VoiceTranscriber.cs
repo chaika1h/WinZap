@@ -742,6 +742,38 @@ internal static class VoiceTranscriber
         }
     }
 
+    /// <summary>These messages are gone, and what they said with them.</summary>
+    public static void Forget(string chat, IEnumerable<string> messageIds)
+    {
+        lock (CacheLock)
+        {
+            EnsureCacheLoaded();
+            int gone = 0;
+            foreach (string id in messageIds)
+            {
+                gone += _cache!.Remove(CacheKey(chat, id)) ? 1 : 0;
+            }
+            if (gone > 0)
+            {
+                WriteSealedCache(_cache!);
+            }
+        }
+    }
+
+    /// <summary>The chat is gone, or emptied but for the messages
+    /// <paramref name="but"/>.</summary>
+    public static void ForgetChat(string chat, IReadOnlySet<string>? but = null)
+    {
+        List<string> ids;
+        lock (CacheLock)
+        {
+            EnsureCacheLoaded();
+            ids = _cache!.Keys.Where(key => key.StartsWith(chat + "|", StringComparison.Ordinal))
+                .Select(key => key[(chat.Length + 1)..]).Where(id => but?.Contains(id) != true).ToList();
+        }
+        Forget(chat, ids);
+    }
+
     /// <summary>Wipes all cached voice transcripts from memory and disk (called on logout).</summary>
     public static void ClearCache()
     {
