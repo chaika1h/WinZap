@@ -650,6 +650,7 @@ public sealed partial class MainWindow : Window
                 _transcribing.Clear();
                 VoiceTranscriber.ClearCache();
                 ClearRemindersOnLogout();
+                ClearWordsOnLogout();
                 ClearScheduledOnLogout();
                 ClearSentPlacesOnLogout();
                 DropRecordings();

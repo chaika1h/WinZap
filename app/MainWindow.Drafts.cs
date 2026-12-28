@@ -61,6 +61,18 @@ public sealed partial class MainWindow
         chat.Draft = "";
     }
 
+    /// <summary>Logged out: what was typed, looked for and chosen for a chat
+    /// isn't the next account's.</summary>
+    private void ClearWordsOnLogout()
+    {
+        _settings.Drafts.Clear();
+        _settings.DraftMentions.Clear();
+        _settings.FindWords.Clear();
+        _settings.RecentSearches.Clear();
+        _settings.ChatThemes.Clear();
+        _settings.Save();
+    }
+
     /// <summary>Sent: the chat's draft is done with.</summary>
     private void DropDraft(string chat)
     {
