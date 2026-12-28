@@ -22,6 +22,8 @@ public sealed partial class MainWindow
     /// <param name="sent">One of them that goes because it was sent.</param>
     private void SyncAgenda(string sent = "") => _agenda?.Show(_agendaRows!(), sent);
 
+    private void CloseAgenda() => _agenda?.Hide();
+
     /// <summary>Shows one, until it is closed or something in it is asked for
     /// that has a window of its own; then it is back, unless that says not
     /// to.</summary>

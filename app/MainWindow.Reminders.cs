@@ -139,6 +139,7 @@ public sealed partial class MainWindow
             _settings.Save();
         }
         _pendingReminderJump = null;
+        SyncAgenda();
     }
 
     private Task ShowReminderPickerAsync(MessageItem message)

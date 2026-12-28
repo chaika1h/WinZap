@@ -349,8 +349,13 @@ mod tests {
             };
             let client = bot.client();
             // A bot that runs does this itself; it would also connect.
+            let turn = engine.bot_gen.load(std::sync::atomic::Ordering::Acquire);
             client
-                .subscribe_handler(Arc::new(Forward(urgent.clone())))
+                .subscribe_handler(Arc::new(Forward {
+                    tx: urgent.clone(),
+                    turn,
+                    current: engine.bot_gen.clone(),
+                }))
                 .detach();
             engine.client = Some(client);
             engine.connected = true;
@@ -377,7 +382,7 @@ mod tests {
                             self.engine.keep_part(&key, &payload, digest, kept);
                         }
                         Input::PartTaken { part, taken } => self.engine.part_taken(part, taken),
-                        Input::WhatsApp(event) => {
+                        Input::WhatsApp(_, event) => {
                             if store && let wa_events::Event::HistorySync(lazy) = &*event {
                                 self.engine.enqueue_history((**lazy).clone());
                             }

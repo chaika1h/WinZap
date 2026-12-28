@@ -147,7 +147,7 @@ internal static class Notifier
     /// brought up to date: nothing pops up (a burst in the same chat).</param>
     /// <returns>Whether Windows took it.</returns>
     /// <param name="quote">A line above the message: what it replies to.</param>
-    public static bool Show(string chat, string title, string line, int unread, string avatar, bool silent = false, bool quiet = false, string inlineImage = "", string quote = "")
+    public static bool Show(string chat, string title, string line, int unread, string avatar, bool silent = false, bool quiet = false, string inlineImage = "", string quote = "", bool hideActions = false)
     {
         if (!_registered)
         {
@@ -168,7 +168,7 @@ internal static class Notifier
                     Note($"not shown: Windows has them {setting}");
                     return false;
                 }
-                AppNotification notification = Build(chat, title, line, quote, unread, avatar, silent, quiet, inlineImage);
+                AppNotification notification = Build(chat, title, line, quote, unread, avatar, silent, quiet, inlineImage, hideActions);
                 AppNotificationManager.Default.Show(notification);
                 if (notification.Id != 0)
                 {
@@ -240,7 +240,7 @@ internal static class Notifier
         return line;
     }
 
-    private static AppNotification Build(string chat, string title, string line, string quote, int unread, string avatar, bool silent, bool quiet, string inlineImage)
+    private static AppNotification Build(string chat, string title, string line, string quote, int unread, string avatar, bool silent, bool quiet, string inlineImage, bool hideActions)
     {
         if (inlineImage.Length > 0 && File.Exists(inlineImage))
         {
@@ -254,18 +254,22 @@ internal static class Notifier
         {
             builder.AddText(quote);
         }
-        builder.AddText(line)
-            .AddTextBox("reply", Strings.T("Type a reply"), "")
-            .AddButton(new AppNotificationButton(Strings.T("Send"))
-                .AddArgument("action", "reply")
-                .AddArgument("chat", chat)
-                .SetInputId("reply"))
-            .AddButton(new AppNotificationButton(Strings.T("Mark as read"))
-                .AddArgument("action", "mark_read")
-                .AddArgument("chat", chat));
-        if (unread > 1)
+        builder.AddText(line);
+        if (!hideActions)
         {
-            builder.SetAttributionText(Strings.F($"{unread} unread messages"));
+            builder
+                .AddTextBox("reply", Strings.T("Type a reply"), "")
+                .AddButton(new AppNotificationButton(Strings.T("Send"))
+                    .AddArgument("action", "reply")
+                    .AddArgument("chat", chat)
+                    .SetInputId("reply"))
+                .AddButton(new AppNotificationButton(Strings.T("Mark as read"))
+                    .AddArgument("action", "mark_read")
+                    .AddArgument("chat", chat));
+            if (unread > 1)
+            {
+                builder.SetAttributionText(Strings.F($"{unread} unread messages"));
+            }
         }
         if (Silent || silent)
         {
@@ -740,6 +744,7 @@ internal static class Notifier
         if (_registered)
         {
             _ = AppNotificationManager.Default.RemoveByGroupAsync(Group);
+            _ = AppNotificationManager.Default.RemoveByGroupAsync("reminders");
         }
     }
 

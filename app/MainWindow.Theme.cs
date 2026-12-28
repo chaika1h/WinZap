@@ -159,6 +159,7 @@ public sealed partial class MainWindow
                 chat.ThemeChanged();
             }
             TitleBarFor(to);
+            ThemeLockScreen();
             _callWindow?.SetTheme(to);
             Theme.RaiseChanged();
             if (cover is not null)

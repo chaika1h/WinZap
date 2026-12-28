@@ -128,7 +128,7 @@ public sealed partial class MainWindow
         };
         copyKey.Invoked += (sender, args) =>
         {
-            if (_pictureView is { Visibility: Visibility.Visible } && _picturePath.Length > 0 && File.Exists(_picturePath))
+            if (!_locked && _pictureView is { Visibility: Visibility.Visible } && _picturePath.Length > 0 && File.Exists(_picturePath))
             {
                 args.Handled = true;
                 _ = CopyPictureViewAsync();

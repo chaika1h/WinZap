@@ -22,12 +22,16 @@ public sealed partial class MainWindow
         {
             return;
         }
+        if (AppLockOn && !await CheckPasswordAsync(Strings.T("Back up with a password")))
+        {
+            return;
+        }
         var picker = new FileSavePicker
         {
             SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
             SuggestedFileName = $"WinZap-backup-{DateTime.Now:yyyy-MM-dd}",
         };
-        picker.FileTypeChoices.Add(Strings.T("WinZap backup"), [".wzbak"]);
+        picker.FileTypeChoices.Add(Strings.T("WinZap backup"), new List<string> { ".wzbak" });
         WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
         StorageFile? file = await picker.PickSaveFileAsync();
         if (file is null)

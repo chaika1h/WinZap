@@ -147,6 +147,10 @@ public sealed partial class MainWindow
             return false;
         }
         _groupCallAsked = null;
+        if (_locked)
+        {
+            return true;
+        }
         _ = GroupCallAsync(chat, members, _groupCallPick, _groupCallVideo);
         return true;
     }
@@ -156,6 +160,10 @@ public sealed partial class MainWindow
 
     private async Task GroupCallAsync(string group, List<(string Id, string Name, string Number)> members, bool pick, bool video)
     {
+        if (_locked)
+        {
+            return;
+        }
         if (members.Count == 0)
         {
             Toast(Strings.T("Couldn't start the call. Choose someone else to call."));
@@ -190,7 +198,7 @@ public sealed partial class MainWindow
             }
         }
         // Video may have been picked only now.
-        if ((video && !await VideoCodecOnAsync()) || _callWindow is { Ended: false })
+        if (_locked || (video && !await VideoCodecOnAsync()) || _callWindow is { Ended: false })
         {
             return;
         }
@@ -238,8 +246,16 @@ public sealed partial class MainWindow
     /// <summary>Add people, from a group call's window: the people picked ring.</summary>
     private async Task AddToCallAsync()
     {
+        if (_locked)
+        {
+            return;
+        }
         ShowFromBackground();
         await HeadedDialog.NoneOpenAsync();
+        if (_locked)
+        {
+            return;
+        }
         List<string>? people = await PickChatsAsync(Strings.T("Add to call"), AddWords, peopleOnly: true);
         if (people is { Count: > 0 })
         {
@@ -247,29 +263,36 @@ public sealed partial class MainWindow
         }
     }
 
-    private CallWindow OpenCallWindow(string peer, string id, string name, bool incoming, bool video, bool group = false, string caller = "", bool silenced = false)
+    private CallWindow OpenCallWindow(string peer, string id, string name, bool incoming, bool video, bool group = false, string caller = "", bool silenced = false, bool hideIdentity = false)
     {
+        if (_callWindow is { Ended: true } previous)
+        {
+            previous.Dismiss();
+        }
         if (!incoming || !silenced)
         {
             PauseOtherSounds();
         }
-        var window = new CallWindow(peer, id, name, KnownPicture(peer), incoming, video, AppWindow.Id,
-            group, caller, WhenPicture, _meAvatar.ProfilePicture, _me, silenced)
+        var window = new CallWindow(peer, id, name, hideIdentity ? null : KnownPicture(peer), incoming, video, AppWindow.Id,
+            group, hideIdentity ? "" : caller, hideIdentity ? (_, _) => { } : WhenPicture, _meAvatar.ProfilePicture, _me, silenced)
         {
             MicId = _settings.Microphone,
             SpeakerId = _settings.Speaker,
             CameraId = _settings.Camera,
         };
-        // A photo may be waited for longer than the call lasts.
-        var its = new WeakReference<CallWindow>(window);
-        WhenPicture(peer, photo =>
+        if (!hideIdentity)
         {
-            if (its.TryGetTarget(out CallWindow? open))
+            // A photo may be waited for longer than the call lasts.
+            var its = new WeakReference<CallWindow>(window);
+            WhenPicture(peer, photo =>
             {
-                open.SetPicture(photo);
-                open.SetLight(PictureFile(peer));
-            }
-        });
+                if (its.TryGetTarget(out CallWindow? open))
+                {
+                    open.SetPicture(photo);
+                    open.SetLight(PictureFile(peer));
+                }
+            });
+        }
         window.Accepted += () =>
         {
             PauseOtherSounds();
@@ -305,6 +328,10 @@ public sealed partial class MainWindow
         window.RingPressed += Engine.RingAgain;
         window.CallAgainPressed += () =>
         {
+            if (_locked)
+            {
+                return;
+            }
             window.Close();
             if (peer.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
@@ -321,6 +348,10 @@ public sealed partial class MainWindow
         };
         window.ChatPressed += () =>
         {
+            if (_locked)
+            {
+                return;
+            }
             ShowFromBackground();
             // A call link's call has no chat of its own.
             if (peer.Contains('@'))
@@ -374,23 +405,24 @@ public sealed partial class MainWindow
     /// <summary>The "call_incoming" event: a call rings here.</summary>
     private void CallIncomingArrived(JsonElement json)
     {
-        // Busy, or not to be disturbed: the phone rings on, and it shows as missed.
-        if (_callWindow is { Ended: false } || _settings.DndMode)
+        // Busy, locked, or not to be disturbed: the phone rings on, and it shows as missed.
+        if (_locked || _callWindow is { Ended: false } || _settings.DndMode)
         {
             return;
         }
         string id = json.GetProperty("id").GetString() ?? "";
         string peer = json.GetProperty("peer").GetString() ?? "";
-        string name = CallName(peer, json.GetProperty("name").GetString() ?? "");
+        bool hideIdentity = HiddenChat(peer);
+        string name = hideIdentity ? "WinZap" : CallName(peer, json.GetProperty("name").GetString() ?? "");
         bool group = json.TryGetProperty("group", out JsonElement isGroup) && isGroup.GetBoolean();
-        string caller = json.TryGetProperty("caller", out JsonElement by) ? by.GetString() ?? "" : "";
+        string caller = hideIdentity ? "" : (json.TryGetProperty("caller", out JsonElement by) ? by.GetString() ?? "" : "");
         bool silenced = json.TryGetProperty("silenced", out JsonElement isSilenced) && isSilenced.GetBoolean();
         // A few people's call (not a group's) goes by who called.
-        if (group && !peer.EndsWith("@g.us", StringComparison.Ordinal))
+        if (!hideIdentity && group && !peer.EndsWith("@g.us", StringComparison.Ordinal))
         {
             name = Strings.F($"{name} and others");
         }
-        OpenCallWindow(peer, id, name, incoming: true, video: json.GetProperty("video").GetBoolean(), group, caller, silenced);
+        OpenCallWindow(peer, id, name, incoming: true, video: json.GetProperty("video").GetBoolean(), group, caller, silenced, hideIdentity);
     }
 
     /// <summary>The "call_state" event: how the call goes, or how it ended.</summary>

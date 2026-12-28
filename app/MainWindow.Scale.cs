@@ -84,6 +84,10 @@ public sealed partial class MainWindow
             var accelerator = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = key, Modifiers = Windows.System.VirtualKeyModifiers.Control };
             accelerator.Invoked += (_, args) =>
             {
+                if (_locked)
+                {
+                    return;
+                }
                 args.Handled = true;
                 int at = Array.FindIndex(Scales, scale => Math.Abs(scale - _settings.Scale) < 0.001);
                 double scale = step == 0 ? 1.0 : Scales[Math.Clamp((at < 0 ? 0 : at) + step, 0, Scales.Length - 1)];

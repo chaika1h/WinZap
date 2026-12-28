@@ -139,8 +139,8 @@ internal sealed class PinEntry : LockEntry
         string typed = Box.Password;
         if (!typed.All(char.IsAsciiDigit))
         {
-            // Pasted, or a sign no key is known by.
-            Box.Password = "";
+            // Keep digits entered so far when a non-digit key (or paste) slips through.
+            Box.Password = string.Concat(typed.Where(char.IsAsciiDigit));
             return;
         }
         for (int at = 0; at < Digits; at++)

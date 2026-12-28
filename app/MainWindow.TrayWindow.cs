@@ -413,10 +413,11 @@ public sealed partial class MainWindow
 
         var state = new TrayMenuState(
             WindowVisible: visible,
+            Locked: _locked,
             Connected: _engineConnected,
             Connecting: connecting,
             DndMode: _settings.DndMode,
-            UnreadCount: _lastUnreadTrayCount,
+            UnreadCount: _locked ? 0 : _lastUnreadTrayCount,
             NotificationsMuted: _settings.MuteAllNotifications,
             CanLock: AppLockOn && !_locked,
             GlobalHotKey: _settings.GlobalHotKey,
@@ -434,6 +435,10 @@ public sealed partial class MainWindow
             },
             OpenQuickSwitch: () =>
             {
+                if (_locked)
+                {
+                    return;
+                }
                 ShowFromBackground();
                 _ = ShowQuickSwitcherAsync();
             },
@@ -446,12 +451,20 @@ public sealed partial class MainWindow
             },
             OpenSettings: () =>
             {
+                if (_locked)
+                {
+                    return;
+                }
                 ShowFromBackground();
                 Select("profile");
                 ShowPage("profile");
             },
             OpenChat: chatId =>
             {
+                if (_locked)
+                {
+                    return;
+                }
                 ShowFromBackground();
                 OpenChatById(chatId);
             },
@@ -490,6 +503,10 @@ public sealed partial class MainWindow
 
     private void ToggleMuteNotificationsFromTray()
     {
+        if (_locked)
+        {
+            return;
+        }
         _settings.MuteAllNotifications = !_settings.MuteAllNotifications;
         _settings.Save();
         UpdateTrayStatus();
@@ -507,8 +524,8 @@ public sealed partial class MainWindow
         {
             _lastUnreadTrayCount = unreadOverride.Value;
         }
-        int unread = _lastUnreadTrayCount;
-        bool dot = unread > 0 && _settings.NotificationBadge != "never";
+        int unread = _locked ? 0 : _lastUnreadTrayCount;
+        bool dot = !_locked && unread > 0 && _settings.NotificationBadge != "never";
         if (dot != _trayUnread)
         {
             _trayUnread = dot;
@@ -516,7 +533,11 @@ public sealed partial class MainWindow
         }
 
         string tip;
-        if (_settings.DndMode)
+        if (_locked)
+        {
+            tip = Strings.T("WinZap is locked");
+        }
+        else if (_settings.DndMode)
         {
             tip = Strings.T("WinZap — Do Not Disturb");
         }

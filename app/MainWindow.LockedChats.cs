@@ -58,6 +58,18 @@ public sealed partial class MainWindow
     private void ShutLockedChats()
     {
         _lockedOpen = false;
+        if (_voiceFor is { } voice && _lockedIds.Contains(voice.Chat))
+        {
+            StopVoice(keepTime: true);
+        }
+        if (_noteFor is { } note && _lockedIds.Contains(note.Chat))
+        {
+            StopNote();
+        }
+        if (_soundFor is { } sound && _lockedIds.Contains(sound.Chat))
+        {
+            StopStickerSound();
+        }
         if (_listMode == "locked")
         {
             Select("chats");

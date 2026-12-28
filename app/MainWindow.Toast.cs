@@ -50,7 +50,7 @@ public sealed partial class MainWindow
 
     private void Toast(string text, ToastKind kind = ToastKind.Info, string? action = null, Action? click = null)
     {
-        if (string.IsNullOrWhiteSpace(text))
+        if (string.IsNullOrWhiteSpace(text) || _locked || _closing || _quitting)
         {
             return;
         }

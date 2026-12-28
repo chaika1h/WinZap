@@ -747,6 +747,9 @@ internal sealed partial class PdfReader(IPdfHost host)
         _pdfOcrRing.IsActive = false;
     }
 
+    /// <summary>Closes the PDF reader if it is open.</summary>
+    public void Close() => ClosePdfViewer();
+
     /// <summary>Closes it; false when it wasn't open (for Esc).</summary>
     private bool ClosePdfViewer()
     {

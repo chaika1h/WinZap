@@ -733,7 +733,7 @@ public sealed partial class MainWindow
             var accelerator = new KeyboardAccelerator { Key = key };
             accelerator.Invoked += (_, args) =>
             {
-                if (_viewerZoom.Visibility == Visibility.Visible)
+                if (!_locked && _viewerZoom.Visibility == Visibility.Visible)
                 {
                     args.Handled = true;
                     act();
@@ -753,7 +753,7 @@ public sealed partial class MainWindow
         var copyKey = new KeyboardAccelerator { Key = VirtualKey.C, Modifiers = VirtualKeyModifiers.Control };
         copyKey.Invoked += (sender, args) =>
         {
-            if (_viewer.Visibility != Visibility.Visible || _viewerItems.Count == 0)
+            if (_locked || _viewer.Visibility != Visibility.Visible || _viewerItems.Count == 0)
             {
                 return;
             }

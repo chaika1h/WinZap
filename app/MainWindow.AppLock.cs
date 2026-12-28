@@ -19,12 +19,15 @@ public sealed partial class MainWindow
     private Grid? _lockScreen;
     /// <summary>All of the lock's page but the light behind it.</summary>
     private Grid _lockInside = null!;
+    private Microsoft.UI.Xaml.Shapes.Rectangle? _lockGlow;
+    private Button? _lockLogout;
     private Padlock _padlock = null!;
     private LockEntry _lockEntry = null!;
     /// <summary>What was asked for while locked, done once it isn't: a
     /// notification that was clicked.</summary>
     private Action? _whenUnlocked;
     private bool _locked;
+    private bool _loggingOutLocked;
     private long _lastActiveMs = Environment.TickCount64;
     private DispatcherTimer? _lockTimer;
 
@@ -106,16 +109,33 @@ public sealed partial class MainWindow
             return;
         }
         _locked = true;
+        _loggingOutLocked = false;
         HoldRecording();
+        StopVoice(keepTime: true);
+        StopNote();
+        StopStickerSound();
+        StopSoundPreview();
+        HideToast();
+        if (_callWindow is { Ended: true } endedCall)
+        {
+            endedCall.Dismiss();
+        }
+        else if (_callWindow is { Ended: false, Ringing: true } ringingCall)
+        {
+            StopTone();
+            ringingCall.Dismiss();
+        }
         CloseWhatIsOver();
         DropStickerCard();
         _pdfReader?.Hide(true);
+        Engine.SetOnline(false);
         // What they said is on Windows' own list, and who wrote in the
         // taskbar's.
         Notifier.ClearMessages();
         ClearTaskbarJumpList();
         ShutLockedChats();
         ShowLockScreen();
+        UpdateBadges();
         LayOutSettings();
         SyncMicaOverlayBackdrop();
         Motion.FadeIn(_lockScreen!);
@@ -132,6 +152,32 @@ public sealed partial class MainWindow
         }
         _lockScreen = BuildLockScreen();
         Root.Children.Add(_lockScreen);
+    }
+
+    /// <summary>Refreshes the lock screen's glow brush when the theme or accent changes.</summary>
+    private void ThemeLockScreen()
+    {
+        if (_lockGlow is not null)
+        {
+            Windows.UI.Color accent = (Theme.Brush("AccentFillColorDefaultBrush") as SolidColorBrush)?.Color
+                ?? Windows.UI.Color.FromArgb(0xFF, 0x0B, 0x6F, 0x5E);
+            _lockGlow.Fill = InfoGlow.Light(accent, 0x33);
+        }
+    }
+
+    /// <summary>Keeps the lock screen up while logout clears the local archive and session.</summary>
+    private void BeginLockedLogout()
+    {
+        _loggingOutLocked = true;
+        if (_lockScreen is not null)
+        {
+            _lockEntry.Hold(true);
+            _lockInside.IsHitTestVisible = false;
+            if (_lockLogout is not null)
+            {
+                _lockLogout.IsEnabled = false;
+            }
+        }
     }
 
     /// <summary>Dialogs and menus are over everything in the window, the lock
@@ -157,18 +203,32 @@ public sealed partial class MainWindow
         }
     }
 
-    private void UnlockApp()
+    private void UnlockApp(bool forLogout = false)
     {
         _locked = false;
+        _loggingOutLocked = false;
         _lastActiveMs = Environment.TickCount64;
         if (_lockScreen is not null)
         {
             Root.Children.Remove(_lockScreen);
             _lockScreen = null;
+            _lockGlow = null;
+            _lockLogout = null;
         }
         LayOutSettings();
         _pdfReader?.Hide(false);
-        SyncMicaOverlayBackdrop(Motion.Slow);
+        SyncMicaOverlayBackdrop(forLogout ? 0 : Motion.Slow);
+        UpdateBadges();
+        if (forLogout)
+        {
+            _whenUnlocked = null;
+            return;
+        }
+        if (_windowActive && AppWindow.IsVisible)
+        {
+            Engine.SetOnline(true);
+            ReadOpenChat();
+        }
         CheckDueReminders();
         ScheduleJumpListRefresh();
         TakeRecording();
@@ -197,6 +257,7 @@ public sealed partial class MainWindow
         logout.HorizontalAlignment = HorizontalAlignment.Center;
         logout.VerticalAlignment = VerticalAlignment.Bottom;
         logout.Margin = new Thickness(0, 0, 0, 24);
+        _lockLogout = logout;
         _lockInside = new Grid
         {
             Children =
@@ -206,13 +267,14 @@ public sealed partial class MainWindow
             },
         };
         Windows.UI.Color accent = (Theme.Brush("AccentFillColorDefaultBrush") as SolidColorBrush)?.Color ?? Windows.UI.Color.FromArgb(0xFF, 0x0B, 0x6F, 0x5E);
+        _lockGlow = new Microsoft.UI.Xaml.Shapes.Rectangle { Fill = InfoGlow.Light(accent, 0x33), IsHitTestVisible = false };
         var screen = new Grid
         {
             Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
             TabFocusNavigation = KeyboardNavigationMode.Cycle,
             Children =
             {
-                new Microsoft.UI.Xaml.Shapes.Rectangle { Fill = InfoGlow.Light(accent, 0x33), IsHitTestVisible = false },
+                _lockGlow,
                 _lockInside,
             },
         };
@@ -225,6 +287,10 @@ public sealed partial class MainWindow
     /// <summary>It was the right one: the padlock springs open, then the page goes.</summary>
     private async void OpenLock()
     {
+        if (_loggingOutLocked)
+        {
+            return;
+        }
         _padlock.Open();
         if (Motion.Enabled)
         {
@@ -233,7 +299,7 @@ public sealed partial class MainWindow
             await Task.Delay(Motion.Fast);
         }
         // Logged out meanwhile, it is open already.
-        if (_locked)
+        if (_locked && !_loggingOutLocked)
         {
             UnlockApp();
         }
@@ -311,6 +377,10 @@ public sealed partial class MainWindow
         };
         its.Entered = async typed =>
         {
+            if (LockWait > 0 || _loggingOutLocked)
+            {
+                return;
+            }
             its.Hold(true);
             if (await Task.Run(() => PasswordMatches(typed)))
             {
@@ -387,8 +457,14 @@ public sealed partial class MainWindow
         {
             // Windows' own window is over it meanwhile, and there is one.
             button.IsEnabled = false;
-            await press();
-            button.IsEnabled = true;
+            try
+            {
+                await press();
+            }
+            finally
+            {
+                button.IsEnabled = true;
+            }
         };
         return button;
     }
@@ -410,7 +486,7 @@ public sealed partial class MainWindow
             _helloThere = false;
         }
         // Locked as WinZap starts, its page was there before Windows said so.
-        if (_locked && _helloThere && !had && _settings.AppLockHello && _lockEntry.Box.Password.Length == 0)
+        if (_locked && !_loggingOutLocked && _helloThere && !had && _settings.AppLockHello && _lockEntry.Box.Password.Length == 0)
         {
             ShowLockScreen();
         }
@@ -617,6 +693,10 @@ public sealed partial class MainWindow
         {
             byte[] salt = Convert.FromBase64String(parts[0]);
             byte[] expected = Convert.FromBase64String(parts[1]);
+            if (salt.Length == 0 || expected.Length == 0)
+            {
+                return false;
+            }
             byte[] hash = Rfc2898DeriveBytes.Pbkdf2(password, salt, 200_000, HashAlgorithmName.SHA256, expected.Length);
             return CryptographicOperations.FixedTimeEquals(hash, expected);
         }

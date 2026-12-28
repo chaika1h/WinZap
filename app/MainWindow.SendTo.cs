@@ -53,6 +53,11 @@ public sealed partial class MainWindow
         try
         {
             await HeadedDialog.NoneOpenAsync();
+            if (_locked)
+            {
+                _sendFilesWaiting = existing;
+                return;
+            }
             string names = string.Join(", ", existing.Take(3).Select(Path.GetFileName))
                 + (existing.Length > 3 ? "…" : "");
             string summary = existing.Length == 1
@@ -66,13 +71,14 @@ public sealed partial class MainWindow
                 Hint = Strings.T("Search a chat or group…"),
                 Many = false,
                 Lit = true,
-                // The open chat first: it is the likeliest.
+                // The open chat first: it is the likeliest; skip read-only chats.
                 Rows = query => (query.Length > 0
                         ? MatchingChats(query)
                         : MatchingChats(query).OrderByDescending(chat => _open is not null && chat.Id == _open.Id))
+                    .Where(chat => ComposerVisibilityFor(chat) == Visibility.Visible)
                     .Select(ChatRow).ToList(),
             });
-            if (answer is null || _allChats.FirstOrDefault(chat => chat.Id == answer.People[0].Id) is not ChatItem picked)
+            if (_locked || answer is null || _allChats.FirstOrDefault(chat => chat.Id == answer.People[0].Id) is not ChatItem picked)
             {
                 return;
             }
@@ -90,8 +96,12 @@ public sealed partial class MainWindow
                     CrashLog.Write("opening SendTo file", error);
                 }
             }
-            if (storageFiles.Count > 0)
+            if (!_locked && storageFiles.Count > 0)
             {
+                if (_open?.Id != picked.Id)
+                {
+                    OpenConversation(picked);
+                }
                 await SendFilesAsync(storageFiles, asPhotos: null);
             }
         }

@@ -1686,7 +1686,7 @@ impl Emitter {
 /// Everything the loop reacts to.
 enum Input {
     Command(Command),
-    WhatsApp(Arc<wa_events::Event>),
+    WhatsApp(u64, Arc<wa_events::Event>),
     /// A message this app sent, written to the connection, and as it was sent.
     Sent(Box<Message>, Arc<wa::Message>),
     /// How much of a photo, video or file being sent has uploaded.
@@ -2040,11 +2040,17 @@ enum Input {
     HistoryIdleCheck(u64),
 }
 
-struct Forward(mpsc::UnboundedSender<Input>);
+struct Forward {
+    tx: mpsc::UnboundedSender<Input>,
+    turn: u64,
+    current: Arc<std::sync::atomic::AtomicU64>,
+}
 
 impl wa_events::EventHandler for Forward {
     fn handle_event(&self, event: Arc<wa_events::Event>) {
-        let _ = self.0.send(Input::WhatsApp(event));
+        if self.current.load(std::sync::atomic::Ordering::Acquire) == self.turn {
+            let _ = self.tx.send(Input::WhatsApp(self.turn, event));
+        }
     }
 }
 
@@ -2179,6 +2185,9 @@ struct Engine {
     /// A disappearing-message check is waiting: the next minute's is skipped.
     sweep_queued: Arc<std::sync::atomic::AtomicBool>,
     handle: Option<BotHandle>,
+    /// Bumped whenever a client stops or starts so queued events from an older
+    /// client are ignored.
+    bot_gen: Arc<std::sync::atomic::AtomicU64>,
     /// Reads the calls' offers while it is kept (call_offers.rs).
     offers: Option<whatsapp_rust::InterceptorHandle>,
     client: Option<Arc<Client>>,
@@ -2527,6 +2536,7 @@ impl Engine {
             emit,
             inputs,
             handle: None,
+            bot_gen: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             offers: None,
             client: None,
             me: None,
@@ -2661,7 +2671,11 @@ impl Engine {
             };
             match input {
                 Input::Command(command) => self.command(command).await,
-                Input::WhatsApp(event) => self.whatsapp(&event).await,
+                Input::WhatsApp(turn, event) => {
+                    if turn == self.bot_gen.load(std::sync::atomic::Ordering::Acquire) {
+                        self.whatsapp(&event).await;
+                    }
+                }
                 Input::Save { batch, saved } => self.save_first(&batch, saved),
                 Input::NotePart { key, note, kept } => self.note_part(&key, &note, kept),
                 Input::KeepPart {
@@ -3193,6 +3207,10 @@ impl Engine {
                 return Err(None);
             }
         };
+        let turn = self
+            .bot_gen
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
+            .wrapping_add(1);
         let mut builder = Bot::builder()
             .with_backend(store)
             // WinZap says when the user is online itself (see set_online):
@@ -3202,7 +3220,11 @@ impl Engine {
             // The name the phone lists under Linked devices.
             .with_device_props(self.device_props())
             .with_watched_ab_props([security::CODE_BY_ID])
-            .with_event_handler(Forward(self.urgent.clone()));
+            .with_event_handler(Forward {
+                tx: self.urgent.clone(),
+                turn,
+                current: self.bot_gen.clone(),
+            });
         if save_first {
             builder = builder
                 .with_inbound_durability_hook(save_first::SaveFirst(self.urgent.clone()))
@@ -3219,6 +3241,8 @@ impl Engine {
     }
 
     async fn stop_bot(&mut self) {
+        self.bot_gen
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
         self.client = None;
         if let Some(handle) = self.handle.take()
             && tokio::time::timeout(Duration::from_secs(5), handle.shutdown())
@@ -3679,13 +3703,11 @@ impl Engine {
             Command::LinkByCode {} => self.link_by_code().await,
             Command::LinkAgain {} => self.link_again().await,
             Command::Logout => {
-                // The library answers with a LoggedOut event, handled below.
-                match self.client.clone() {
-                    Some(client) => {
-                        let _ = client.logout().await;
-                    }
-                    None => self.logged_out().await,
+                // Tell WhatsApp if reachable, then always wipe local archive and session.
+                if let Some(client) = self.client.clone() {
+                    let _ = tokio::time::timeout(Duration::from_secs(5), client.logout()).await;
                 }
+                self.logged_out().await;
             }
         }
     }
@@ -6019,15 +6041,14 @@ impl Engine {
         self.sticker_looks = sticker_twins::Looks::default();
         self.sticker_again = sticker_again::Again::default();
         self.sealed_copies = 0;
-        self.status("logged_out", "");
         self.stop_bot().await;
         if let Err(error) = self.store.clear() {
             log::warn!("archive not cleared: {error}");
         }
-        self.emit_chats();
         let _ = std::fs::remove_dir_all(self.dir.join("media"));
         let _ = std::fs::remove_dir_all(self.dir.join("stickers"));
         let _ = std::fs::remove_dir_all(self.dir.join("avatars"));
+        let _ = std::fs::remove_dir_all(self.dir.join("notify-thumbs"));
         // The old session's keys are of no use to a new link.
         let session = self.dir.join("session.db");
         for suffix in ["", "-wal", "-shm"] {
@@ -6035,6 +6056,8 @@ impl Engine {
             path.push(suffix);
             let _ = std::fs::remove_file(path);
         }
+        self.status("logged_out", "");
+        self.emit_chats();
         // Back to a pairing code.
         self.start_bot().await;
     }

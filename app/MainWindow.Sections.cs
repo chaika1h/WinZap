@@ -140,11 +140,11 @@ public sealed partial class MainWindow
             {
                 _popupTimer?.Stop();
             }
-            // Online on WhatsApp only while WinZap is in front.
-            Engine.SetOnline(_windowActive && AppWindow.IsVisible);
+            // Online on WhatsApp only while WinZap is in front and unlocked.
+            Engine.SetOnline(_windowActive && AppWindow.IsVisible && !_locked);
             // In Settings the microphone and the camera are on only while that
             // is seen.
-            DevicesSeen(_windowActive && AppWindow.IsVisible);
+            DevicesSeen(_windowActive && AppWindow.IsVisible && !_locked);
             _photoMaker?.Seen(!_away);
             if (!_windowActive && _activePage == "calls")
             {
@@ -154,7 +154,10 @@ public sealed partial class MainWindow
             {
                 LookForLanguages();
                 SettingsChanged();
-                ReadOpenChat();
+                if (!_locked)
+                {
+                    ReadOpenChat();
+                }
                 CheckClockJump();
                 if (_engineDisconnected && !_systemSuspended && !_settings.DndMode)
                 {
@@ -349,11 +352,14 @@ public sealed partial class MainWindow
         {
             if (_viewer is { Visibility: Visibility.Visible })
             {
+                Motion.Cancel(_viewer);
+                _player.Pause();
                 _viewer.Opacity = 0;
                 _viewer.IsHitTestVisible = false;
             }
             if (_pictureView is { Visibility: Visibility.Visible })
             {
+                Motion.Cancel(_pictureView);
                 _pictureView.Opacity = 0;
                 _pictureView.IsHitTestVisible = false;
             }
@@ -619,7 +625,7 @@ public sealed partial class MainWindow
         SetBadge("chats", chats);
         SetBadge("archived", archived);
         UpdateTrayStatus(chats);
-        Taskbar.SetBadge(WinRT.Interop.WindowNative.GetWindowHandle(this), _settings.NotificationBadge == "never" ? 0 : chats);
+        Taskbar.SetBadge(WinRT.Interop.WindowNative.GetWindowHandle(this), _locked || _settings.NotificationBadge == "never" ? 0 : chats);
     }
 
     private void SetBadge(string key, int count)
@@ -1172,7 +1178,7 @@ public sealed partial class MainWindow
 
     /// <summary>Whether the chat is in front of the user right now.</summary>
     private bool OnScreen(string chat) =>
-        _windowActive && AppWindow.IsVisible && _open?.Id == chat && ChatView.Visibility == Visibility.Visible;
+        !_locked && _windowActive && AppWindow.IsVisible && _open?.Id == chat && ChatView.Visibility == Visibility.Visible;
 
     /// <summary>When each chat last popped up and sounded, and last notified at all.</summary>
     private readonly Dictionary<string, DateTime> _lastAlert = new();
@@ -1281,7 +1287,7 @@ public sealed partial class MainWindow
         {
             return;
         }
-        Notifier.Show(toast.Chat, toast.Title, toast.Line, toast.Unread, toast.Avatar, silent: true, quiet: true, inlineImage: inlineImage, quote: toast.Quote);
+        Notifier.Show(toast.Chat, toast.Title, toast.Line, toast.Unread, toast.Avatar, silent: true, quiet: true, inlineImage: inlineImage, quote: toast.Quote, hideActions: _lockedIds.Contains(toast.Chat));
     }
 
     /// <param name="held">It already waited (see <see cref="HoldNotificationAsync"/>).</param>
@@ -1516,7 +1522,7 @@ public sealed partial class MainWindow
             {
                 Notifier.Note("quiet: the phone is in use");
             }
-            Notifier.Show(chat, title, line, unread, avatar, silent: true, quiet: burst || phone, inlineImage: inlineImage, quote: quote);
+            Notifier.Show(chat, title, line, unread, avatar, silent: true, quiet: burst || phone, inlineImage: inlineImage, quote: quote, hideActions: _lockedIds.Contains(chat));
         }
         else
         {
@@ -1549,12 +1555,23 @@ public sealed partial class MainWindow
                 _whenUnlocked = () =>
                 {
                     OpenChatById(chat);
-                    if (reply is { Length: > 0 })
+                    if (reply is { Length: > 0 } && !HiddenChat(chat))
                     {
                         InsertIntoComposer(reply);
                     }
                 };
             }
+            return;
+        }
+        if (HiddenChat(chat))
+        {
+            // Locked chats cannot be replied to or marked read without unlocking Locked chats.
+            if (action == "mark_read")
+            {
+                return;
+            }
+            ShowFromBackground();
+            OpenChatById(chat);
             return;
         }
         if (action == "mark_read")
@@ -1578,7 +1595,7 @@ public sealed partial class MainWindow
     /// <summary>The window came to the front: the open chat is read now.</summary>
     private void ReadOpenChat()
     {
-        if (_open is null || ChatView.Visibility != Visibility.Visible)
+        if (_locked || _open is null || ChatView.Visibility != Visibility.Visible)
         {
             return;
         }

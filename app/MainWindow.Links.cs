@@ -199,10 +199,24 @@ public sealed partial class MainWindow
         StartWith(text);
     }
 
+    /// <summary>Logged out: pending link and invite lookups belong to the previous account.</summary>
+    private void ClearPendingLinksOnLogout()
+    {
+        _linkWaiting = null;
+        _linkText = null;
+        _inviteAsked = null;
+        _resolveAsked = null;
+    }
+
     /// <summary>A message to share, with no number: a chat is picked for it.</summary>
     private async Task ShareLinkTextAsync(string text)
     {
         await HeadedDialog.NoneOpenAsync();
+        if (_locked)
+        {
+            _whenUnlocked = () => _ = ShareLinkTextAsync(text);
+            return;
+        }
         if (await PickChatAsync(Strings.T("Send message"), Format.OneLine(text)) is PersonRow chosen)
         {
             OpenChatById(chosen.Id, chosen.Name);
@@ -229,11 +243,23 @@ public sealed partial class MainWindow
         string name = json.GetProperty("name").GetString() ?? "";
         if (json.GetProperty("member").GetBoolean())
         {
+            if (_locked)
+            {
+                _whenUnlocked = () => OpenChatById(id, name);
+                return;
+            }
             // In it already: its chat, as WhatsApp does.
             OpenChatById(id, name);
             return;
         }
-        _ = AskJoinAsync(code, id, name, json.GetProperty("size").GetUInt32(), json.GetProperty("description").GetString() ?? "");
+        uint size = json.GetProperty("size").GetUInt32();
+        string description = json.GetProperty("description").GetString() ?? "";
+        if (_locked)
+        {
+            _whenUnlocked = () => _ = AskJoinAsync(code, id, name, size, description);
+            return;
+        }
+        _ = AskJoinAsync(code, id, name, size, description);
     }
 
     /// <summary>As WhatsApp asks: the group's picture, name, size and
@@ -241,6 +267,11 @@ public sealed partial class MainWindow
     private async Task AskJoinAsync(string code, string id, string name, uint size, string description)
     {
         await HeadedDialog.NoneOpenAsync();
+        if (_locked)
+        {
+            _whenUnlocked = () => _ = AskJoinAsync(code, id, name, size, description);
+            return;
+        }
         var body = new StackPanel { Spacing = 8, HorizontalAlignment = HorizontalAlignment.Stretch };
         PersonPicture picture = Picture(id, name, true, 88);
         picture.HorizontalAlignment = HorizontalAlignment.Center;

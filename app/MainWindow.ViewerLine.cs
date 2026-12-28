@@ -171,7 +171,13 @@ public sealed partial class MainWindow
     /// <summary>An arrow at one side of the photo.</summary>
     private ViewerPart ViewerArrow(string icon, string tip, HorizontalAlignment side, Windows.System.VirtualKey key, int step)
     {
-        Button button = ViewerKey(icon, tip, () => StepViewer(step), 48, 24);
+        Button button = ViewerKey(icon, tip, () =>
+        {
+            if (!_locked)
+            {
+                StepViewer(step);
+            }
+        }, 48, 24);
         button.Background = Res<Brush>("SubtleFillColorSecondaryBrush");
         button.Resources["ButtonBackgroundPointerOver"] = Res<Brush>("SubtleFillColorTertiaryBrush");
         button.KeyboardAccelerators.Add(new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = key });

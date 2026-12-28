@@ -80,7 +80,14 @@ public sealed partial class MainWindow
 
     private void Dnd_Click(object sender, RoutedEventArgs e) => ToggleDndMode();
 
-    private void ToggleDndMode() => SetDndMode(!_settings.DndMode);
+    private void ToggleDndMode()
+    {
+        if (_locked)
+        {
+            return;
+        }
+        SetDndMode(!_settings.DndMode);
+    }
 
     private void SetDndMode(bool enabled)
     {

@@ -25,6 +25,7 @@ internal sealed record TrayUnreadChat(
 
 internal sealed record TrayMenuState(
     bool WindowVisible,
+    bool Locked,
     bool Connected,
     bool Connecting,
     bool DndMode,
@@ -443,29 +444,32 @@ internal sealed partial class TrayMenuWindow : Window
         string openIcon = state.WindowVisible ? FluentIcons.ToTray : FluentIcons.FromTray;
         _body.Children.Add(ActionRow(Icon(openIcon), openLabel, state.GlobalHotKey, () => RunAfterDismiss(state.ToggleWindow)));
 
-        _body.Children.Add(ActionRow(Icon(FluentIcons.Search), Strings.T("Quick switch"), "Ctrl+K", () => RunAfterDismiss(state.OpenQuickSwitch)));
-
-        if (state.MarkAllRead is Action markAll)
+        if (!state.Locked)
         {
-            _body.Children.Add(ActionRow(Icon(FluentIcons.MailRead), Strings.T("Mark all as read"), "", () => RunAfterDismiss(markAll)));
+            _body.Children.Add(ActionRow(Icon(FluentIcons.Search), Strings.T("Quick switch"), "Ctrl+K", () => RunAfterDismiss(state.OpenQuickSwitch)));
+
+            if (state.MarkAllRead is Action markAll)
+            {
+                _body.Children.Add(ActionRow(Icon(FluentIcons.MailRead), Strings.T("Mark all as read"), "", () => RunAfterDismiss(markAll)));
+            }
+
+            string muteLabel = state.NotificationsMuted ? Strings.T("Unmute notifications") : Strings.T("Mute notifications");
+            string muteIcon = state.NotificationsMuted ? FluentIcons.BellOff : FluentIcons.Bell;
+            string muteHint = state.NotificationsMuted ? Strings.T("Muted") : "";
+            _body.Children.Add(ActionRow(Icon(muteIcon), muteLabel, muteHint, () => RunAfterDismiss(state.ToggleMute), highlightHint: state.NotificationsMuted));
+
+            string dndLabel = state.DndMode ? Strings.T("Resume from Do Not Disturb") : Strings.T("Do Not Disturb");
+            // Beside the row above it would pass for another way to mute.
+            string dndHint = state.DndMode ? Strings.T("Paused") : Strings.T("Pauses the connection");
+            _body.Children.Add(ActionRow(Icon(FluentIcons.Moon), dndLabel, dndHint, () => RunAfterDismiss(state.ToggleDnd), highlightHint: state.DndMode));
+
+            if (state.CanLock)
+            {
+                _body.Children.Add(ActionRow(Icon(FluentIcons.Lock), Strings.T("Lock WinZap"), "", () => RunAfterDismiss(state.LockApp)));
+            }
+
+            _body.Children.Add(ActionRow(Icon(FluentIcons.Settings), Strings.T("Settings"), "", () => RunAfterDismiss(state.OpenSettings)));
         }
-
-        string muteLabel = state.NotificationsMuted ? Strings.T("Unmute notifications") : Strings.T("Mute notifications");
-        string muteIcon = state.NotificationsMuted ? FluentIcons.BellOff : FluentIcons.Bell;
-        string muteHint = state.NotificationsMuted ? Strings.T("Muted") : "";
-        _body.Children.Add(ActionRow(Icon(muteIcon), muteLabel, muteHint, () => RunAfterDismiss(state.ToggleMute), highlightHint: state.NotificationsMuted));
-
-        string dndLabel = state.DndMode ? Strings.T("Resume from Do Not Disturb") : Strings.T("Do Not Disturb");
-        // Beside the row above it would pass for another way to mute.
-        string dndHint = state.DndMode ? Strings.T("Paused") : Strings.T("Pauses the connection");
-        _body.Children.Add(ActionRow(Icon(FluentIcons.Moon), dndLabel, dndHint, () => RunAfterDismiss(state.ToggleDnd), highlightHint: state.DndMode));
-
-        if (state.CanLock)
-        {
-            _body.Children.Add(ActionRow(Icon(FluentIcons.Lock), Strings.T("Lock WinZap"), "", () => RunAfterDismiss(state.LockApp)));
-        }
-
-        _body.Children.Add(ActionRow(Icon(FluentIcons.Settings), Strings.T("Settings"), "", () => RunAfterDismiss(state.OpenSettings)));
         _body.Children.Add(Divider());
         _body.Children.Add(ActionRow(Icon(FluentIcons.Power), Strings.T("Quit"), "", () => RunAfterDismiss(state.Quit)));
     }

@@ -644,10 +644,20 @@ public sealed partial class MainWindow : Window
                 _engineConnected = false;
                 _engineDisconnected = false;
                 LinkOnline(false);
-                UpdateTrayStatus();
                 StopWarmUp();
                 ResetSyncProgress();
                 ClearAllTyping();
+                StopVoice();
+                StopNote();
+                StopStickerSound();
+                StopSoundPreview();
+                ClosePip(stop: true);
+                CloseViewer();
+                DropMediaWindow();
+                _pdfReader?.Close();
+                ClosePictureView();
+                CloseAgenda();
+                DropRecordings();
                 CloseChat();
                 DropKeptChats();
                 ClearDetailsCache();
@@ -656,14 +666,22 @@ public sealed partial class MainWindow : Window
                 MessageItem.ClearVerifiedFileCache();
                 ClearAutoTranscribeOnLogout();
                 _transcribing.Clear();
+                _transcribeWaitingMedia.Clear();
+                _transcribeWaitingWav.Clear();
+                VoiceTranscriber.StopWorker();
                 VoiceTranscriber.ClearCache();
                 ClearRemindersOnLogout();
                 ClearWordsOnLogout();
                 ClearScheduledOnLogout();
                 ClearSentPlacesOnLogout();
-                DropRecordings();
+                ClearPendingLinksOnLogout();
+                _sendFilesWaiting = null;
                 ClearThreadOnLogout();
                 ClearDndAndPinsOnLogout();
+                DropLock();
+                UpdateLockMenu();
+                UnlockApp(forLogout: true);
+                UpdateTrayStatus();
                 StartLinking();
                 break;
             case "failed":
@@ -2796,12 +2814,21 @@ public sealed partial class MainWindow : Window
         };
         if (await HeadedDialog.AskAsync(dialog) == ContentDialogResult.Primary)
         {
-            // App lock resets with the log out, as WhatsApp's.
-            ClosePip(stop: true);
-            CloseViewer();
-            DropLock();
-            UpdateLockMenu();
-            UnlockApp();
+            // Keep the lock screen up and app lock on disk until the engine
+            // finishes wiping archive.db and session.db (handled in logged_out).
+            if (_locked)
+            {
+                BeginLockedLogout();
+            }
+            else
+            {
+                ClosePip(stop: true);
+                CloseViewer();
+                DropMediaWindow();
+                _pdfReader?.Close();
+                ClosePictureView();
+                CloseAgenda();
+            }
             Engine.Logout();
         }
     }

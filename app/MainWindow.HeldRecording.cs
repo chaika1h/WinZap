@@ -16,6 +16,9 @@ public sealed partial class MainWindow
     /// <summary>The chat what is being recorded is for.</summary>
     private string _recordChat = "";
 
+    /// <summary>Bumped when all recordings are discarded on logout or quit.</summary>
+    private int _recordingsGen;
+
     /// <summary>Puts what is being recorded by. The text box is there again at
     /// once; the file is whole a moment later.</summary>
     private async void HoldRecording()
@@ -25,6 +28,7 @@ public sealed partial class MainWindow
             return;
         }
         _recordingActive = false;
+        int gen = _recordingsGen;
         string chat = _recordChat;
         TimeSpan length = Recorded;
         bool viewOnce = _recordViewOnce.IsChecked == true;
@@ -48,7 +52,25 @@ public sealed partial class MainWindow
             List<string> segments = [.. _recordSegments];
             _recordSegments.Clear();
             _recordCurrentSegment = "";
+            if (gen != _recordingsGen)
+            {
+                foreach (string file in segments)
+                {
+                    TryDelete(file);
+                }
+                TryDelete(preview);
+                return;
+            }
             await Task.Run(() => MergeWavSegments(segments, preview));
+            if (gen != _recordingsGen)
+            {
+                foreach (string file in segments)
+                {
+                    TryDelete(file);
+                }
+                TryDelete(preview);
+                return;
+            }
             _heldRecordings[chat] = new HeldRecording(segments, _recordPath, preview, length, viewOnce, heard);
         }
         catch (Exception error)
@@ -95,6 +117,7 @@ public sealed partial class MainWindow
     /// <summary>WinZap ends, or its account goes: nothing waits any more.</summary>
     private void DropRecordings()
     {
+        _recordingsGen++;
         if (_recordingActive)
         {
             _ = StopRecordingAsync(send: false);

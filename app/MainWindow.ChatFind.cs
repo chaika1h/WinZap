@@ -311,6 +311,10 @@ public sealed partial class MainWindow
     /// <summary>Ctrl+F, or the header's search button.</summary>
     private void ShowFindBar()
     {
+        if (_locked)
+        {
+            return;
+        }
         if (MediaWindowOpen)
         {
             // Ctrl+F: what is over the chat has a search of its own.
