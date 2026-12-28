@@ -106,15 +106,18 @@ public sealed partial class MainWindow
     /// the whole photo laid over it (a bubble or a tile shows the middle of a
     /// tall one), and the part of that which is seen, the rest being cut by
     /// the bubble, or under the message box or a gallery's edge. Null when it
-    /// isn't in sight.</summary>
-    private (Rect Photo, Rect Seen)? SmallPlace(ViewerItem item, Rect photo)
+    /// isn't in sight; or, <paramref name="anywhere"/>, only when there is
+    /// none: out of sight, nothing is seen of it, at the edge it went over.</summary>
+    private (Rect Photo, Rect Seen)? SmallPlace(ViewerItem item, Rect photo, bool anywhere = false)
     {
-        if (_viewerSmall?.Invoke(item) is not (Rect place, Rect seen))
+        if (_viewerSmall?.Invoke(item) is not (Rect place, Rect within))
         {
             return null;
         }
-        seen.Intersect(place);
-        if (seen.IsEmpty || seen.Height < place.Height * 0.3)
+        (double left, double right) = (Math.Clamp(place.Left, within.Left, within.Right), Math.Clamp(place.Right, within.Left, within.Right));
+        (double top, double bottom) = (Math.Clamp(place.Top, within.Top, within.Bottom), Math.Clamp(place.Bottom, within.Top, within.Bottom));
+        var seen = new Rect(left, top, right - left, bottom - top);
+        if (!anywhere && (seen.Width <= 0 || seen.Height < place.Height * 0.3))
         {
             return null;
         }
@@ -249,13 +252,14 @@ public sealed partial class MainWindow
     }
 
     /// <param name="cut">What is seen of it where it lands, when that isn't all.</param>
-    private void SendGhost((ImageSource Picture, Rect Place) leaving, Rect to, double seen, int milliseconds, Action? done = null, Rect? cut = null)
+    /// <returns>What moves it; null with animations off.</returns>
+    private Storyboard? SendGhost((ImageSource Picture, Rect Place) leaving, Rect to, double seen, int milliseconds, Action? done = null, Rect? cut = null)
     {
         DropGhost();
         if (!Motion.Enabled)
         {
             done?.Invoke();
-            return;
+            return null;
         }
         _viewerGhostImage.Source = leaving.Picture;
         _viewerGhost.Width = to.Width;
@@ -278,6 +282,83 @@ public sealed partial class MainWindow
             }
         };
         Motion.Play(_viewerGhost, story);
+        return story;
+    }
+
+    /// <summary>The chat behind can be scrolled while the photo is on its way
+    /// back into it: it goes to where its bubble is by then, and under the
+    /// message box with it. It had come down on whatever was there. Until
+    /// something moves, <paramref name="story"/> takes it there; from then on
+    /// each frame does.</summary>
+    /// <param name="photo">The photo's place in the viewer.</param>
+    /// <param name="from">Where it left from, and <paramref name="to"/>, where to.</param>
+    private void FollowSmall(ViewerItem item, Rect photo, Storyboard story, Rect from, (Rect Photo, Rect Seen) to, int milliseconds, Action done)
+    {
+        Rect whole = ViewerWhole;
+        (Rect Photo, Rect Seen) now = to;
+        int turn = _viewerGhostTurn;
+        double reached = 0;
+        System.Diagnostics.Stopwatch? since = null;
+        CompositionTarget.Rendering += Frame;
+
+        void Frame(object? sender, object args)
+        {
+            if (turn != _viewerGhostTurn)
+            {
+                // Landed, or another was sent.
+                CompositionTarget.Rendering -= Frame;
+                return;
+            }
+            (Rect Photo, Rect Seen)? place = SmallPlace(item, photo, anywhere: true);
+            now = place ?? now;
+            if (since is null)
+            {
+                if (place is not null && Math.Abs(now.Photo.X - to.Photo.X) < 0.5 && Math.Abs(now.Photo.Y - to.Photo.Y) < 0.5)
+                {
+                    return;
+                }
+                reached = story.GetCurrentTime().TotalMilliseconds;
+                since = System.Diagnostics.Stopwatch.StartNew();
+                // Its end isn't the photo's any more.
+                turn = ++_viewerGhostTurn;
+                Motion.Cancel(_viewerGhost);
+            }
+            double moment = Math.Min(1, (reached + since.Elapsed.TotalMilliseconds) / milliseconds);
+            Put(Motion.At(Motion.DecelerateMax, moment));
+            if (moment >= 1)
+            {
+                CompositionTarget.Rendering -= Frame;
+                done();
+                DropGhost();
+            }
+            else if (place is null)
+            {
+                // Another chat was opened, or it was scrolled far away.
+                CompositionTarget.Rendering -= Frame;
+                Motion.Fade(_viewerGhost, 0, Motion.Faster, Motion.EasyEase, () =>
+                {
+                    if (turn == _viewerGhostTurn)
+                    {
+                        done();
+                        DropGhost();
+                    }
+                });
+            }
+        }
+
+        void Put(double along)
+        {
+            Rect at = Between(from, now.Photo, along);
+            (_viewerGhostMove.TranslateX, _viewerGhostMove.TranslateY) = (at.X - to.Photo.X, at.Y - to.Photo.Y);
+            (_viewerGhostMove.ScaleX, _viewerGhostMove.ScaleY) = (at.Width / to.Photo.Width, at.Height / to.Photo.Height);
+            _viewerStage.Clip = new RectangleGeometry { Rect = Between(whole, now.Seen, along) };
+        }
+
+        static Rect Between(Rect one, Rect other, double along)
+        {
+            double At(double start, double end) => start + ((end - start) * along);
+            return new Rect(At(one.X, other.X), At(one.Y, other.Y), At(one.Width, other.Width), At(one.Height, other.Height));
+        }
     }
 
     /// <summary>Counts those sent, so the end of one doesn't take the next.</summary>
@@ -287,6 +368,8 @@ public sealed partial class MainWindow
     {
         _viewerGhostTurn++;
         Motion.Cancel(_viewerGhost);
+        // Moved by hand (FollowSmall), these were its own.
+        (_viewerGhostMove.TranslateX, _viewerGhostMove.TranslateY, _viewerGhostMove.ScaleX, _viewerGhostMove.ScaleY) = (0, 0, 1, 1);
         _viewerStage.Clip = null;
         _viewerGhost.Visibility = Visibility.Collapsed;
         _viewerGhostImage.Source = null;
@@ -327,7 +410,7 @@ public sealed partial class MainWindow
 
     /// <summary>The viewer closes: what it showed goes back into its small
     /// picture, or fades a little smaller where it is; then <paramref name="gone"/>.</summary>
-    private void FlyOut((ImageSource Picture, Rect Place)? leaving, (Rect Photo, Rect Seen)? small, Action gone)
+    private void FlyOut((ImageSource Picture, Rect Place)? leaving, (Rect Photo, Rect Seen)? small, ViewerItem closing, Action gone)
     {
         if (!Motion.Enabled)
         {
@@ -347,7 +430,14 @@ public sealed partial class MainWindow
         // and the next photo would open zoomed in.
         _viewerFrame.Opacity = 0;
         _viewerGlide.Set(ZoomSpot.Whole);
-        SendGhost(last, small?.Photo ?? Shrunk(last.Place, 0.9), small is null ? 0 : 1, small is null ? Motion.Normal : Motion.Slow, gone, small?.Seen);
+        if (small is not { } to)
+        {
+            SendGhost(last, Shrunk(last.Place, 0.9), 0, Motion.Normal, gone);
+        }
+        else if (SendGhost(last, to.Photo, 1, Motion.Slow, gone, to.Seen) is { } story)
+        {
+            FollowSmall(closing, PhotoPlace(closing), story, last.Place, to, Motion.Slow, gone);
+        }
     }
 
     /// <summary>To another one, by an arrow or its small picture.</summary>

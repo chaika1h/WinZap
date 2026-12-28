@@ -476,7 +476,7 @@ public sealed partial class MainWindow
         _viewerOpen = false;
         _viewer.IsHitTestVisible = false;
         SyncMicaOverlayBackdrop(fadeMs: Motion.Normal);
-        FlyOut(leaving, small, () =>
+        FlyOut(leaving, small, closing, () =>
         {
             if (!_viewerOpen)
             {
