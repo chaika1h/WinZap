@@ -128,6 +128,7 @@ internal static class Theme
                     break;
             }
         }
+        ControlColours.Repaint();
     }
 
     /// <summary>Every brush handed to code takes its resource's colour again

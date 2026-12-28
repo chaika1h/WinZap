@@ -70,18 +70,16 @@ internal static class ControlColours
             + "RadioButtonCheckGlyphStrokePointerOver RadioButtonCheckGlyphStrokePressed "
             + "ToggleSwitchKnobStrokeOn"),
         ("ControlAltFillColorDisabledBrush",
-            "CheckBoxCheckBackgroundFillUncheckedDisabled RadioButtonOuterEllipseFillDisabled "
-            + "ToggleSwitchFillOffDisabled"),
+            "CheckBoxCheckBackgroundFillUncheckedDisabled RadioButtonOuterEllipseFillDisabled"),
         ("ControlAltFillColorQuarternaryBrush",
             "CheckBoxCheckBackgroundFillUncheckedPressed ComboBoxFocusedDropDownBackgroundPointerPressed "
-            + "RadioButtonOuterEllipseFillPressed ToggleSwitchFillOffPressed"),
+            + "RadioButtonOuterEllipseFillPressed"),
         ("ControlAltFillColorSecondaryBrush",
             "CheckBoxCheckBackgroundFillUnchecked ListViewItemCheckBoxBrush ListViewItemCheckBoxDisabledBrush "
             + "ListViewItemCheckBoxPointerOverBrush ListViewItemCheckBoxPressedBrush "
             + "RadioButtonOuterEllipseFill ToggleSwitchFillOff"),
         ("ControlAltFillColorTertiaryBrush",
-            "CheckBoxCheckBackgroundFillUncheckedPointerOver RadioButtonOuterEllipseFillPointerOver "
-            + "ToggleSwitchFillOffPointerOver"),
+            "CheckBoxCheckBackgroundFillUncheckedPointerOver RadioButtonOuterEllipseFillPointerOver"),
         ("ControlElevationBorderBrush",
             "ButtonBorderBrush ButtonBorderBrushPointerOver ComboBoxBorderBrush "
             + "ComboBoxBorderBrushPointerOver RepeatButtonBorderBrush RepeatButtonBorderBrushPointerOver "
@@ -123,14 +121,13 @@ internal static class ControlColours
             + "GridViewItemCheckBoxBorderBrush GridViewItemCheckBoxPointerOverBorderBrush "
             + "ListViewItemCheckBoxBorderBrush ListViewItemCheckBoxPointerOverBorderBrush "
             + "ListViewItemCheckBoxPressedBorderBrush RadioButtonOuterEllipseStroke "
-            + "RadioButtonOuterEllipseStrokePointerOver ToggleSwitchStrokeOff ToggleSwitchStrokeOffPointerOver "
-            + "ToggleSwitchStrokeOffPressed"),
+            + "RadioButtonOuterEllipseStrokePointerOver ToggleSwitchStrokeOff"),
         ("ControlStrongStrokeColorDisabledBrush",
             "CheckBoxCheckBackgroundStrokeCheckedDisabled CheckBoxCheckBackgroundStrokeIndeterminateDisabled "
             + "CheckBoxCheckBackgroundStrokeUncheckedDisabled CheckBoxCheckBackgroundStrokeUncheckedPressed "
             + "GridViewItemCheckBoxDisabledBorderBrush GridViewItemCheckBoxPressedBorderBrush "
             + "ListViewItemCheckBoxDisabledBorderBrush RadioButtonOuterEllipseStrokeDisabled "
-            + "RadioButtonOuterEllipseStrokePressed ToggleSwitchStrokeOffDisabled"),
+            + "RadioButtonOuterEllipseStrokePressed"),
         ("DividerStrokeColorDefaultBrush",
             "MenuFlyoutSeparatorBackground NavigationViewItemSeparatorForeground"),
         ("FocusStrokeColorOuterBrush",
@@ -266,6 +263,19 @@ internal static class ControlColours
             + "ListViewItemCheckPressedBrush ToggleButtonForegroundCheckedPressed"),
     ];
 
+    /// <summary>The names WinUI wants a colour for, not a brush: a switch goes
+    /// from one to the other. Given a brush it went to nothing, and a switch
+    /// that was off lost its edge under the pointer.</summary>
+    private static readonly (string Colour, string Name)[] Bare =
+    [
+        ("ControlAltFillColorDisabledBrush", "ToggleSwitchFillOffDisabled"),
+        ("ControlAltFillColorQuarternaryBrush", "ToggleSwitchFillOffPressed"),
+        ("ControlAltFillColorTertiaryBrush", "ToggleSwitchFillOffPointerOver"),
+        ("ControlStrongStrokeColorDefaultBrush", "ToggleSwitchStrokeOffPointerOver"),
+        ("ControlStrongStrokeColorDefaultBrush", "ToggleSwitchStrokeOffPressed"),
+        ("ControlStrongStrokeColorDisabledBrush", "ToggleSwitchStrokeOffDisabled"),
+    ];
+
     /// <summary>The colours they stand for.</summary>
     public static IEnumerable<string> Keys => Parts.Select(part => part.Colour);
 
@@ -288,5 +298,37 @@ internal static class ControlColours
                 }
             }
         }
+        _follows = true;
+        Repaint();
+    }
+
+    private static bool _follows;
+    private static ResourceDictionary? _bare;
+
+    /// <summary>A brush takes another colour where it is; a colour is given
+    /// again, with every change of theme.</summary>
+    public static void Repaint()
+    {
+        if (!_follows)
+        {
+            return;
+        }
+        var given = new System.Text.StringBuilder(
+            "<ResourceDictionary xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\">");
+        foreach ((string colour, string name) in Bare)
+        {
+            if (Theme.Brush(colour) is SolidColorBrush live)
+            {
+                given.Append($"<Color x:Key=\"{name}\">{live.Color}</Color>");
+            }
+        }
+        ResourceDictionary bare = Xaml.Load<ResourceDictionary>(given.Append("</ResourceDictionary>").ToString());
+        IList<ResourceDictionary> merged = Application.Current.Resources.MergedDictionaries;
+        if (_bare is not null)
+        {
+            merged.Remove(_bare);
+        }
+        // The last one is asked first, before WinUI's own.
+        merged.Add(_bare = bare);
     }
 }
