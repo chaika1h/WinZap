@@ -661,22 +661,22 @@ public sealed partial class MainWindow
         return new ListRow(key, look, () =>
         {
             Brush? ink = untaken ? InfoPieces.Danger : Res<Brush>("TextFillColorSecondaryBrush");
-            var under = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
+            var under = new List<(FrameworkElement, bool)>();
             if (taken)
             {
-                under.Children.Add(FluentIcons.MakeSmall(FluentIcons.Small.In, 13, ink));
+                under.Add((FluentIcons.MakeSmall(FluentIcons.Small.In, 13, ink), false));
             }
             if (made)
             {
-                under.Children.Add(FluentIcons.MakeSmall(FluentIcons.Small.Out, 13, Res<Brush>("TextFillColorSecondaryBrush")));
+                under.Add((FluentIcons.MakeSmall(FluentIcons.Small.Out, 13, Res<Brush>("TextFillColorSecondaryBrush")), false));
             }
             TextBlock words = InfoPieces.Words(line, 12.5);
             words.Foreground = ink;
-            under.Children.Add(words);
+            under.Add((words, true));
             FrameworkElement when = InfoPieces.Words(time, 12, second: true);
             bool callable = !several && (Callable(first.Peer, "person") || Callable(first.Peer, "group"));
             return CallLine(several ? PeopleAvatar(first.People, CallFace) : CallAvatar(first.Peer, name, CallFace),
-                NameWithBadge(InfoPieces.Words(name, 14.5), verified), under, when, callable ? () => CallTools(first.Peer, hovering: true) : null);
+                NameWithBadge(InfoPieces.Words(name, 14.5), verified), InfoPieces.Columns(5, under.ToArray()), when, callable ? () => CallTools(first.Peer, hovering: true) : null);
         }, () => ShowCallInfo(first, key), $"{name}, {line}, {time}");
     }
 
