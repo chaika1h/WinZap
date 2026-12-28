@@ -1098,7 +1098,7 @@ internal static partial class Strings
         ["Require approval to join"] = "Exigir aprovação para entrar",
         ["People who don't have WhatsApp always need approval to join."] = "Quem não tem WhatsApp precisa sempre de aprovação para entrar.",
         ["Creating link…"] = "A criar link…",
-        ["Couldn't create a call link"] = "Não foi possível criar um link de chamada",
+        ["Couldn't create a call link"] = "Não foi possível criar o link",
         ["Link sent"] = "Link enviado",
         ["Call link"] = "Link da chamada",
         ["Calls are scheduled on your phone"] = "As chamadas são agendadas no telemóvel",

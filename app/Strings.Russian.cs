@@ -1245,7 +1245,7 @@ internal static partial class Strings
         ["Highlight"] = "Выделить",
         ["Last 30 days"] = "Последние 30 дней",
         ["Last 7 days"] = "Последние 7 дней",
-        ["Last year"] = "Последние 12 месяцев",
+        ["Last year"] = "Последний год",
         ["No Windows OCR language pack installed"] = "В Windows не установлен языковой пакет OCR",
         ["No text found in image"] = "На изображении не найден текст",
         ["Pinned chats"] = "Закреплённые чаты",
