@@ -121,7 +121,9 @@ Run through this 2-minute check on Windows before installing or tagging a releas
 
 ## 6. Connectivity, Sleep/Wake & Privacy
 - [ ] Put PC to sleep (or disconnect/reconnect Wi-Fi) and wake: WinZap reconnects promptly without getting stuck on "Reconnecting…".
-- [ ] Verify App Lock (if enabled) locks and unlocks cleanly.
+- [ ] Settings › Privacy › **App lock** turned on asks for six digits, then for the same again; others the second time begin it anew and say so. Letters do nothing. Locked (`Ctrl+Alt+L`): the padlock snaps shut, the sixth digit opens it by itself, a wrong PIN shakes and is cleared. Five wrong ones: thirty seconds' wait, counted down, also after WinZap is quit and started; the next wrong one, a minute. Turning it off, changing it and Locked chats ask in a dialog that closes by itself.
+- [ ] With Windows Hello set up: the lock's page and those dialogs have its button, also when WinZap starts locked; Windows' own window opens it, and cancelled, the digits can be typed. Without it, the row in Settings says so and can't be turned on.
+- [ ] Locked with a password from an older WinZap: the page asks for that password still. **Change…** beside PIN asks for it once more, then for a PIN.
 - [ ] Lock WinZap with a PDF, a photo, a profile picture and a sticker's card open, each in turn: nothing of it is seen round the lock, and `Page Down` turns no page. Unlocked, the PDF is where it was read to. A document whose download ends while it is locked opens after it is unlocked.
 - [ ] Lock WinZap, then right-click a file in Explorer › Send to › WinZap: it asks for the chat once unlocked. A message planned for a time at which it is locked goes at that time.
 - [ ] A locked chat, with Locked chats shut: none of its photos, files and links in the Media window (nor found there by its name), nor its name in Settings › Storage, in the reminders or among the scheduled messages.

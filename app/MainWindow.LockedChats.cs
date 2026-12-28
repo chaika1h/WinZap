@@ -6,7 +6,7 @@ namespace WinZap;
 /// <summary>
 /// Locked chats, as WhatsApp's: kept out of the chat list, the counts, the
 /// search and the pickers, and under Locked chats in the sidebar, which
-/// opens with the app lock's password (WhatsApp asks for its secret code,
+/// opens with the app lock's PIN (WhatsApp asks for its secret code,
 /// which stays on the phone). Their notifications say nothing of them.
 /// Locking or unlocking one here does it on the phone too.
 /// </summary>
@@ -36,7 +36,7 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>Opens Locked chats once the password is given (straight
+    /// <summary>Opens Locked chats once the PIN is given (straight
     /// away without an app lock), then <paramref name="then"/>, or the list.</summary>
     private async Task OpenLockedAsync(Action? then)
     {
@@ -87,7 +87,7 @@ public sealed partial class MainWindow
                 Title = Strings.T("Lock this chat?"),
                 Content = new TextBlock
                 {
-                    Text = Strings.T("It moves to Locked chats, on your phone too. Turn on App lock in Settings, Privacy to need a password to open it here."),
+                    Text = Strings.T("It moves to Locked chats, on your phone too. Turn on App lock in Settings, Privacy to need a PIN to open it here."),
                     TextWrapping = TextWrapping.Wrap,
                     Width = 340,
                 },

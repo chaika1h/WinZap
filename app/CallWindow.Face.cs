@@ -309,20 +309,7 @@ internal sealed partial class CallWindow
     {
         _tone = tone;
         _toneBrush.Color = tone;
-        byte strength = _theme == ElementTheme.Light ? (byte)0x4D : (byte)0x61;
-        var middle = new Windows.Foundation.Point(0.5, 0.36);
-        _light.Fill = new RadialGradientBrush
-        {
-            Center = middle,
-            GradientOrigin = middle,
-            RadiusX = 0.65,
-            RadiusY = 0.47,
-            GradientStops =
-            {
-                new GradientStop { Color = Color.FromArgb(strength, tone.R, tone.G, tone.B), Offset = 0 },
-                new GradientStop { Color = Color.FromArgb(0, tone.R, tone.G, tone.B), Offset = 1 },
-            },
-        };
+        _light.Fill = InfoGlow.Light(tone, _theme == ElementTheme.Light ? (byte)0x4D : (byte)0x61);
     }
 
     /// <summary>Pictures stand on a ground of their own; a face in the light

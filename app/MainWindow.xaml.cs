@@ -2789,8 +2789,7 @@ public sealed partial class MainWindow : Window
             // App lock resets with the log out, as WhatsApp's.
             ClosePip(stop: true);
             CloseViewer();
-            _settings.AppLockHash = "";
-            _settings.Save();
+            DropLock();
             UpdateLockMenu();
             UnlockApp();
             Engine.Logout();

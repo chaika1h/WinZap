@@ -66,6 +66,25 @@ internal static class InfoGlow
         return Keep(key, Fade(light, Wide, 0));
     }
 
+    /// <summary>A light of one colour, strongest a little over the middle and
+    /// gone towards the edges.</summary>
+    public static Microsoft.UI.Xaml.Media.RadialGradientBrush Light(Color tone, byte strength)
+    {
+        var middle = new Windows.Foundation.Point(0.5, 0.36);
+        return new Microsoft.UI.Xaml.Media.RadialGradientBrush
+        {
+            Center = middle,
+            GradientOrigin = middle,
+            RadiusX = 0.65,
+            RadiusY = 0.47,
+            GradientStops =
+            {
+                new Microsoft.UI.Xaml.Media.GradientStop { Color = Color.FromArgb(strength, tone.R, tone.G, tone.B), Offset = 0 },
+                new Microsoft.UI.Xaml.Media.GradientStop { Color = Color.FromArgb(0, tone.R, tone.G, tone.B), Offset = 1 },
+            },
+        };
+    }
+
     /// <summary>A picture's glow as one colour: the light round it where there
     /// is no room for all of them.</summary>
     public static async Task<Color?> Tone(string path)

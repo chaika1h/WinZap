@@ -23,7 +23,7 @@ internal static class Logo
     /// <summary>The light half: along the bolt, and on from its tips.</summary>
     private const string Light =
         "M158.3,20.18 A112,112,0,0,0,16,128 L16,210.88 A29.12,29.12,0,0,0,45.12,240 L94.36,240 L103,213 L151,43 Z";
-    private const string Bolt =
+    internal const string Bolt =
         "M146.82,63.9 A5,5,0,0,0,137.96,59.86 L85.97,127.11 A8,8,0,0,0,92.3,140 L112.79,140 A5,5,0,0,1,117.67,146.07 "
         + "L107.78,191.18 A5,5,0,0,0,116.63,195.3 L170.08,125.88 A8,8,0,0,0,163.74,113 L143.1,113 A5,5,0,0,1,138.2,107.02 Z";
 

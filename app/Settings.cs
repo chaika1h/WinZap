@@ -199,9 +199,22 @@ public sealed class Settings
     /// WhatsApp's is until turned on.</summary>
     public bool SecurityNotifications { get; set; }
 
-    /// <summary>App lock: the password's salt and hash (PBKDF2), empty when
-    /// app lock is off.</summary>
+    /// <summary>App lock: the PIN's salt and hash (PBKDF2), empty when app
+    /// lock is off.</summary>
     public string AppLockHash { get; set; } = "";
+
+    /// <summary>It is a PIN; false for a password chosen before there were
+    /// PINs, which goes on opening WinZap until it is changed.</summary>
+    public bool AppLockIsPin { get; set; }
+
+    /// <summary>Windows Hello opens it too.</summary>
+    public bool AppLockHello { get; set; }
+
+    /// <summary>How many wrong ones came one after another, and until when
+    /// (Unix seconds) no other is taken: kept, so that starting WinZap again
+    /// doesn't begin the count anew.</summary>
+    public int AppLockMisses { get; set; }
+    public long AppLockWaitsUntil { get; set; }
 
     /// <summary>App lock locks by itself after this many minutes away
     /// (WhatsApp: 1, 15, 60 or 480).</summary>

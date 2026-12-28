@@ -25,6 +25,7 @@ internal static partial class Strings
         ["{0} and {1} other contacts"] = "{0} and {1} other {1:contact|contacts}",
         ["{0} photos and videos"] = "{0} {0:photo or video|photos and videos}",
         ["{0} / {1} messages"] = "{0} / {1} {1:message|messages}",
+        ["Try again in {0} seconds"] = "Try again in {0} {0:second|seconds}",
         ["{0} days"] = "{0} {0:day|days}",
         ["{0} hours"] = "{0} {0:hour|hours}",
         ["{0} bytes"] = "{0} {0:byte|bytes}",

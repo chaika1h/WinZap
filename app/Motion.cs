@@ -356,6 +356,33 @@ internal static class Motion
         visual.StartAnimation(property, animation);
     }
 
+    /// <summary>No: from side to side, and still again.</summary>
+    public static void Shake(FrameworkElement element)
+    {
+        if (!Enabled)
+        {
+            return;
+        }
+        Transform(element).X = 0;
+        var storyboard = new Storyboard();
+        storyboard.Children.Add(Along(element, "(UIElement.RenderTransform).(TranslateTransform.X)", new double[] { 0, -9, 9, -9, 9, -4, 0 }, 65));
+        Play(element, storyboard);
+    }
+
+    /// <summary>Yes: a hop, the next one of a row a moment after the last.</summary>
+    public static void Hop(FrameworkElement element, int order)
+    {
+        if (!Enabled)
+        {
+            return;
+        }
+        Transform(element).Y = 0;
+        var storyboard = new Storyboard();
+        storyboard.Children.Add(Along(element, "(UIElement.RenderTransform).(TranslateTransform.Y)",
+            Enumerable.Repeat(0.0, order).Concat(new double[] { 0, -3, -6, -7, -6, -3.5, -1.5, 0 }), 30));
+        Play(element, storyboard);
+    }
+
     /// <summary>What goes on by itself (<see cref="Ripple"/>,
     /// <see cref="Ring"/>) stops, and is as it was.</summary>
     public static void Settle(FrameworkElement element)
