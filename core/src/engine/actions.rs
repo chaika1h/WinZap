@@ -99,43 +99,9 @@ impl Engine {
         if expired.is_empty() {
             return;
         }
-        let media_root = std::fs::canonicalize(self.dir.join("media")).ok();
-        let is_inside_media = |candidate: &std::path::Path| -> bool {
-            let Some(root) = media_root.as_ref() else {
-                return false;
-            };
-            std::fs::canonicalize(candidate)
-                .map(|canon| canon.starts_with(root))
-                .unwrap_or(false)
-        };
-        // The files of their cards, which the archive doesn't list.
-        let gone: HashSet<String> = expired
-            .iter()
-            .map(|(chat, id, _)| file_stem(chat, id))
-            .collect();
-        for file in std::fs::read_dir(self.dir.join("media"))
-            .into_iter()
-            .flatten()
-            .flatten()
-        {
-            let name = file.file_name();
-            if shop::card_file_of(&name.to_string_lossy()).is_some_and(|of| gone.contains(of)) {
-                let _ = std::fs::remove_file(file.path());
-            }
-        }
+        remove_files(&self.dir.join("media"), &expired);
         let mut by_chat: HashMap<String, Vec<String>> = HashMap::new();
-        for (chat, id, path) in expired {
-            // Only a file WinZap downloaded itself inside media/.
-            if !path.is_empty() {
-                let candidate = std::path::Path::new(&path);
-                if is_inside_media(candidate) {
-                    let _ = std::fs::remove_file(candidate);
-                }
-                let wav_sibling = candidate.with_extension("play.wav");
-                if is_inside_media(&wav_sibling) {
-                    let _ = std::fs::remove_file(&wav_sibling);
-                }
-            }
+        for (chat, id, _) in expired {
             by_chat.entry(chat).or_default().push(id);
         }
         for (chat, ids) in &by_chat {
@@ -154,6 +120,22 @@ impl Engine {
             }
         }
         self.chats_changed();
+    }
+
+    /// The files of messages that are deleted now (each with its chat, id and
+    /// file) go too, off the loop. One another message has as well stays.
+    pub(super) fn files_gone(&self, mut messages: Vec<(String, String, String)>) {
+        messages.retain(|(_, _, path)| path.is_empty() || !self.store.has_file(path));
+        if messages.is_empty() {
+            return;
+        }
+        let media = self.dir.join("media");
+        match tokio::runtime::Handle::try_current() {
+            Ok(runtime) => {
+                runtime.spawn_blocking(move || remove_files(&media, &messages));
+            }
+            Err(_) => remove_files(&media, &messages),
+        }
     }
 
     /// A message kept or let go (by us, someone, or our phone).
@@ -386,7 +368,9 @@ impl Engine {
             return;
         }
         let _ = self.store.mark_gone(chat, id, Some(text), sender);
+        let file = self.store.file_of(chat, id);
         if let Ok(true) = self.store.revoke(chat, id, text) {
+            self.files_gone(vec![(chat.to_owned(), id.to_owned(), file)]);
             self.emit.emit(&Event::Revoked { chat, id, text });
             if self.store.pinned_message(chat).as_deref() == Some(id) {
                 let _ = self.store.set_pinned_message(chat, "", 0);
@@ -400,7 +384,9 @@ impl Engine {
     /// me): it goes, and can't come back later from the history.
     pub(super) fn deleted_for_me(&mut self, chat: &str, id: &str) {
         let _ = self.store.mark_gone(chat, id, None, "");
+        let file = self.store.file_of(chat, id);
         if let Ok(true) = self.store.delete_message(chat, id) {
+            self.files_gone(vec![(chat.to_owned(), id.to_owned(), file)]);
             self.emit.emit(&Event::Deleted { chat, id });
             if self.store.pinned_message(chat).as_deref() == Some(id) {
                 let _ = self.store.set_pinned_message(chat, "", 0);
@@ -463,6 +449,37 @@ impl Engine {
                 )));
             }
         });
+    }
+}
+
+/// The files in `media` of messages that go (each its chat, id and file): what
+/// was downloaded, what was made of it to be played, and the files of their
+/// cards, which the archive doesn't list. Only what is in there: a file sent
+/// from elsewhere on this PC is its owner's.
+fn remove_files(media: &std::path::Path, messages: &[(String, String, String)]) {
+    let Ok(root) = std::fs::canonicalize(media) else {
+        return;
+    };
+    let inside = |file: &std::path::Path| {
+        std::fs::canonicalize(file).is_ok_and(|whole| whole.starts_with(&root))
+    };
+    let gone: HashSet<String> = messages
+        .iter()
+        .map(|(chat, id, _)| file_stem(chat, id))
+        .collect();
+    for file in std::fs::read_dir(media).into_iter().flatten().flatten() {
+        let name = file.file_name();
+        if shop::card_file_of(&name.to_string_lossy()).is_some_and(|of| gone.contains(of)) {
+            let _ = std::fs::remove_file(file.path());
+        }
+    }
+    for (_, _, path) in messages.iter().filter(|(_, _, path)| !path.is_empty()) {
+        let file = std::path::Path::new(path);
+        for file in [file.to_owned(), file.with_extension("play.wav")] {
+            if inside(&file) {
+                let _ = std::fs::remove_file(&file);
+            }
+        }
     }
 }
 

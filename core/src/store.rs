@@ -4767,7 +4767,7 @@ impl Store {
             "UPDATE messages SET kind = 'revoked', text = ?3, caption = '', thumb = NULL,
                     media = NULL, proto = NULL, mentions = '', quote_id = '', quote_album = '',
                     quote_text = '', quote_kind = '', quote_thumb = NULL, file_name = '',
-                    starred = 0
+                    media_path = '', starred = 0
              WHERE chat = ?1 AND id = ?2 AND kind <> 'revoked'",
             params![chat, id, text],
         )?;
@@ -4863,6 +4863,40 @@ impl Store {
             .execute("DELETE FROM outbox WHERE chat = ?1", [chat])?;
         self.db.execute("DELETE FROM chats WHERE id = ?1", [chat])?;
         Ok(())
+    }
+
+    /// Where a message's file is; empty for none.
+    pub fn file_of(&self, chat: &str, id: &str) -> String {
+        self.db
+            .query_row(
+                "SELECT media_path FROM messages WHERE chat = ?1 AND id = ?2",
+                params![chat, id],
+                |row| row.get(0),
+            )
+            .unwrap_or_default()
+    }
+
+    /// Whether a message still has this file.
+    pub fn has_file(&self, path: &str) -> bool {
+        self.db
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM messages WHERE media_path = ?1)",
+                [path],
+                |row| row.get(0),
+            )
+            .unwrap_or(true)
+    }
+
+    /// A chat's messages, each with its chat, id and file (empty for none).
+    pub fn files_in(&self, chat: &str) -> Vec<(String, String, String)> {
+        let read = || -> Result<Vec<(String, String, String)>> {
+            self.db
+                .prepare("SELECT chat, id, media_path FROM messages WHERE chat = ?1 AND kind NOT IN ('text', 'system', 'revoked')")?
+                .query_map([chat], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+                .collect::<rusqlite::Result<_>>()
+                .map_err(Into::into)
+        };
+        read().unwrap_or_default()
     }
 
     /// The voice messages and round videos there are in a chat.

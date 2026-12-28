@@ -4593,17 +4593,19 @@ impl Engine {
             E::DeleteChatUpdate(update) => {
                 let chat = self.chat_id(&update.jid);
                 let through = range_end(update.action.message_range.as_option());
+                let files = self.store.files_in(&chat);
                 let _ = self.store.delete_chat_through(&chat, through);
-                self.emptied(&chat);
+                self.emptied(&chat, files);
                 self.chats_changed();
             }
             E::ClearChatUpdate(update) => {
                 let chat = self.chat_id(&update.jid);
                 let through = range_end(update.action.message_range.as_option());
+                let files = self.store.files_in(&chat);
                 let _ = self
                     .store
                     .clear_messages_through(&chat, through, !update.delete_starred);
-                self.emptied(&chat);
+                self.emptied(&chat, files);
                 self.send_messages(&chat, 300);
                 self.chats_changed();
             }

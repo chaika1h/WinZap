@@ -103,6 +103,7 @@ Run through this 2-minute check on Windows before installing or tagging a releas
 - [ ] Lock WinZap with a PDF, a photo, a profile picture and a sticker's card open, each in turn: nothing of it is seen round the lock, and `Page Down` turns no page. Unlocked, the PDF is where it was read to. A document whose download ends while it is locked opens after it is unlocked.
 - [ ] A locked chat, with Locked chats shut: none of its photos, files and links in the Media window (nor found there by its name), nor its name in Settings › Storage, in the reminders or among the scheduled messages.
 - [ ] **Settings › Storage and backup**: delete the media of a chat, and of one file; the messages stay, and the file can be downloaded again.
+- [ ] Download a photo and a voice message, then delete one of them, clear a chat with others in it, and delete a chat: Storage counts less each time, and their files are gone from `%LOCALAPPDATA%\WinZap\media`. A photo that was sent from its own folder on this PC is still there.
 
 ## 7. Settings
 - [ ] Each page on the left opens on the right, all of it in cards; the one open is lit. In a narrow window it is the list or the page, with a back arrow (`Esc` too).

@@ -60,8 +60,9 @@ impl Engine {
             return self.error("Not connected to WhatsApp");
         };
         let newest = self.store.newest_message(&chat).ok().flatten();
+        let files = self.store.files_in(&chat);
         let _ = self.store.clear_messages(&chat, keep_starred);
-        self.emptied(&chat);
+        self.emptied(&chat, files);
         self.send_messages(&chat, 300);
         self.emit_chats();
         let inputs = self.inputs.clone();
@@ -184,8 +185,17 @@ impl Engine {
         });
     }
 
-    /// Its messages went, or most of them.
-    pub(super) fn emptied(&self, chat: &str) {
+    /// Its messages went, or most of them: so do their files, of those there
+    /// were (`files`).
+    pub(super) fn emptied(&self, chat: &str, mut files: Vec<(String, String, String)>) {
+        let left: HashSet<String> = self
+            .store
+            .files_in(chat)
+            .into_iter()
+            .map(|(_, id, _)| id)
+            .collect();
+        files.retain(|(_, id, _)| !left.contains(id));
+        self.files_gone(files);
         let left = self.store.spoken(chat).unwrap_or_default();
         self.emit.emit(&Event::Emptied { chat, left });
     }
@@ -195,8 +205,9 @@ impl Engine {
             return self.error("Not connected to WhatsApp");
         };
         let newest = self.store.newest_message(&chat).ok().flatten();
+        let files = self.store.files_in(&chat);
         let _ = self.store.delete_chat(&chat);
-        self.emptied(&chat);
+        self.emptied(&chat, files);
         self.outbox.forget_chat(&chat);
         self.emit_chats();
         let inputs = self.inputs.clone();
@@ -247,11 +258,67 @@ mod tests {
         }
         engine.store.set_starred(chat, "B", true).unwrap();
         engine.store.clear_messages(chat, true).unwrap();
-        engine.emptied(chat);
+        engine.emptied(chat, Vec::new());
         engine.store.delete_chat(chat).unwrap();
-        engine.emptied(chat);
+        engine.emptied(chat, Vec::new());
         let said = said.lock().unwrap();
         assert_eq!(said[0]["left"], serde_json::json!(["B"]));
         assert_eq!(said[1]["left"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn a_deleted_messages_file_goes_with_it() {
+        let dir = std::env::temp_dir().join(format!("winzap-files-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let media = dir.join("media");
+        std::fs::create_dir_all(&media).unwrap();
+        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        let (inputs, _) = mpsc::unbounded_channel();
+        let (urgent, _) = mpsc::unbounded_channel();
+        let key = crate::vault::DbKey::for_tests(7);
+        let mut engine = Engine::new(
+            dir.clone(),
+            key,
+            store,
+            Emitter::new(|_| {}),
+            inputs,
+            urgent,
+        );
+        let chat = "905551112233@s.whatsapp.net";
+        let own = dir.join("holiday.jpg");
+        let file = |name: &str| media.join(name);
+        for (id, path) in [
+            ("A", file("a.ogg")),
+            ("B", file("b.jpg")),
+            ("C", file("c.jpg")),
+            ("D", file("c.jpg")),
+            ("E", own.clone()),
+        ] {
+            std::fs::write(&path, "x").unwrap();
+            let message = Message {
+                id: id.into(),
+                chat: chat.into(),
+                ts: 10,
+                kind: "image".into(),
+                media_path: path.to_string_lossy().into_owned(),
+                ..Message::default()
+            };
+            engine.store.add_message(&message).unwrap();
+        }
+        std::fs::write(file("a.play.wav"), "x").unwrap();
+        engine.deleted_for_me(chat, "A");
+        assert!(!file("a.ogg").exists() && !file("a.play.wav").exists());
+        engine.revoked(chat, "B", Deleter::Us);
+        assert!(!file("b.jpg").exists());
+        // Another message has it too.
+        engine.deleted_for_me(chat, "C");
+        assert!(file("c.jpg").exists());
+        // The rest with the chat, but for a file from elsewhere on this PC.
+        let files = engine.store.files_in(chat);
+        engine.store.delete_chat(chat).unwrap();
+        engine.emptied(chat, files);
+        assert!(!file("c.jpg").exists());
+        assert!(own.exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
