@@ -199,6 +199,7 @@ internal static partial class Strings
         ["Couldn't export the chat: {0}"] = "Não foi possível exportar a conversa: {0}",
         ["The files for {0} weren't added: another chat was opened meanwhile."] = "Os ficheiros para {0} não foram adicionados: entretanto foi aberta outra conversa.",
         ["WinZap's settings couldn't be read, so it starts afresh, without its app lock. The old ones are kept in its folder."] = "Não foi possível ler as definições do WinZap, por isso começa do zero e sem bloqueio. As antigas continuam na pasta dele.",
+        ["Couldn't load who is excluded"] = "Não foi possível carregar quem está excluído",
         ["Couldn't send the message: {0}"] = "Não foi possível enviar a mensagem: {0}",
         ["Send again"] = "Enviar de novo",
         ["Not sent"] = "Não enviada",

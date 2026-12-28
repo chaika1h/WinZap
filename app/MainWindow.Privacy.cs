@@ -25,7 +25,7 @@ public sealed partial class MainWindow
 
     /// <summary>A "My contacts except…" list asked for, waiting for its answer.</summary>
     private string? _listAsked;
-    private TaskCompletionSource<(string Dhash, List<string> People)>? _listArrived;
+    private TaskCompletionSource<(string Dhash, List<string> People)?>? _listArrived;
 
     private static string PrivacyLabel(string value) => value switch
     {
@@ -204,13 +204,17 @@ public sealed partial class MainWindow
     private async Task ExceptAsync(string category)
     {
         _listAsked = category;
-        _listArrived = new TaskCompletionSource<(string, List<string>)>();
+        _listArrived = new TaskCompletionSource<(string Dhash, List<string> People)?>();
         Engine.GetPrivacyList(category);
-        Task<(string Dhash, List<string> People)> asked = _listArrived.Task;
-        (string dhash, List<string> excluded) = await Task.WhenAny(asked, Task.Delay(8000)) == asked
-            ? asked.Result
-            : ("", []);
+        Task<(string Dhash, List<string> People)?> asked = _listArrived.Task;
+        (string Dhash, List<string> People)? read = await Task.WhenAny(asked, Task.Delay(8000)) == asked ? asked.Result : null;
         _listAsked = null;
+        if (read is not (string dhash, List<string> excluded))
+        {
+            // Shown as nobody, "Done" would have made it so.
+            Toast(Strings.T("Couldn't load who is excluded"), ToastKind.Error);
+            return;
+        }
         var before = excluded.ToHashSet();
         HashSet<string>? chosen = await PickPeopleAsync(Strings.T("Exclude contacts"), before);
         if (chosen is null)
@@ -273,6 +277,6 @@ public sealed partial class MainWindow
             .Select(person => person.GetProperty("id").GetString() ?? "")
             .Where(id => id.Length > 0)
             .ToList();
-        _listArrived.TrySetResult((json.GetProperty("dhash").GetString() ?? "", people));
+        _listArrived.TrySetResult(json.GetProperty("read").GetBoolean() ? (json.GetProperty("dhash").GetString() ?? "", people) : null);
     }
 }

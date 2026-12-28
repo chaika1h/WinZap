@@ -1222,6 +1222,8 @@ enum Event<'a> {
         category: &'a str,
         dhash: &'a str,
         people: Vec<people::ContactEntry>,
+        /// False when WhatsApp couldn't be asked: nobody isn't who it is.
+        read: bool,
     },
     /// A chat's security code: sixty digits, or empty and why not
     /// ("offline", "business" for one Meta answers for, "failed").
@@ -1923,7 +1925,8 @@ enum Input {
     PrivacyList {
         category: String,
         dhash: String,
-        people: Vec<String>,
+        /// None when it couldn't be read.
+        people: Option<Vec<String>>,
     },
     DefaultTimer(u32),
     Privacy(Vec<(String, String)>),
@@ -2960,7 +2963,7 @@ impl Engine {
                     category,
                     dhash,
                     people,
-                } => self.privacy_list_arrived(&category, &dhash, &people),
+                } => self.privacy_list_arrived(&category, &dhash, people),
                 Input::DefaultTimer(seconds) => {
                     let _ = self
                         .store
@@ -3349,7 +3352,7 @@ impl Engine {
                 let after = before.map(|ts| (ts, before_id.as_deref().unwrap_or_default()));
                 let mut items = self
                     .store
-                    .attachments(&chat, &tab, before, limit)
+                    .attachments(&chat, &tab, after, limit)
                     .unwrap_or_default();
                 for item in &mut items {
                     item.sender_name = if item.from_me {
