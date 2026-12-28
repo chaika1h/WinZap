@@ -96,6 +96,11 @@ internal sealed partial class CallWindow
             {
                 _pipPlace = PipNow;
             }
+            if (!video && _cameraOn && !_sharing)
+            {
+                // While there is still a button for it: its light stayed on.
+                TurnCamera(false);
+            }
             _video = video;
             if (video)
             {
