@@ -957,6 +957,21 @@ mod tests {
         assert_eq!(unread(&engine), 2);
     }
 
+    #[tokio::test]
+    async fn a_member_does_not_set_a_groups_timer() {
+        use wa::message::protocol_message::Type;
+        let mut engine = engine();
+        for (chat, seconds) in [(GROUP, 0), (WRITER, 86_400)] {
+            engine.store.touch_chat(chat, None, 10, 0).unwrap();
+            let mut timer = protocol(Type::EphemeralSetting, "");
+            timer.ephemeral_expiration = Some(86_400);
+            engine
+                .ingest(&holding(timer), &from(chat, WRITER, "T", 20))
+                .unwrap();
+            assert_eq!(engine.store.ephemeral(chat), seconds);
+        }
+    }
+
     /// WhatsApp's own apps don't delete what somebody else wrote; one made to
     /// can say in the deletion that it was theirs.
     #[test]

@@ -6260,6 +6260,11 @@ impl Engine {
         if let Some(protocol) = base.protocol_message.as_option()
             && protocol.r#type == Some(wa::message::protocol_message::Type::EphemeralSetting)
         {
+            // A group's comes from WhatsApp itself, which knows who may change
+            // it; here any member could have written it.
+            if source.is_group {
+                return Ok(false);
+            }
             // Someone turned disappearing messages on or off in a chat: the
             // line WhatsApp shows for it, where it happened.
             let chat = self.chat_id(&source.chat);
