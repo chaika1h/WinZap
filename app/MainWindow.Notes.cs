@@ -58,6 +58,17 @@ public sealed partial class MainWindow
         _notePlayer.MediaFailed += (player, _) => Over(player);
         _noteTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
         _noteTimer.Tick += (_, _) => NoteTick();
+        HearOutside(_notePlayer, () => _noteFor, () => _noteScrubbing || _noteSeek.Busy, plays =>
+        {
+            if (plays)
+            {
+                StartNoteTimer();
+            }
+            else
+            {
+                _noteTimer.Stop();
+            }
+        });
         NoteCircle.Pressed += (message, circle) =>
         {
             if (!_selecting)

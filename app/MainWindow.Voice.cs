@@ -72,6 +72,18 @@ public sealed partial class MainWindow
     {
         _voicePlayer.MediaEnded += (_, _) => DispatcherQueue.TryEnqueue(VoiceEnded);
         _voicePlayer.MediaOpened += (_, _) => DispatcherQueue.TryEnqueue(VoiceOpened);
+        HearOutside(_voicePlayer, () => _voiceFor, () => _voiceScrubbing || _voiceDecoding is not null, plays =>
+        {
+            if (plays)
+            {
+                StartVoiceFrames();
+            }
+            else
+            {
+                StopVoiceFrames();
+            }
+            UpdateVoiceMiniBar();
+        });
         Waveform.Scrubbed += VoiceScrubbed;
         BuildNotes();
         _voicePlayer.MediaFailed += (_, _) => DispatcherQueue.TryEnqueue(() =>
@@ -405,6 +417,34 @@ public sealed partial class MainWindow
             _voiceFor = match;
         }
         UpdateVoiceMiniBar();
+    }
+
+    /// <summary>Paused or played with the keyboard's button, a headset's or
+    /// Windows' own: the player does so by itself, and the bubble follows it.</summary>
+    /// <param name="busy">It stops and goes on for a moment, for something done here.</param>
+    private void HearOutside(MediaPlayer player, Func<MessageItem?> of, Func<bool> busy, Action<bool> changed)
+    {
+        async void Follow()
+        {
+            // It says so of our own too, on its way from one to the other.
+            await Task.Delay(200);
+            if (busy() || player.Source is null || of() is not MessageItem message)
+            {
+                return;
+            }
+            bool? plays = player.PlaybackSession.PlaybackState switch
+            {
+                MediaPlaybackState.Playing => true,
+                MediaPlaybackState.Paused => false,
+                _ => null,
+            };
+            if (plays is bool now && now != message.VoicePlaying)
+            {
+                message.VoicePlaying = now;
+                changed(now);
+            }
+        }
+        player.PlaybackSession.PlaybackStateChanged += (_, _) => DispatcherQueue.TryEnqueue(Follow);
     }
 
     /// <summary>The play button in a voice message's bubble.</summary>
