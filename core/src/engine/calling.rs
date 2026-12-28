@@ -41,6 +41,8 @@ pub(super) const ME: &str = "me";
 
 /// How long a call we make rings before it is given up, as WhatsApp's.
 const RING_FOR: Duration = Duration::from_secs(60);
+/// How much longer one that is being connected by then is given.
+const CONNECTS_WITHIN: Duration = Duration::from_secs(20);
 /// Safety limit for an incoming call ringing here if a terminate packet is lost.
 const INCOMING_RING_FOR: Duration = Duration::from_secs(65);
 /// How long into a call the microphone may stay silent before the user
@@ -1132,7 +1134,10 @@ impl Engine {
                 let inputs = inputs.clone();
                 tokio::spawn(async move {
                     tokio::time::sleep(RING_FOR).await;
-                    let _ = inputs.send(Input::Call(CallInput::RangOut { generation }));
+                    let _ = inputs.send(Input::Call(CallInput::RangOut {
+                        generation,
+                        late: false,
+                    }));
                 });
             }
             let _ = inputs.send(Input::Call(CallInput::Started {
@@ -1883,8 +1888,25 @@ impl Engine {
                         let detail = trouble.unwrap_or_default();
                         self.finish_call(reason, &detail);
                     }
-                    CallInput::RangOut { .. } => {
-                        if current.answered.is_none() {
+                    CallInput::RangOut { late, .. } => {
+                        // Answered in the last moment, its sound on the way.
+                        // A group's is so also with nobody in it yet.
+                        if !late
+                            && current.answered.is_none()
+                            && current.state == "connecting"
+                            && !current.group
+                            && !current.link
+                        {
+                            let generation = current.generation;
+                            let inputs = self.inputs.clone();
+                            tokio::spawn(async move {
+                                tokio::time::sleep(CONNECTS_WITHIN).await;
+                                let _ = inputs.send(Input::Call(CallInput::RangOut {
+                                    generation,
+                                    late: true,
+                                }));
+                            });
+                        } else if current.answered.is_none() {
                             current.reason = Some("unanswered");
                             if let Some(handle) = current.handle.clone() {
                                 tokio::spawn(async move {
@@ -3565,6 +3587,37 @@ mod tests {
         });
         assert_eq!(told.lock().unwrap().last().unwrap()["muted"], true);
         assert!(engine.calls.current.unwrap().muted);
+    }
+
+    #[tokio::test]
+    async fn a_call_answered_in_its_last_moment_is_let_connect() {
+        for (state, group, goes_on) in [
+            ("connecting", false, true),
+            ("connecting", true, false),
+            ("ringing", false, false),
+        ] {
+            let (mut engine, told) = engine();
+            engine.calls.current = Some(Current {
+                state,
+                group,
+                from_me: true,
+                ..Current::new(1, CALLER, Sights::default())
+            });
+            let rang = |late| CallInput::RangOut {
+                generation: 1,
+                late,
+            };
+            engine.call_input(rang(false));
+            assert_eq!(engine.calls.current.is_some(), goes_on, "{state} {group}");
+            engine.call_input(rang(true));
+            assert!(engine.calls.current.is_none());
+            let told = told.lock().unwrap();
+            let last = told
+                .iter()
+                .rfind(|event| event["type"] == "call_state")
+                .unwrap();
+            assert_eq!(last["reason"], "unanswered");
+        }
     }
 
     #[test]
