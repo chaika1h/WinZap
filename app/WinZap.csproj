@@ -44,7 +44,7 @@
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
     <ApplicationIcon>Assets\WinZap.ico</ApplicationIcon>
     <!-- The installer takes its version from here: raise it for a new one. -->
-    <Version>0.16.2</Version>
+    <Version>0.16.3</Version>
     <Product>WinZap</Product>
   </PropertyGroup>
 
