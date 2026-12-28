@@ -30,8 +30,10 @@ internal static partial class Strings
         ("fr", "Français"),
         ("it", "Italiano"),
         ("nl", "Nederlands"),
+        ("pl", "Polski"),
         ("pt", "Português (Brasil)"),
         ("tr", "Türkçe"),
+        ("ru", "Русский"),
     ];
 
     /// <summary>A language's table; null for English, the code's own. Read
@@ -44,7 +46,9 @@ internal static partial class Strings
         "fr" => French,
         "it" => Italian,
         "nl" => Dutch,
+        "pl" => Polish,
         "pt" => Portuguese,
+        "ru" => Russian,
         "tr" => Turkish,
         _ => null,
     };
@@ -57,7 +61,9 @@ internal static partial class Strings
         "fr" => FrenchBusinessCategories,
         "it" => ItalianBusinessCategories,
         "nl" => DutchBusinessCategories,
+        "pl" => PolishBusinessCategories,
         "pt" => PortugueseBusinessCategories,
+        "ru" => RussianBusinessCategories,
         "tr" => TurkishBusinessCategories,
         _ => null,
     };
@@ -70,7 +76,9 @@ internal static partial class Strings
         "fr" => "fr-FR",
         "it" => "it-IT",
         "nl" => "nl-NL",
+        "pl" => "pl-PL",
         "pt" => "pt-BR",
+        "ru" => "ru-RU",
         "tr" => "tr-TR",
         _ => "en-US",
     };

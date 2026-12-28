@@ -542,7 +542,7 @@ public sealed partial class MainWindow
                 },
                 everyone,
                 NameMatch(everyone, who),
-                string.Format(Strings.T("Notifies {0} people"), others));
+                Strings.F($"Notifies {others} people"));
         }
         return new SuggestRow(
             () => Picture(person.Id, person.Name.TrimStart('~'), false, 28),
