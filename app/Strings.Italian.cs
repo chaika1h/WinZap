@@ -561,6 +561,8 @@ internal static partial class Strings
         ["Your chats are on their way"] = "Le tue chat stanno arrivando",
         ["Your messages stay on this PC, encrypted. WinZap has no server."] = "I tuoi messaggi restano su questo PC, crittografati. WinZap non ha server.",
         ["Your microphone isn't picking anything up. Check that WinZap is allowed to use it in Windows' privacy settings (Microphone), and which microphone is selected in Settings."] = "Il microfono non capta nulla. Controlla che WinZap possa usarlo nelle impostazioni di privacy di Windows (Microfono) e quale microfono è scelto nelle Impostazioni.",
+        ["Your microphone was disconnected. The call goes on with Windows' default one."] = "Il microfono è stato scollegato. La chiamata continua con quello predefinito di Windows.",
+        ["Your headphones or speakers were disconnected. The call goes on with Windows' default ones."] = "Le cuffie o gli altoparlanti sono stati scollegati. La chiamata continua con l’uscita predefinita di Windows.",
         ["Your phone is linked"] = "Il telefono è collegato",
         ["Your screen's video couldn't be sent."] = "Impossibile inviare il video del tuo schermo.",
         ["Your security code with {0} changed. Click to learn more."] = "Il tuo codice di sicurezza con {0} è cambiato. Clicca per saperne di più.",

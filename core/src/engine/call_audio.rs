@@ -47,7 +47,43 @@ pub(super) struct Opened {
     /// Peak loudness (0..=100) since the last poll, for the live wave.
     pub mic_level: Arc<AtomicU8>,
     pub speaker_level: Arc<AtomicU8>,
+    pub gone: Arc<Gone>,
     pub devices: Devices,
+}
+
+/// Which of the two devices is gone, if one is: a headset pulled out, or its
+/// battery empty. One picked by name takes its stream with it; Windows moves
+/// only its default one's by itself.
+#[derive(Default)]
+pub(super) struct Gone {
+    mic: AtomicBool,
+    speaker: AtomicBool,
+}
+
+impl Gone {
+    /// Said once each.
+    pub(super) fn take(&self) -> (bool, bool) {
+        (
+            self.mic.swap(false, Ordering::Relaxed),
+            self.speaker.swap(false, Ordering::Relaxed),
+        )
+    }
+}
+
+/// What a device's stream says went wrong: it is `gone` when that is for good
+/// and the call hasn't left it (`stop`) already.
+fn stream_failed(what: &str, error: &cpal::Error, stop: &AtomicBool, gone: &AtomicBool) {
+    log::warn!("{what}: {error}");
+    if ends_stream(error.kind()) && !stop.load(Ordering::Relaxed) {
+        gone.store(true, Ordering::Relaxed);
+    }
+}
+
+fn ends_stream(kind: cpal::ErrorKind) -> bool {
+    matches!(
+        kind,
+        cpal::ErrorKind::DeviceNotAvailable | cpal::ErrorKind::StreamInvalidated
+    )
 }
 
 /// The devices a call's sound goes through, kept while it lasts so they
@@ -63,9 +99,29 @@ pub(super) struct Devices {
     heard: Arc<AtomicI32>,
     mic_level: Arc<AtomicU8>,
     speaker_level: Arc<AtomicU8>,
+    gone: Arc<Gone>,
 }
 
 impl Devices {
+    /// Moves the call to Windows' own choice, for those that are gone. Picked
+    /// again, the old one is another device than that and is opened anew.
+    pub(super) fn leave_gone(&mut self, mic: bool, speaker: bool) -> Result<(), String> {
+        let was = (self.mic.clone(), self.speaker.clone());
+        // Not the default, whatever it was: so that it is opened.
+        let none = Wanted {
+            id: String::new(),
+            name: "\0".to_owned(),
+        };
+        if mic {
+            self.mic = none.clone();
+        }
+        if speaker {
+            self.speaker = none;
+        }
+        let pick = |gone: bool, was: Wanted| if gone { Wanted::default() } else { was };
+        self.switch(&pick(mic, was.0), &pick(speaker, was.1))
+    }
+
     /// Moves the call to other devices (those not changed stay). Blocks a
     /// moment: off the engine's thread. On failure the old ones go on.
     pub(super) fn switch(&mut self, mic: &Wanted, speaker: &Wanted) -> Result<(), String> {
@@ -79,6 +135,7 @@ impl Devices {
                 self.heard.clone(),
                 self.mic_level.clone(),
                 stop.clone(),
+                self.gone.clone(),
             )?;
             std::mem::replace(&mut self.mic_stop, stop).store(true, Ordering::Relaxed);
             self.mic = mic.clone();
@@ -91,6 +148,7 @@ impl Devices {
                 self.speaker_frames.clone(),
                 self.speaker_level.clone(),
                 stop.clone(),
+                self.gone.clone(),
             )?;
             std::mem::replace(&mut self.speaker_stop, stop).store(true, Ordering::Relaxed);
             self.speaker = speaker.clone();
@@ -115,6 +173,7 @@ pub(super) fn open(mic: &Wanted, speaker: &Wanted) -> Result<Opened, String> {
     let heard = Arc::new(AtomicI32::new(0));
     let mic_level = Arc::new(AtomicU8::new(0));
     let speaker_level = Arc::new(AtomicU8::new(0));
+    let gone = Arc::<Gone>::default();
     // A few frames at most waiting: a call that falls behind loses sound
     // rather than lagging.
     let (mic_frames, mic_end) = async_channel::bounded::<Vec<i16>>(3);
@@ -127,6 +186,7 @@ pub(super) fn open(mic: &Wanted, speaker: &Wanted) -> Result<Opened, String> {
         heard.clone(),
         mic_level.clone(),
         mic_stop.clone(),
+        gone.clone(),
     )?;
     let devices = Devices {
         mic: mic.clone(),
@@ -138,15 +198,23 @@ pub(super) fn open(mic: &Wanted, speaker: &Wanted) -> Result<Opened, String> {
         heard: heard.clone(),
         mic_level: mic_level.clone(),
         speaker_level: speaker_level.clone(),
+        gone: gone.clone(),
     };
     // (A speaker that fails stops the microphone too: `devices` drops.)
-    start_speaker(output, speaker_frames, speaker_level.clone(), speaker_stop)?;
+    start_speaker(
+        output,
+        speaker_frames,
+        speaker_level.clone(),
+        speaker_stop,
+        gone.clone(),
+    )?;
     Ok(Opened {
         mic: mic_end,
         speaker: speaker_end,
         heard,
         mic_level,
         speaker_level,
+        gone,
         devices,
     })
 }
@@ -300,7 +368,9 @@ fn start_mic(
     heard: Arc<AtomicI32>,
     level: Arc<AtomicU8>,
     stop: Arc<AtomicBool>,
+    gone: Arc<Gone>,
 ) -> Result<(), String> {
+    let given_up = stop.clone();
     let (config, format) = config_of(&device, true)?;
     let rate = config.sample_rate;
     let channels = usize::from(config.channels).max(1);
@@ -311,14 +381,17 @@ fn start_mic(
             // About a second of the device's sound.
             let ring = HeapRb::<i16>::new(rate as usize);
             let (producer, mut consumer) = ring.split();
-            let stream = match input_stream(&device, &config, format, channels, producer).and_then(
-                |stream| {
+            let left = stop.clone();
+            let failed = move |error: cpal::Error| {
+                stream_failed("microphone", &error, &left, &gone.mic);
+            };
+            let stream = match input_stream(&device, &config, format, channels, producer, failed)
+                .and_then(|stream| {
                     stream
                         .play()
                         .map(|()| stream)
                         .map_err(|error| error.to_string())
-                },
-            ) {
+                }) {
                 Ok(stream) => stream,
                 Err(error) => {
                     let _ = started.send(Err(error));
@@ -366,7 +439,11 @@ fn start_mic(
     match start.recv_timeout(Duration::from_secs(5)) {
         Ok(Ok(())) => Ok(()),
         Ok(Err(error)) => Err(format!("microphone: {error}")),
-        Err(_) => Err("microphone did not start".into()),
+        Err(_) => {
+            // Should it open after all, it is not to be heard beside the other.
+            given_up.store(true, Ordering::Relaxed);
+            Err("microphone did not start".into())
+        }
     }
 }
 
@@ -376,6 +453,7 @@ fn input_stream<P>(
     format: SampleFormat,
     channels: usize,
     mut producer: P,
+    failed: impl FnMut(cpal::Error) + Send + 'static,
 ) -> Result<cpal::Stream, String>
 where
     P: ringbuf::traits::Producer<Item = i16> + Send + 'static,
@@ -397,7 +475,7 @@ where
                         }
                         let _ = producer.push_slice(&mono);
                     },
-                    |error| log::warn!("microphone: {error}"),
+                    failed,
                     None,
                 )
                 .map_err(|error| error.to_string())
@@ -425,7 +503,9 @@ fn start_speaker(
     frames: async_channel::Receiver<Vec<i16>>,
     level: Arc<AtomicU8>,
     stop: Arc<AtomicBool>,
+    gone: Arc<Gone>,
 ) -> Result<(), String> {
+    let given_up = stop.clone();
     let (config, format) = config_of(&device, false)?;
     let rate = config.sample_rate;
     let channels = usize::from(config.channels).max(1);
@@ -437,14 +517,17 @@ fn start_speaker(
             let (mut producer, consumer) = ring.split();
             // (Windows asks for sound every 10 ms and the call gives it in
             // 60 ms: the speaker waits for a cushion of it, see `output_stream`.)
-            let stream = match output_stream(&device, &config, format, channels, consumer).and_then(
-                |stream| {
+            let left = stop.clone();
+            let failed = move |error: cpal::Error| {
+                stream_failed("speaker", &error, &left, &gone.speaker);
+            };
+            let stream = match output_stream(&device, &config, format, channels, consumer, failed)
+                .and_then(|stream| {
                     stream
                         .play()
                         .map(|()| stream)
                         .map_err(|error| error.to_string())
-                },
-            ) {
+                }) {
                 Ok(stream) => stream,
                 Err(error) => {
                     let _ = started.send(Err(error));
@@ -481,7 +564,10 @@ fn start_speaker(
     match start.recv_timeout(Duration::from_secs(5)) {
         Ok(Ok(())) => Ok(()),
         Ok(Err(error)) => Err(format!("speaker: {error}")),
-        Err(_) => Err("speaker did not start".into()),
+        Err(_) => {
+            given_up.store(true, Ordering::Relaxed);
+            Err("speaker did not start".into())
+        }
     }
 }
 
@@ -491,6 +577,7 @@ fn output_stream<C>(
     format: SampleFormat,
     channels: usize,
     mut consumer: C,
+    failed: impl FnMut(cpal::Error) + Send + 'static,
 ) -> Result<cpal::Stream, String>
 where
     C: ringbuf::traits::Consumer<Item = i16> + Send + 'static,
@@ -526,7 +613,7 @@ where
                             }
                         }
                     },
-                    |error| log::warn!("speaker: {error}"),
+                    failed,
                     None,
                 )
                 .map_err(|error| error.to_string())
@@ -622,6 +709,25 @@ mod tests {
         // A voice's 1 kHz goes through; 12 kHz (which would fold to 4 kHz) doesn't.
         assert!(level(1_000.0) > 9_000, "{}", level(1_000.0));
         assert!(level(12_000.0) < 200, "{}", level(12_000.0));
+    }
+
+    #[test]
+    fn a_device_is_gone_when_its_stream_is_not_for_a_moments_trouble() {
+        use cpal::{Error, ErrorKind};
+        let (stop, gone) = (AtomicBool::new(false), Gone::default());
+        stream_failed("test", &Error::new(ErrorKind::Xrun), &stop, &gone.mic);
+        // Windows moved its default one's stream itself.
+        let moved = Error::new(ErrorKind::DeviceChanged);
+        stream_failed("test", &moved, &stop, &gone.mic);
+        assert_eq!(gone.take(), (false, false));
+        let pulled = Error::new(ErrorKind::DeviceNotAvailable);
+        stream_failed("test", &pulled, &stop, &gone.speaker);
+        assert_eq!(gone.take(), (false, true));
+        // Said once; and not of one the call left.
+        assert_eq!(gone.take(), (false, false));
+        stop.store(true, Ordering::Relaxed);
+        stream_failed("test", &pulled, &stop, &gone.speaker);
+        assert_eq!(gone.take(), (false, false));
     }
 
     #[test]

@@ -432,7 +432,14 @@ pub(super) enum CallInput {
         trouble: Option<String>,
     },
     /// A call we made rang out.
-    RangOut { generation: u64 },
+    /// It rang long enough; `late`, and longer for one being connected.
+    RangOut { generation: u64, late: bool },
+    /// The microphone or the speaker it goes through is gone.
+    DeviceGone {
+        generation: u64,
+        mic: bool,
+        speaker: bool,
+    },
     /// An audio/lobby health notice (`mic_silent`, `audio_silent`, `audio_stalled`, `waiting_room_failed`).
     Notice {
         generation: u64,
@@ -1614,7 +1621,8 @@ impl Engine {
             CallInput::Started { generation, .. }
             | CallInput::Phase { generation, .. }
             | CallInput::Ended { generation, .. }
-            | CallInput::RangOut { generation }
+            | CallInput::RangOut { generation, .. }
+            | CallInput::DeviceGone { generation, .. }
             | CallInput::Notice { generation, .. }
             | CallInput::Levels { generation, .. }
             | CallInput::Speaking { generation, .. }
@@ -1889,6 +1897,24 @@ impl Engine {
                     CallInput::Notice { notice, .. } => {
                         let id = current.id.clone();
                         self.emit.emit(&Event::CallNotice { id: &id, notice });
+                    }
+                    CallInput::DeviceGone { mic, speaker, .. } => {
+                        if let Some(devices) = current.devices.clone() {
+                            tokio::task::spawn_blocking(move || {
+                                let mut devices = devices
+                                    .lock()
+                                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                                if let Err(error) = devices.leave_gone(mic, speaker) {
+                                    log::warn!("call: no other device: {error}");
+                                }
+                            });
+                        }
+                        let id = current.id.clone();
+                        for (gone, notice) in [(mic, "mic_gone"), (speaker, "speaker_gone")] {
+                            if gone {
+                                self.emit.emit(&Event::CallNotice { id: &id, notice });
+                            }
+                        }
                     }
                     CallInput::Picture { number, .. } => {
                         current.picture = number;
@@ -2265,6 +2291,7 @@ struct Sound {
     heard: Arc<AtomicI32>,
     mic_level: Arc<AtomicU8>,
     speaker_level: Arc<AtomicU8>,
+    gone: Arc<call_audio::Gone>,
     talk: Arc<Talk>,
 }
 
@@ -2275,6 +2302,7 @@ impl Sound {
             heard: audio.heard.clone(),
             mic_level: audio.mic_level.clone(),
             speaker_level: audio.speaker_level.clone(),
+            gone: audio.gone.clone(),
             talk: Arc::default(),
         }
     }
@@ -2296,6 +2324,7 @@ fn watch(
         heard,
         mic_level,
         speaker_level,
+        gone,
         talk,
     } = sound;
     let shown = sight.clone();
@@ -2557,6 +2586,14 @@ fn watch(
                 let _ = inputs.send(Input::Call(CallInput::Roster {
                     generation,
                     people: roster,
+                }));
+            }
+            let (mic, speaker) = gone.take();
+            if mic || speaker {
+                let _ = inputs.send(Input::Call(CallInput::DeviceGone {
+                    generation,
+                    mic,
+                    speaker,
                 }));
             }
             let phase = phase_name(handle.phase());

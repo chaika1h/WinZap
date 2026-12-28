@@ -562,6 +562,8 @@ internal static partial class Strings
         ["Your chats are on their way"] = "Sohbetleriniz geliyor",
         ["Your messages stay on this PC, encrypted. WinZap has no server."] = "Mesajlarınız bu bilgisayarda, şifreli durur. WinZap'ın sunucusu yoktur.",
         ["Your microphone isn't picking anything up. Check that WinZap is allowed to use it in Windows' privacy settings (Microphone), and which microphone is selected in Settings."] = "Mikrofonunuz ses almıyor. Windows gizlilik ayarlarında (Mikrofon) WinZap'in mikrofonu kullanabildiğini ve Ayarlar'da seçili mikrofonu kontrol edin.",
+        ["Your microphone was disconnected. The call goes on with Windows' default one."] = "Mikrofonunuzun bağlantısı kesildi. Arama, Windows'un varsayılan mikrofonuyla sürüyor.",
+        ["Your headphones or speakers were disconnected. The call goes on with Windows' default ones."] = "Kulaklığınızın ya da hoparlörünüzün bağlantısı kesildi. Arama, Windows'un varsayılanıyla sürüyor.",
         ["Your phone is linked"] = "Telefonunuz bağlandı",
         ["Your screen's video couldn't be sent."] = "Ekranınızın görüntüsü gönderilemedi.",
         ["Your security code with {0} changed. Click to learn more."] = "{0} ile güvenlik kodunuz değişti. Daha fazla bilgi için tıklayın.",

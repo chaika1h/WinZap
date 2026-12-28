@@ -554,6 +554,15 @@ public sealed partial class MainWindow
             case "mic_silent":
                 window.Notice(Strings.T("Your microphone isn't picking anything up. Check that WinZap is allowed to use it in Windows' privacy settings (Microphone), and which microphone is selected in Settings."));
                 break;
+            case "mic_gone":
+                // The engine went on with Windows' own choice.
+                window.MicId = "";
+                window.Notice(Strings.T("Your microphone was disconnected. The call goes on with Windows' default one."), lasting: false);
+                break;
+            case "speaker_gone":
+                window.SpeakerId = "";
+                window.Notice(Strings.T("Your headphones or speakers were disconnected. The call goes on with Windows' default ones."), lasting: false);
+                break;
             case "audio_silent":
                 window.Notice(Strings.T("The other side's audio is arriving but can't be played. Calling again may help."), lasting: false);
                 break;
