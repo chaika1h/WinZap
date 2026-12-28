@@ -195,6 +195,7 @@ internal static partial class Strings
         ["Couldn't save the member tag: {0}"] = "Не удалось сохранить тег участника: {0}",
         ["Couldn't send it: {0}"] = "Не удалось отправить: {0}",
         ["Couldn't send the answer: {0}"] = "Не удалось отправить ответ: {0}",
+        ["WinZap's settings couldn't be read, so it starts afresh, without its app lock. The old ones are kept in its folder."] = "Не удалось прочитать настройки WinZap, поэтому он начинает заново и без блокировки. Старые остались в его папке.",
         ["Couldn't send the message: {0}"] = "Не удалось отправить сообщение: {0}",
         ["Send again"] = "Отправить ещё раз",
         ["Not sent"] = "Не отправлено",

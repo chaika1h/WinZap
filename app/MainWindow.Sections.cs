@@ -23,6 +23,7 @@ public sealed partial class MainWindow
     private const string StatusChat = "status@broadcast";
 
     private readonly Settings _settings = Settings.Load().UseLanguage();
+    private readonly bool _settingsUnreadable = Settings.Unreadable;
     private NavigationView _nav = null!;
     private readonly Dictionary<string, FrameworkElement> _pages = new();
     private readonly Dictionary<string, NavigationViewItem> _navItems = new();

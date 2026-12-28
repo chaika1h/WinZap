@@ -195,6 +195,7 @@ internal static partial class Strings
         ["Couldn't save the member tag: {0}"] = "Tidak dapat menyimpan tag anggota: {0}",
         ["Couldn't send it: {0}"] = "Tidak dapat mengirim: {0}",
         ["Couldn't send the answer: {0}"] = "Tidak dapat mengirim jawaban: {0}",
+        ["WinZap's settings couldn't be read, so it starts afresh, without its app lock. The old ones are kept in its folder."] = "Pengaturan WinZap tidak bisa dibaca, jadi WinZap mulai dari awal tanpa kunci aplikasi. Pengaturan lama tetap ada di foldernya.",
         ["Couldn't send the message: {0}"] = "Tidak dapat mengirim pesan: {0}",
         ["Send again"] = "Kirim lagi",
         ["Not sent"] = "Tidak terkirim",

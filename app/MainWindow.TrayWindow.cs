@@ -142,6 +142,10 @@ public sealed partial class MainWindow
             Taskbar.SetCloak(hwnd, true);
         }
         Activate();
+        if (_settingsUnreadable)
+        {
+            ShowError(Strings.T("WinZap's settings couldn't be read, so it starts afresh, without its app lock. The old ones are kept in its folder."));
+        }
         if (!_placeRestored && _settings.WindowMaximized && Overlapped is Microsoft.UI.Windowing.OverlappedPresenter presenter)
         {
             _placeRestored = true;

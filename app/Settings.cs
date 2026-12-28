@@ -231,34 +231,93 @@ public sealed class Settings
         return this;
     }
 
+    /// <summary>The settings there are couldn't be read this time, so WinZap
+    /// has begun with its own.</summary>
+    public static bool Unreadable { get; private set; }
+
     public static Settings Load()
     {
-        try
+        if (!Unreadable)
         {
             if (File.Exists(FilePath))
             {
-                // Not this user's (the folder copied elsewhere), or damaged: the defaults.
-                return Sealed.Open(File.ReadAllBytes(FilePath)) is byte[] json
-                    ? JsonSerializer.Deserialize(json, SettingsJson.Default.Settings) ?? new Settings()
-                    : new Settings();
-            }
-            if (File.Exists(PlainPath))
-            {
-                // From before: sealed from now on, the plain file gone.
-                Settings old = JsonSerializer.Deserialize(File.ReadAllText(PlainPath), SettingsJson.Default.Settings) ?? new Settings();
-                if (old.Save())
+                if (Kept() is Settings kept)
                 {
-                    File.Delete(PlainPath);
+                    return kept;
                 }
-                return old;
+                // Drafts, what is planned and the app lock are in there: it is
+                // not written over, whatever kept it from being read.
+                Unreadable = true;
             }
+            else if (File.Exists(PlainPath))
+            {
+                try
+                {
+                    // From before: sealed from now on, the plain file gone.
+                    Settings old = JsonSerializer.Deserialize(File.ReadAllText(PlainPath), SettingsJson.Default.Settings) ?? new Settings();
+                    if (old.Save())
+                    {
+                        File.Delete(PlainPath);
+                    }
+                    return old;
+                }
+                catch (Exception error)
+                {
+                    CrashLog.Write("loading settings", error);
+                }
+            }
+        }
+        return new Settings();
+    }
+
+    /// <summary>The settings on disk; null when they can't be read, tried for
+    /// a second: another program may have the file open.</summary>
+    private static Settings? Kept()
+    {
+        for (int turn = 0; ; turn++)
+        {
+            try
+            {
+                if (Sealed.Open(File.ReadAllBytes(FilePath)) is byte[] json)
+                {
+                    return JsonSerializer.Deserialize(json, SettingsJson.Default.Settings);
+                }
+                if (turn == 5)
+                {
+                    CrashLog.WriteMessage("loading settings", "Windows didn't unseal them");
+                    return null;
+                }
+            }
+            catch (Exception error)
+            {
+                if (turn == 5 || error is JsonException)
+                {
+                    CrashLog.Write("loading settings", error);
+                    return null;
+                }
+            }
+            Thread.Sleep(200);
+        }
+    }
+
+    /// <summary>Those that couldn't be read put by, once, before the first
+    /// ones are written; false when they can't be.</summary>
+    private static bool PutBy()
+    {
+        if (!Unreadable || !File.Exists(FilePath))
+        {
+            return true;
+        }
+        try
+        {
+            File.Move(FilePath, $"{FilePath}.unreadable-{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}");
+            return true;
         }
         catch (Exception error)
         {
-            // A damaged file gives the defaults.
-            CrashLog.Write("loading settings", error);
+            CrashLog.Write("putting unreadable settings by", error);
+            return false;
         }
-        return new Settings();
     }
 
     /// <summary>Saved, sealed; false when it couldn't be (the choice still
@@ -268,14 +327,21 @@ public sealed class Settings
         try
         {
             Directory.CreateDirectory(App.DataDir);
-            if (Sealed.Seal(JsonSerializer.SerializeToUtf8Bytes(this, SettingsJson.Default.Settings)) is not byte[] sealedBytes)
+            if (Sealed.Seal(JsonSerializer.SerializeToUtf8Bytes(this, SettingsJson.Default.Settings)) is not byte[] sealedBytes
+                || !PutBy())
             {
                 return false;
             }
-            // Written whole, then put in place: a crash mid-write leaves the
-            // last good settings, not half of new ones.
+            Unreadable = false;
+            // Written whole, on the disk, then put in place: a crash or a
+            // power cut meanwhile leaves the last good settings, not half of
+            // new ones.
             string partial = FilePath + ".new";
-            File.WriteAllBytes(partial, sealedBytes);
+            using (var file = new FileStream(partial, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                file.Write(sealedBytes);
+                file.Flush(flushToDisk: true);
+            }
             File.Move(partial, FilePath, overwrite: true);
             return true;
         }

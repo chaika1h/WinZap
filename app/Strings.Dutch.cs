@@ -195,6 +195,7 @@ internal static partial class Strings
         ["Couldn't save the member tag: {0}"] = "Kan het ledenlabel niet opslaan: {0}",
         ["Couldn't send it: {0}"] = "Versturen mislukt: {0}",
         ["Couldn't send the answer: {0}"] = "Kan het antwoord niet versturen: {0}",
+        ["WinZap's settings couldn't be read, so it starts afresh, without its app lock. The old ones are kept in its folder."] = "De instellingen van WinZap konden niet worden gelezen, dus begint het opnieuw en zonder vergrendeling. De oude staan nog in de map van WinZap.",
         ["Couldn't send the message: {0}"] = "Kan het bericht niet versturen: {0}",
         ["Send again"] = "Opnieuw sturen",
         ["Not sent"] = "Niet verstuurd",
