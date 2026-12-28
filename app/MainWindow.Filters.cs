@@ -213,23 +213,17 @@ public sealed partial class MainWindow
     /// <summary>A list's name, or null when it was left as it is.</summary>
     private async Task<string?> AskListNameAsync(string title, string button, string before)
     {
+        SendDialog? dialog = null;
         var name = new TextBox { PlaceholderText = Strings.T("List name"), MaxLength = 30, Text = before };
         // To be typed over.
         name.Loaded += (_, _) => name.SelectAll();
-        var dialog = new ContentDialog
+        name.TextChanged += (_, _) => dialog?.Check();
+        dialog = new SendDialog(Content.XamlRoot, title, PlainField(name), null,
+            () => name.Text.Trim().Length == 0 ? Strings.T("Give the list a name") : "", wide: 400, does: button)
         {
-            XamlRoot = Content.XamlRoot,
-            RequestedTheme = Theme.Current,
-            Title = title,
-            Content = name,
-            PrimaryButtonText = button,
-            CloseButtonText = Strings.T("Cancel"),
-            DefaultButton = ContentDialogButton.Primary,
-            IsPrimaryButtonEnabled = false,
+            First = name,
         };
-        bool New() => name.Text.Trim() is { Length: > 0 } text && text != before;
-        name.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = New();
-        return await HeadedDialog.AskAsync(dialog) == ContentDialogResult.Primary && New() ? name.Text.Trim() : null;
+        return await dialog.AskAsync() && name.Text.Trim() is var text && text != before ? text : null;
     }
 
     private async Task DeleteListAsync(string id, string name)

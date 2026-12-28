@@ -1487,12 +1487,14 @@ internal static partial class Strings
 
         // Bulk media export per chat
         ["Export media"] = "Medyayı dışa aktar",
+        ["Give the list a name"] = "Listeye bir ad verin",
+        ["Choose at least one kind"] = "En az bir tür seçin",
+        ["Exporting media"] = "Medya dışa aktarılıyor",
+        ["Download what isn't on this PC"] = "Bu bilgisayarda olmayanları indir",
+        ["A folder for each kind"] = "Her tür için ayrı klasör",
         ["Export media…"] = "Medyayı dışa aktar…",
-        ["Exporting media · {0}"] = "Medya dışa aktarılıyor · {0}",
         ["Choose folder…"] = "Klasör seç…",
         ["Voice & audio"] = "Sesli mesaj ve ses",
-        ["Download missing media automatically"] = "Eksik medyayı otomatik indir",
-        ["Organize into subfolders (Photos, Videos, Documents, Audio)"] = "Alt klasörlere ayır (Fotoğraflar, Videolar, Belgeler, Ses)",
         ["Collecting chat media…"] = "Sohbet medyası toplanıyor…",
         ["No matching media found in this chat."] = "Bu sohbette eşleşen medya bulunamadı.",
         ["A media export is already running."] = "Zaten bir medya dışa aktarma işlemi sürüyor.",

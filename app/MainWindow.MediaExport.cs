@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Windows.Storage;
@@ -63,59 +64,42 @@ public sealed partial class MainWindow
         }
 
         // Step 1: Let the user choose media categories and whether to download uncached items.
-        var photosCheck = new CheckBox { Content = Strings.T("Photos"), IsChecked = true };
-        var videosCheck = new CheckBox { Content = Strings.T("Videos"), IsChecked = true };
-        var docsCheck = new CheckBox { Content = Strings.T("Documents"), IsChecked = true };
-        var audioCheck = new CheckBox { Content = Strings.T("Voice & audio"), IsChecked = true };
-        var downloadMissingCheck = new CheckBox
+        SendDialog? options = null;
+        ToggleSwitch Switch(bool on)
         {
-            Content = Strings.T("Download missing media automatically"),
-            IsChecked = _engineConnected && !_settings.DndMode,
-            Margin = new Thickness(0, 8, 0, 0),
-        };
-        var subfoldersCheck = new CheckBox
+            var made = new ToggleSwitch { IsOn = on, OnContent = "", OffContent = "", MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
+            made.Toggled += (_, _) => options?.Check();
+            return made;
+        }
+        ToggleSwitch photos = Switch(true), videos = Switch(true), documents = Switch(true), audio = Switch(true),
+            missing = Switch(_engineConnected && !_settings.DndMode), folders = Switch(true);
+        Button Line(string icon, string words, ToggleSwitch on)
         {
-            Content = Strings.T("Organize into subfolders (Photos, Videos, Documents, Audio)"),
-            IsChecked = true,
-        };
-
-        var pickContent = new StackPanel
+            TextBlock name = InfoPieces.Words(words, 14);
+            name.TextWrapping = TextWrapping.Wrap;
+            Grid inside = InfoPieces.Columns(14, (FluentIcons.Make(icon, 19, Res<Brush>("TextFillColorSecondaryBrush")), false), (name, true), (on, false));
+            inside.Padding = new Thickness(12, 0, 0, 0);
+            AutomationProperties.SetName(on, words);
+            Button line = InfoPieces.Row(inside, 44, () => on.IsOn = !on.IsOn);
+            // The switch itself is what the keyboard goes to.
+            line.IsTabStop = false;
+            return line;
+        }
+        options = new SendDialog(Content.XamlRoot, Strings.T("Export media"), new StackPanel
         {
-            Spacing = 6,
-            Width = 380,
+            Spacing = 10,
             Children =
             {
-                photosCheck,
-                videosCheck,
-                docsCheck,
-                audioCheck,
-                downloadMissingCheck,
-                subfoldersCheck,
+                InfoPieces.Card(new Thickness(4),
+                    Line(FluentIcons.Photo, Strings.T("Photos"), photos), Line(FluentIcons.Video, Strings.T("Videos"), videos),
+                    Line(FluentIcons.Document, Strings.T("Documents"), documents), Line(FluentIcons.Audio, Strings.T("Voice & audio"), audio)),
+                InfoPieces.Card(new Thickness(4),
+                    Line(FluentIcons.Download, Strings.T("Download what isn't on this PC"), missing), Line(FluentIcons.Archive, Strings.T("A folder for each kind"), folders)),
             },
-        };
-        var optionsDialog = new ContentDialog
-        {
-            XamlRoot = Content.XamlRoot,
-            RequestedTheme = Theme.Current,
-            Title = Strings.T("Export media"),
-            Content = pickContent,
-            PrimaryButtonText = Strings.T("Choose folder…"),
-            CloseButtonText = Strings.T("Cancel"),
-            DefaultButton = ContentDialogButton.Primary,
-        };
-        void SyncPrimary() => optionsDialog.IsPrimaryButtonEnabled =
-            photosCheck.IsChecked == true || videosCheck.IsChecked == true
-            || docsCheck.IsChecked == true || audioCheck.IsChecked == true;
-        photosCheck.Checked += (_, _) => SyncPrimary();
-        photosCheck.Unchecked += (_, _) => SyncPrimary();
-        videosCheck.Checked += (_, _) => SyncPrimary();
-        videosCheck.Unchecked += (_, _) => SyncPrimary();
-        docsCheck.Checked += (_, _) => SyncPrimary();
-        docsCheck.Unchecked += (_, _) => SyncPrimary();
-        audioCheck.Checked += (_, _) => SyncPrimary();
-        audioCheck.Unchecked += (_, _) => SyncPrimary();
-
-        if (await HeadedDialog.AskAsync(optionsDialog) != ContentDialogResult.Primary)
+        }, (CallAvatar(chatId, chatName, 20), chatName),
+            () => photos.IsOn || videos.IsOn || documents.IsOn || audio.IsOn ? "" : Strings.T("Choose at least one kind"),
+            wide: 420, does: Strings.T("Choose folder…"));
+        if (!await options.AskAsync())
         {
             return;
         }
@@ -133,44 +117,34 @@ public sealed partial class MainWindow
             return;
         }
 
-        bool wantPhotos = photosCheck.IsChecked == true;
-        bool wantVideos = videosCheck.IsChecked == true;
-        bool wantDocs = docsCheck.IsChecked == true;
-        bool wantAudio = audioCheck.IsChecked == true;
-        bool autoDownload = downloadMissingCheck.IsChecked == true;
-        bool useSubfolders = subfoldersCheck.IsChecked == true;
+        bool wantPhotos = photos.IsOn;
+        bool wantVideos = videos.IsOn;
+        bool wantDocs = documents.IsOn;
+        bool wantAudio = audio.IsOn;
+        bool autoDownload = missing.IsOn;
+        bool useSubfolders = folders.IsOn;
 
         _bulkExportRunning = true;
         _bulkExportChat = chatId;
         using var cts = new CancellationTokenSource();
 
-        var statusText = new TextBlock
+        TextBlock statusText = InfoPieces.Words(Strings.T("Collecting chat media…"), 14);
+        TextBlock detailText = InfoPieces.Words("", 12.5, second: true);
+        // Its room is there before there is anything to say.
+        detailText.Height = 18;
+        var progressBar = new ProgressBar { IsIndeterminate = true, Minimum = 0, Maximum = 100, Margin = new Thickness(0, 12, 0, 8) };
+        ContentDialog progressDialog = HeadedDialog.Make(Content.XamlRoot, Strings.T("Exporting media"),
+            new StackPanel { Children = { statusText, progressBar, detailText } });
+        progressDialog.CloseButtonText = Strings.T("Cancel");
+        // Its cross and Esc stop it too: unseen, it would go on.
+        bool over = false;
+        progressDialog.Closing += (_, _) =>
         {
-            Text = Strings.T("Collecting chat media…"),
-            TextWrapping = TextWrapping.Wrap,
-        };
-        var detailText = new TextBlock
-        {
-            Style = Res<Style>("CaptionTextBlockStyle"),
-            Foreground = Res<Brush>("TextFillColorSecondaryBrush"),
-            TextWrapping = TextWrapping.Wrap,
-        };
-        var progressBar = new ProgressBar { IsIndeterminate = true, Minimum = 0, Maximum = 100 };
-        var progressDialog = new ContentDialog
-        {
-            XamlRoot = Content.XamlRoot,
-            RequestedTheme = Theme.Current,
-            Title = Strings.F($"Exporting media · {chatName}"),
-            Content = new StackPanel
+            if (!over)
             {
-                Spacing = 10,
-                Width = 380,
-                Children = { statusText, progressBar, detailText },
-            },
-            CloseButtonText = Strings.T("Cancel"),
-            DefaultButton = ContentDialogButton.Close,
+                cts.Cancel();
+            }
         };
-        progressDialog.CloseButtonClick += (_, _) => cts.Cancel();
 
         Task<ContentDialogResult> dialogTask = HeadedDialog.AskAsync(progressDialog);
         int exported = 0;
@@ -189,6 +163,7 @@ public sealed partial class MainWindow
             }
             if (rows.Count == 0)
             {
+                over = true;
                 progressDialog.Hide();
                 Toast(Strings.T("No matching media found in this chat."), ToastKind.Info);
                 return;
@@ -312,6 +287,7 @@ public sealed partial class MainWindow
                 pending.TrySetResult(null);
             }
             _bulkExportDownloads.Clear();
+            over = true;
             progressDialog.Hide();
             await dialogTask;
         }
