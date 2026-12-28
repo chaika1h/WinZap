@@ -262,6 +262,8 @@ public sealed partial class MainWindow
         private RowList _list = null!;
         private List<InfoPerson> _people = [];
         private string _part = "";
+        /// <summary>It is the one that was asked for: it stays.</summary>
+        private bool _picked;
         /// <summary>The rows made, by whose they are; and who came to a list
         /// just now, to be seen coming.</summary>
         private readonly Dictionary<string, Grid> _made = new();
@@ -455,8 +457,7 @@ public sealed partial class MainWindow
             }
             if (gone.Count == 0 || !Motion.Enabled)
             {
-                ShowTabs();
-                ShowPeople();
+                ShowLists();
                 return;
             }
             // Out of this one first, the rows under them closing up.
@@ -475,8 +476,7 @@ public sealed partial class MainWindow
                 EndLeaving();
                 if (View.IsLoaded)
                 {
-                    ShowTabs();
-                    ShowPeople();
+                    ShowLists();
                 }
             };
             _leaving = leaving;
@@ -581,6 +581,25 @@ public sealed partial class MainWindow
             }
         }
 
+        /// <summary>The people as they are now. Until a list is asked for it is
+        /// of those who got furthest: as the first of them reads it, that is
+        /// what one waits to see.</summary>
+        private void ShowLists()
+        {
+            string was = _part;
+            if (!_picked && _box.Text.Length == 0)
+            {
+                _part = Parts.First(part => CountOf(part) > 0);
+            }
+            ShowTabs();
+            ShowPeople();
+            if (was.Length > 0 && was != _part)
+            {
+                _list.ToTop();
+                Motion.Turn(_list.View, Array.IndexOf(Parts, _part) > Array.IndexOf(Parts, was) ? 1 : -1);
+            }
+        }
+
         /// <summary>The kinds there are, those with nobody in them left out.
         /// Once everyone is of the furthest there is nothing to pick, and the
         /// words over them say what they did.</summary>
@@ -615,6 +634,7 @@ public sealed partial class MainWindow
 
         private void PickPart(string part)
         {
+            _picked = true;
             if (part == _part)
             {
                 _list.ToTop();
