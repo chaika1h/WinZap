@@ -27,6 +27,8 @@ internal static class ExternalLinks
         ".accde", ".accdb", ".mdb", ".mde", ".one", ".iqy", ".slk", ".pub", ".wll", ".rdp", ".ica", ".website",
         ".html", ".htm", ".xhtml", ".mht", ".mhtml", ".shtml", ".svg", ".svgz", ".xsl", ".xslt",
         ".diagcab", ".diagpkg", ".diagcfg", ".theme", ".themepack", ".deskthemepack", ".searchconnector-ms", ".contact",
+        ".xht", ".accda", ".accdr", ".ade", ".adp", ".mam", ".maf", ".maq", ".mar", ".mau", ".dqy", ".oqy", ".rqy", ".odc",
+        ".xlm", ".xlw", ".ppa", ".pwz", ".appcontent-ms", ".webpnp", ".printerexport", ".ppkg", ".msu", ".jnlp",
         ".cab", ".ex_", ".job", ".mof", ".vsix", ".wim", ".vmdk", ".udl", ".xbap", ".xaml", ".manifest", ".prf", ".grp",
     };
 
