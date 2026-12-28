@@ -755,6 +755,26 @@ public sealed partial class MainWindow
         return path;
     }
 
+    /// <summary>What can be seen through, on white, as on a page: a JPEG has
+    /// no such thing, and it came out black.</summary>
+    private static void OnWhite(SoftwareBitmap pixels)
+    {
+        var bytes = new byte[pixels.PixelWidth * pixels.PixelHeight * 4];
+        pixels.CopyToBuffer(bytes.AsBuffer());
+        for (int at = 0; at < bytes.Length; at += 4)
+        {
+            int through = 255 - bytes[at + 3];
+            if (through > 0)
+            {
+                bytes[at] = (byte)Math.Min(255, bytes[at] + through);
+                bytes[at + 1] = (byte)Math.Min(255, bytes[at + 1] + through);
+                bytes[at + 2] = (byte)Math.Min(255, bytes[at + 2] + through);
+                bytes[at + 3] = 255;
+            }
+        }
+        pixels.CopyFromBuffer(bytes.AsBuffer());
+    }
+
     private static async Task Encode(BitmapDecoder decoder, IRandomAccessStream output, uint width, uint height, double quality, BitmapRotation rotation = BitmapRotation.None)
     {
         var options = new BitmapPropertySet
@@ -762,9 +782,14 @@ public sealed partial class MainWindow
             { "ImageQuality", new BitmapTypedValue(quality, Windows.Foundation.PropertyType.Single) },
         };
         BitmapEncoder encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.JpegEncoderId, output, options);
-        SoftwareBitmap pixels = await decoder.GetSoftwareBitmapAsync(
-            BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore, new BitmapTransform(),
+        bool clear = decoder.BitmapAlphaMode != BitmapAlphaMode.Ignore;
+        using SoftwareBitmap pixels = await decoder.GetSoftwareBitmapAsync(
+            BitmapPixelFormat.Bgra8, clear ? BitmapAlphaMode.Premultiplied : BitmapAlphaMode.Ignore, new BitmapTransform(),
             ExifOrientationMode.RespectExifOrientation, ColorManagementMode.ColorManageToSRgb);
+        if (clear)
+        {
+            await Task.Run(() => OnWhite(pixels));
+        }
         encoder.SetSoftwareBitmap(pixels);
         bool swap = rotation is BitmapRotation.Clockwise90Degrees or BitmapRotation.Clockwise270Degrees;
         // BitmapEncoder applies ScaledWidth/ScaledHeight before Rotation, so pass pre-rotation dimensions.
