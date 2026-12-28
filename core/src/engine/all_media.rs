@@ -12,6 +12,7 @@ pub(super) struct MediaEntry {
 }
 
 impl Engine {
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn all_media(
         &self,
         tab: &str,
@@ -20,6 +21,7 @@ impl Engine {
         limit: u32,
         order: &str,
         query: &str,
+        locked: bool,
     ) {
         let wanted = crate::store::Wanted::new(query.trim());
         // Names, each looked up once a page.
@@ -28,7 +30,7 @@ impl Engine {
         let mut matched = 0u32;
         let mut items = Vec::new();
         let mut more = false;
-        let result = self.store.each_attachment(tab, kind, order, |mut message| {
+        let one = |mut message: Message| {
             let chat_name = chats
                 .entry(message.chat.clone())
                 .or_insert_with(|| self.store.chat_name(&message.chat))
@@ -56,7 +58,8 @@ impl Engine {
             }
             items.push(MediaEntry { message, chat_name });
             true
-        });
+        };
+        let result = self.store.each_attachment(tab, kind, order, locked, one);
         if let Err(error) = result {
             return self.error(&format!("Couldn't load the media: {error}"));
         }

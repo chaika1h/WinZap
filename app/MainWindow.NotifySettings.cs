@@ -386,7 +386,11 @@ public sealed partial class MainWindow
             {
                 await ShowRemindersDialogAsync();
                 page.Ask();
-            }, value: () => _settings.Reminders.Count > 0 ? _settings.Reminders.Count.ToString() : ""));
+            }, value: () =>
+            {
+                int waiting = _settings.Reminders.Count(reminder => !HiddenChat(reminder.ChatId));
+                return waiting > 0 ? waiting.ToString() : "";
+            }));
     }
 
     /// <summary>A notification as the settings under it make them.</summary>

@@ -823,6 +823,9 @@ pub enum Command {
         order: String,
         #[serde(default)]
         query: String,
+        /// The locked chats' too: they are open.
+        #[serde(default)]
+        locked: bool,
     },
     GetProfile,
     /// Who got and read one of our messages: a `message_info` event.
@@ -3240,7 +3243,8 @@ impl Engine {
                 limit,
                 order,
                 query,
-            } => self.all_media(&tab, &kind, skip, limit, &order, &query),
+                locked,
+            } => self.all_media(&tab, &kind, skip, limit, &order, &query, locked),
             Command::GetProfile => self.get_profile(),
             Command::GetMessageInfo { chat, id } => self.message_info(&chat, &id),
             Command::GetChatInfo { chat } => self.chat_info(&chat),

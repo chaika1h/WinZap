@@ -306,7 +306,7 @@ public sealed partial class MainWindow
         void Render()
         {
             list.Children.Clear();
-            List<ReminderItem> upcoming = _settings.Reminders.OrderBy(r => r.DueAtUnix).ToList();
+            List<ReminderItem> upcoming = _settings.Reminders.Where(r => !HiddenChat(r.ChatId)).OrderBy(r => r.DueAtUnix).ToList();
             if (upcoming.Count == 0)
             {
                 list.Children.Add(new TextBlock

@@ -631,7 +631,7 @@ public sealed partial class MainWindow
         _mwMore = false;
         _mwLoading = true;
         _mwGallery?.Wait(leave: entrance is GalleryEntrance.FromLeft or GalleryEntrance.FromRight);
-        Engine.GetAllMedia(_mwTab, _mwKind, 0, MediaWindowPage, _mwOrder, _mwQuery);
+        Engine.GetAllMedia(_mwTab, _mwKind, 0, MediaWindowPage, _mwOrder, _mwQuery, _lockedOpen);
     }
 
     /// <summary>Near the end (or with too few to scroll): the next page.</summary>
@@ -641,7 +641,7 @@ public sealed partial class MainWindow
         {
             _mwLoading = true;
             _mwAsked = _mwShown;
-            Engine.GetAllMedia(_mwTab, _mwKind, _mwAsked, MediaWindowPage, _mwOrder, _mwQuery);
+            Engine.GetAllMedia(_mwTab, _mwKind, _mwAsked, MediaWindowPage, _mwOrder, _mwQuery, _lockedOpen);
         }
     }
 

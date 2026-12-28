@@ -62,10 +62,14 @@ public sealed partial class MainWindow
         page.Card("room", page.Act("clear", old, all), page.Act("compact", compact));
 
         // Chats and files: a few of them, the rest when asked for.
-        LongCard(page, "bychat", 4, () => _disk is null ? Enumerable.Empty<ListRow>() : _disk.Chats.Select(chat => new ListRow(
-            "chat " + chat.Id, $"{chat.Name}\n{chat.Bytes}\n{chat.Files}\n{_disk.Chats[0].Bytes}\n{PictureStamp(chat.Id)}", () => ChatUse(chat, _disk.Chats[0].Bytes))),
+        LongCard(page, "bychat", 4, () =>
+            {
+                var chats = _disk?.Chats.Where(chat => !HiddenChat(chat.Id)).ToList() ?? [];
+                return chats.Select(chat => new ListRow(
+                    "chat " + chat.Id, $"{chat.Name}\n{chat.Bytes}\n{chat.Files}\n{chats[0].Bytes}\n{PictureStamp(chat.Id)}", () => ChatUse(chat, chats[0].Bytes)));
+            },
             rest => Strings.F($"{rest} more chats"));
-        LongCard(page, "largest", 5, () => _disk is null ? Enumerable.Empty<ListRow>() : _disk.Largest.Select(file => new ListRow(
+        LongCard(page, "largest", 5, () => _disk is null ? Enumerable.Empty<ListRow>() : _disk.Largest.Where(file => !HiddenChat(file.Chat)).Select(file => new ListRow(
             $"file {file.Chat} {file.Id}", $"{file.Bytes}", () => FileUse(file))),
             rest => Strings.F($"{rest} more files"));
 

@@ -4041,12 +4041,14 @@ impl Store {
     /// The Media window's: one tab's media, documents or links from every
     /// chat, only those of `kind` when it says one (see
     /// [`attachment_kind`]), in `order` ("oldest", "largest" (by file size),
-    /// else newest first), each handed to `each` until it says to stop.
+    /// else newest first), the locked chats' among them only when `locked`,
+    /// each handed to `each` until it says to stop.
     pub fn each_attachment(
         &self,
         tab: &str,
         kind: &str,
         order: &str,
+        locked: bool,
         mut each: impl FnMut(Message) -> bool,
     ) -> Result<()> {
         let order = match order {
@@ -4061,11 +4063,12 @@ impl Store {
              FROM messages
              WHERE chat <> 'status@broadcast' AND kind NOT IN ('system', 'revoked')
                AND {} AND {}
+               AND (?1 OR chat NOT IN (SELECT id FROM chats WHERE locked = 1))
              ORDER BY {order}",
             attachment_filter(tab),
             attachment_kind(kind)
         ))?;
-        let mut rows = statement.query([])?;
+        let mut rows = statement.query([locked])?;
         while let Some(row) = rows.next()? {
             let message = Message {
                 id: row.get(0)?,
@@ -8070,7 +8073,7 @@ mod tests {
         let ids = |tab: &str, order: &str| {
             let mut ids = Vec::new();
             store
-                .each_attachment(tab, "", order, |message| {
+                .each_attachment(tab, "", order, false, |message| {
                     ids.push(message.id);
                     true
                 })
@@ -8085,12 +8088,23 @@ mod tests {
         // It stops when told to.
         let mut first = Vec::new();
         store
-            .each_attachment("docs", "", "", |message| {
+            .each_attachment("docs", "", "", false, |message| {
                 first.push(message.id);
                 false
             })
             .unwrap();
         assert_eq!(first, ["c"]);
+        // A locked chat's only when locked chats are open.
+        store.set_locked("2@g.us", true).unwrap();
+        assert!(ids("docs", "").is_empty());
+        let mut open = 0;
+        store
+            .each_attachment("docs", "", "", true, |_| {
+                open += 1;
+                true
+            })
+            .unwrap();
+        assert_eq!(open, 2);
     }
 
     #[test]
@@ -8118,7 +8132,7 @@ mod tests {
         let ids = |tab: &str, kind: &str| {
             let mut ids = Vec::new();
             store
-                .each_attachment(tab, kind, "", |message| {
+                .each_attachment(tab, kind, "", false, |message| {
                     ids.push(message.id);
                     true
                 })

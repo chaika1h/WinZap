@@ -533,8 +533,9 @@ internal static unsafe class Engine
     /// <summary>Leaves a community and its groups: a "community_left" event.</summary>
     public static void ExitCommunity(string community) => Send(new JsonObject { ["cmd"] = "exit_community", ["community"] = community });
 
-    /// <summary>The Media window's: one tab from every chat, a page at a time.</summary>
-    public static void GetAllMedia(string tab, string kind, int skip, int limit, string order, string query) => Send(new JsonObject
+    /// <summary>The Media window's: one tab from every chat, the locked ones
+    /// too when <paramref name="locked"/>, a page at a time.</summary>
+    public static void GetAllMedia(string tab, string kind, int skip, int limit, string order, string query, bool locked) => Send(new JsonObject
     {
         ["cmd"] = "get_all_media",
         ["tab"] = tab,
@@ -543,6 +544,7 @@ internal static unsafe class Engine
         ["limit"] = limit,
         ["order"] = order,
         ["query"] = query,
+        ["locked"] = locked,
     });
 
     public static void GetProfile() => Send(new JsonObject { ["cmd"] = "get_profile" });

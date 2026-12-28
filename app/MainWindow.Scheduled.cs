@@ -210,7 +210,7 @@ public sealed partial class MainWindow
             item.ReplyToId.Length > 0 ? item.ReplyToId : null,
             item.ReplyQuoteChat.Length > 0 ? item.ReplyQuoteChat : null,
             item.Mentions.Count > 0 ? item.Mentions : null);
-        if (AppWindow is not null && AppWindow.IsVisible)
+        if (AppWindow is not null && AppWindow.IsVisible && !HiddenChat(item.ChatId))
         {
             string target = item.ChatName.Length > 0 ? item.ChatName : item.ChatId;
             Toast(Strings.F($"Sent scheduled message to {target}"), ToastKind.Success);
@@ -391,7 +391,7 @@ public sealed partial class MainWindow
         {
             listPanel.Children.Clear();
             List<ScheduledMessage> items = _settings.ScheduledMessages
-                .Where(m => filterChatId is null || m.ChatId == filterChatId)
+                .Where(m => filterChatId is null ? !HiddenChat(m.ChatId) : m.ChatId == filterChatId)
                 .OrderBy(m => m.SendAtUnix)
                 .ToList();
             if (items.Count == 0)
