@@ -857,7 +857,7 @@ public sealed partial class MainWindow
         }
         catch (Exception ex)
         {
-            CrashLog.Write($"opening file {path}", ex);
+            CrashLog.Write($"opening a file ({Path.GetExtension(path)})", ex);
             Toast(Strings.T("Couldn't open this file. It may have been moved or deleted."), ToastKind.Error);
         }
     }

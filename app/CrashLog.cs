@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace WinZap;
 
 /// <summary>Errors the app survived, or did not, in crash.log in the data
@@ -20,8 +22,38 @@ internal static class CrashLog
         Append($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {where}: {detail}{Environment.NewLine}");
     }
 
+    // A message's file is called after its chat's number and as whoever sent it
+    // called it, and Windows puts it in what it says went wrong.
+    private static readonly Regex OwnPath = new(
+        Regex.Escape(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)) + @"\\[^'""\r\n]*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>What is said without the names of the user's files: the kind
+    /// is left, and where in WinZap's own folder it is.</summary>
+    private static string Nameless(string entry) => OwnPath.Replace(entry, found =>
+    {
+        string path = found.Value;
+        int code = path.IndexOf(".cs:line ", StringComparison.Ordinal);
+        if (code > 0)
+        {
+            // Where in WinZap's own code it was, on the PC that built it.
+            return path[(path.LastIndexOf('\\', code) + 1)..];
+        }
+        string kind = Path.GetExtension(path.TrimEnd());
+        kind = kind.Length <= 12 ? kind : "";
+        if (!path.StartsWith(App.DataDir + "\\", StringComparison.OrdinalIgnoreCase))
+        {
+            return "…" + kind;
+        }
+        string inside = path[(App.DataDir.Length + 1)..];
+        int folder = inside.IndexOf('\\');
+        return folder < 0 || inside.StartsWith("speech\\", StringComparison.OrdinalIgnoreCase)
+            ? inside
+            : $"{inside[..folder]}\\…{kind}";
+    });
+
     private static void Append(string entry)
     {
+        entry = Nameless(entry);
         lock (WriteLock)
         {
             try

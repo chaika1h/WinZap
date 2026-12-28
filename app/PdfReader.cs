@@ -649,7 +649,7 @@ internal sealed partial class PdfReader(IPdfHost host)
             bool locked = error is PdfiumException { NeedsPassword: true };
             if (!locked)
             {
-                CrashLog.Write($"opening pdf {_pdfPath}", error);
+                CrashLog.Write("opening a PDF", error);
             }
             _pdfRing.IsActive = false;
             _pdfRing.Visibility = Visibility.Collapsed;
