@@ -25,6 +25,7 @@ internal static partial class Strings
     [
         ("", "System default"),
         ("en", "English"),
+        ("id", "Bahasa Indonesia"),
         ("de", "Deutsch"),
         ("es", "Español"),
         ("fr", "Français"),
@@ -32,6 +33,7 @@ internal static partial class Strings
         ("nl", "Nederlands"),
         ("pl", "Polski"),
         ("pt", "Português (Brasil)"),
+        ("pt-PT", "Português (Portugal)"),
         ("tr", "Türkçe"),
         ("ru", "Русский"),
     ];
@@ -44,10 +46,12 @@ internal static partial class Strings
         "de" => German,
         "es" => Spanish,
         "fr" => French,
+        "id" => Indonesian,
         "it" => Italian,
         "nl" => Dutch,
         "pl" => Polish,
         "pt" => Portuguese,
+        "pt-PT" => EuropeanPortuguese,
         "ru" => Russian,
         "tr" => Turkish,
         _ => null,
@@ -59,10 +63,12 @@ internal static partial class Strings
         "de" => GermanBusinessCategories,
         "es" => SpanishBusinessCategories,
         "fr" => FrenchBusinessCategories,
+        "id" => IndonesianBusinessCategories,
         "it" => ItalianBusinessCategories,
         "nl" => DutchBusinessCategories,
         "pl" => PolishBusinessCategories,
         "pt" => PortugueseBusinessCategories,
+        "pt-PT" => EuropeanPortugueseBusinessCategories,
         "ru" => RussianBusinessCategories,
         "tr" => TurkishBusinessCategories,
         _ => null,
@@ -74,10 +80,12 @@ internal static partial class Strings
         "de" => "de-DE",
         "es" => "es-ES",
         "fr" => "fr-FR",
+        "id" => "id-ID",
         "it" => "it-IT",
         "nl" => "nl-NL",
         "pl" => "pl-PL",
         "pt" => "pt-BR",
+        "pt-PT" => "pt-PT",
         "ru" => "ru-RU",
         "tr" => "tr-TR",
         _ => "en-US",
@@ -88,7 +96,7 @@ internal static partial class Strings
     public static string Dates(string pattern) => Current switch
     {
         "de" => pattern.Replace("d M", "d. M"),
-        "es" or "pt" => pattern.Replace("d MMMM", "d 'de' MMMM").Replace("MMMM yyyy", "MMMM 'de' yyyy"),
+        "es" or "pt" or "pt-PT" => pattern.Replace("d MMMM", "d 'de' MMMM").Replace("MMMM yyyy", "MMMM 'de' yyyy"),
         _ => pattern,
     };
 

@@ -3,7 +3,7 @@ and against the code: a sentence that is missing, there twice, or with other
 values in it than the English. Says nothing of how well it is translated.
 
     python tools/languages.py
-    python tools/languages.py --new Italian     begins app/Strings.Italian.cs
+    python tools/languages.py --new Swedish     begins app/Strings.Swedish.cs
 """
 
 import re

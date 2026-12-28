@@ -1,6 +1,6 @@
 # Adding a language
 
-WinZap is written in English and translated into the languages in `Strings.Languages`. This is all there is to do for another one, in the order it is easiest done in. Italian (`it`) stands for the new one here.
+WinZap is written in English and translated into the languages in `Strings.Languages`. This is all there is to do for another one, in the order it is easiest done in. Swedish (`sv`) stands for the new one here.
 
 ## Before starting
 
@@ -11,14 +11,14 @@ WinZap is written in English and translated into the languages in `Strings.Langu
 
 ## The app's words
 
-- [ ] `python tools/languages.py --new Italian` makes `app/Strings.Italian.cs`: every sentence, in English until it is translated in its place. The second table is what kinds of businesses are called.
+- [ ] `python tools/languages.py --new Swedish` makes `app/Strings.Swedish.cs`: every sentence, in English until it is translated in its place. The second table is what kinds of businesses are called.
 - [ ] `app/Strings.cs`: the language in `Languages`, its tables in `TableOf` and `CategoriesOf`, the culture its days, months and numbers come from in `CultureOf`, and in `Dates` how a date is put together, where it isn't "5 May 2023".
 - [ ] `python tools/languages.py` finds nothing missing, nothing there twice, the same `{0}` and `*bold*` in all, and as many forms after every number. GitHub runs it on a pull request too.
 
 While translating:
 
 - What WhatsApp has a name for is called what WhatsApp calls it on a phone in that language (*Linked devices*, *View once*), and what Windows has a name for, what Windows calls it. People look for that very word.
-- One way to speak to people all through, WhatsApp's: Turkish says "siz", French "vous", German "du", Spanish "tú", Portuguese "você". One country's words all through as well: the Spanish is Latin America's ("computadora"), the Portuguese Brazil's ("celular").
+- One way to speak to people all through, WhatsApp's: Turkish says "siz", French "vous", Russian "вы", Indonesian "Anda", German "du", Dutch "je", Spanish and Italian "tú" and "tu", Polish "ty", Portuguese "você", which Portugal's leaves to the verb. One country's words all through as well: the Spanish is Latin America's ("computadora"), the Portuguese Brazil's ("celular"), beside Portugal's own ("telemóvel").
 - `Video|call` is "Video" where it is said of a call. The part after the line is not shown. `{0} joined|several` is for "Ada and Bora joined".
 - Some sentences are put together from two: those that begin or end with a space, and "You can update your {0} in Settings." with "default message timer" in it. Read them as one.
 - The words in lower case that no one sees ("blue ticks", "disk space clean") are what a setting is found by. Write what people would type, rather than a translation.
@@ -33,12 +33,12 @@ The groups' notices ("Ada added Bora") are in the table with everything else. Th
 
 ## Emoji and countries
 
-- [ ] `app/Assets/Emoji/it.tsv`, from Unicode CLDR and made as `tr.tsv` is. Emoji are found by it, and the countries of the phone number box are called what their flags are called in it.
+- [ ] `app/Assets/Emoji/sv.tsv`, from Unicode CLDR and made as `tr.tsv` is. Emoji are found by it, and the countries of the phone number box are called what their flags are called in it.
 
 ## The installer and the releases
 
 - [ ] `installer/src/i18n.rs`: its words, and the number Windows has for the language in `detect` (one country's by the whole number, before the others).
-- [ ] `docs/releases/<version>.it.md` with each release from then on. The build takes it by its name, and WinZap shows it when it offers the update.
+- [ ] `docs/releases/<version>.sv.md` with each release from then on. The build takes it by its name, and WinZap shows it when it offers the update.
 - [ ] The README, where it names the languages, and the list in `.github/ISSUE_TEMPLATE/translation.yml`, where people say what sounds wrong.
 
 Turning voice messages into text is another matter: each language there is a model of its own to download (`VoiceTranscriber.cs`), and a new one is the owner's decision.

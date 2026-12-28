@@ -396,11 +396,87 @@ const RU: Strings = Strings {
     no_payload_error: "В этом установщике нет файлов для установки.",
 };
 
+const ID: Strings = Strings {
+    window_title_install: "Pemasangan WinZap",
+    window_title_update: "Perbarui WinZap",
+    window_title_uninstall: "Hapus WinZap",
+    subtitle_install: "Klien WhatsApp cepat dan native untuk Windows",
+    subtitle_update: "Chat, media, dan pengaturan Anda tetap ada",
+    subtitle_uninstall: "Hapus WinZap dari PC ini",
+    desktop_shortcut: "Pintasan desktop",
+    desktop_shortcut_desc: "Menaruh ikon WinZap di desktop",
+    start_with_windows: "Mulai bersama Windows",
+    start_with_windows_desc: "Membuka WinZap otomatis saat Anda masuk",
+    customize_folder: "Folder pemasangan",
+    browse: "Telusuri…",
+    install_btn: "Pasang",
+    update_btn: "Perbarui",
+    uninstall_btn: "Hapus",
+    cancel_btn: "Batal",
+    launch_btn: "Buka WinZap",
+    close_btn: "Tutup",
+    keep_data: "Simpan chat dan pengaturan",
+    keep_data_desc: "Menyimpan pesan, media, dan tautan untuk nanti",
+    status_closing: "Menutup WinZap…",
+    status_extracting: "Memasang file…",
+    status_finishing: "Membuat pintasan…",
+    status_removing: "Menghapus WinZap…",
+    done_installed_title: "WinZap siap",
+    done_updated_title: "WinZap telah diperbarui",
+    done_uninstalled_title: "WinZap telah dihapus",
+    done_installed_sub: "Anda bisa langsung mulai chat.",
+    done_uninstalled_kept: "Chat dan pengaturan Anda masih ada di AppData.",
+    done_uninstalled_wiped: "Semua file, chat, dan data lokal telah dihapus.",
+    error_title: "Terjadi kesalahan",
+    error_old_kept: "Versi sebelumnya masih ada.",
+    no_payload_error: "Tidak ada file pemasangan di program ini.",
+};
+
+const PT_PT: Strings = Strings {
+    window_title_install: "Instalação do WinZap",
+    window_title_update: "Atualizar o WinZap",
+    window_title_uninstall: "Desinstalar o WinZap",
+    subtitle_install: "Cliente do WhatsApp nativo e rápido para Windows",
+    subtitle_update: "As suas conversas, ficheiros e definições são mantidos",
+    subtitle_uninstall: "Remover o WinZap deste PC",
+    desktop_shortcut: "Atalho no ambiente de trabalho",
+    desktop_shortcut_desc: "Coloca um ícone do WinZap no ambiente de trabalho",
+    start_with_windows: "Iniciar com o Windows",
+    start_with_windows_desc: "Abre o WinZap automaticamente quando inicia sessão",
+    customize_folder: "Pasta de instalação",
+    browse: "Procurar…",
+    install_btn: "Instalar",
+    update_btn: "Atualizar",
+    uninstall_btn: "Desinstalar",
+    cancel_btn: "Cancelar",
+    launch_btn: "Abrir o WinZap",
+    close_btn: "Fechar",
+    keep_data: "Manter conversas e definições",
+    keep_data_desc: "Guarda as mensagens, os ficheiros e a associação",
+    status_closing: "A fechar o WinZap…",
+    status_extracting: "A instalar os ficheiros…",
+    status_finishing: "A criar os atalhos…",
+    status_removing: "A remover o WinZap…",
+    done_installed_title: "O WinZap está pronto",
+    done_updated_title: "O WinZap foi atualizado",
+    done_uninstalled_title: "O WinZap foi desinstalado",
+    done_installed_sub: "Já pode começar a conversar.",
+    done_uninstalled_kept: "As suas conversas e definições continuam em AppData.",
+    done_uninstalled_wiped: "Os ficheiros, conversas e dados locais foram eliminados.",
+    error_title: "Algo correu mal",
+    error_old_kept: "A versão anterior continua no lugar.",
+    no_payload_error: "Não foram encontrados ficheiros de instalação.",
+};
+
 pub fn detect() -> Strings {
     #[cfg(windows)]
     {
         use windows::Win32::Globalization::GetUserDefaultUILanguage;
         let lang_id = unsafe { GetUserDefaultUILanguage() };
+        // Portugal's before the others'.
+        if lang_id == 0x0816 {
+            return PT_PT;
+        }
         // The primary language, whatever the country (LANG_GERMAN and so on).
         match lang_id & 0x03FF {
             0x07 => return DE,
@@ -412,6 +488,7 @@ pub fn detect() -> Strings {
             0x16 => return PT,
             0x19 => return RU,
             0x1F => return TR,
+            0x21 => return ID,
             _ => {}
         }
     }
