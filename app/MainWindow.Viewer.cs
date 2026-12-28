@@ -96,6 +96,10 @@ public sealed partial class MainWindow
     private List<ViewerItem> _viewerItems = new();
     private int _viewerIndex;
     private bool _viewerOpen;
+    /// <summary>Opened by a click in the chat: to its bubbles it goes back. From
+    /// a pane or a window of media, the chat's bubble of the same photo isn't
+    /// where it was clicked.</summary>
+    private bool _viewerFromChat;
 
     /// <summary>The window's title bar, which the viewer leaves as it is.</summary>
     private const double ViewerTitleHigh = 40;
@@ -255,6 +259,11 @@ public sealed partial class MainWindow
         {
             return;
         }
+        if (_viewerStage.Clip is { } cut && cut.Rect != ViewerWhole)
+        {
+            // The window is of another size than when the photo flew.
+            _viewerStage.Clip = null;
+        }
         Windows.Foundation.Rect space = ViewerSpace;
         double under = Math.Max(0, Root.ActualHeight - ViewerTitleHigh - space.Y - space.Height);
         _viewerRoom.Margin = new Thickness(space.X, space.Y, space.X, under);
@@ -393,6 +402,7 @@ public sealed partial class MainWindow
         // As WhatsApp's: the chat's whole history of photos and videos in the
         // filmstrip, not only what the chat has shown (ViewerHistory).
         bool history = message.Chat.Length > 0 && message.Chat == _open?.Id;
+        _viewerFromChat = true;
         ShowViewer(history: history);
         if (history)
         {
@@ -404,6 +414,7 @@ public sealed partial class MainWindow
     {
         _viewerItems = items;
         _viewerIndex = index;
+        _viewerFromChat = false;
         ShowViewer();
     }
 
@@ -451,7 +462,7 @@ public sealed partial class MainWindow
         ViewerItem closing = _viewerItems[_viewerIndex];
         // Played on in its small window, it is gone from here.
         (ImageSource Picture, Windows.Foundation.Rect Place)? leaving = keepPlaying ? null : ViewerLeaving();
-        Windows.Foundation.Rect? bubble = leaving is null || _viewerBackToMedia ? null : BubblePlace(closing, PhotoPlace(closing));
+        (Windows.Foundation.Rect Photo, Windows.Foundation.Rect Seen)? bubble = leaving is null ? null : BubblePlace(closing, PhotoPlace(closing));
         if (!keepPlaying)
         {
             StopPlayer();
