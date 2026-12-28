@@ -2247,6 +2247,7 @@ struct Engine {
     /// The sticker panel's own downloads, made ahead of it opening: a lane
     /// of their own, so a chat's pictures never wait behind them.
     sticker_slots: Arc<Semaphore>,
+    upload_slots: Arc<Semaphore>,
     /// Calls ringing here and the one under way.
     calls: calling::Calls,
     /// Outgoing messages shown on screen while WhatsApp is still accepting them.
@@ -2371,6 +2372,8 @@ const MEDIA_DOWNLOADS: usize = 8;
 const THUMB_DOWNLOADS: usize = 8;
 /// Sticker files fetched for the panel at once (see `sticker_slots`).
 const STICKER_DOWNLOADS: usize = 12;
+/// How many files are uploaded at once.
+const UPLOADS: usize = 3;
 /// Larger pictures are not downloaded (WhatsApp's own limit is lower).
 const MEDIA_MAX_BYTES: u64 = 32 * 1024 * 1024;
 /// Videos, audio and documents may be up to WhatsApp's 2 GB limit.
@@ -2534,6 +2537,7 @@ impl Engine {
             media_slots: Arc::new(Semaphore::new(MEDIA_DOWNLOADS)),
             thumb_slots: Arc::new(Semaphore::new(THUMB_DOWNLOADS)),
             sticker_slots: Arc::new(Semaphore::new(STICKER_DOWNLOADS)),
+            upload_slots: Arc::new(Semaphore::new(UPLOADS)),
             calls: calling::Calls::default(),
             outbox: outbox::Outbox::default(),
             pending_receipts: HashMap::new(),

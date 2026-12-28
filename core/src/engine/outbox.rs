@@ -71,9 +71,40 @@ pub(super) enum Change {
     },
 }
 
+/// Files to one chat go in the order they were given, whichever is uploaded
+/// first: each waits for the one before it to be written.
+#[derive(Default)]
+struct Turns(HashMap<String, tokio::sync::oneshot::Receiver<()>>);
+
+pub(super) struct Turn {
+    before: Option<tokio::sync::oneshot::Receiver<()>>,
+    /// Dropped with this, sent or not, it lets the next one go.
+    _done: tokio::sync::oneshot::Sender<()>,
+}
+
+impl Turns {
+    fn take(&mut self, chat: &str) -> Turn {
+        let (done, next) = tokio::sync::oneshot::channel();
+        Turn {
+            before: self.0.insert(chat.to_owned(), next),
+            _done: done,
+        }
+    }
+}
+
+impl Turn {
+    /// It is this one's.
+    pub async fn come(&mut self) {
+        if let Some(before) = self.before.take() {
+            let _ = before.await;
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Outbox {
     going: HashMap<String, Going>,
+    turns: Turns,
     next: u64,
     changes: HashMap<String, (Change, Instant)>,
     /// WhatsApp's answers (a refusal's code) to what isn't known as written
@@ -84,6 +115,11 @@ pub(super) struct Outbox {
 impl Outbox {
     pub fn clear(&mut self) {
         *self = Self::default();
+    }
+
+    /// A file's place among those to its chat.
+    pub fn turn(&mut self, chat: &str) -> Turn {
+        self.turns.take(chat)
     }
 
     pub fn holds(&self, id: &str) -> bool {
@@ -867,6 +903,21 @@ mod tests {
             let context = wire.message_context_info.as_option().unwrap();
             assert_eq!(context.message_secret.as_ref().map(Vec::len), Some(32));
         }
+    }
+
+    #[tokio::test]
+    async fn files_go_in_the_order_they_were_given() {
+        let mut turns = Turns::default();
+        let (mut video, mut photo, mut elsewhere) =
+            (turns.take(CHAT), turns.take(CHAT), turns.take("other"));
+        video.come().await;
+        elsewhere.come().await;
+        // The photo is up already, and waits for the video, sent or not.
+        let photo = tokio::spawn(async move { photo.come().await });
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        assert!(!photo.is_finished());
+        drop(video);
+        photo.await.unwrap();
     }
 
     #[test]

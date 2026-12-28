@@ -889,7 +889,7 @@ impl Engine {
     /// Off the loop: the file uploaded, then its message sent as `id`, which
     /// its bubble has already when it is `shown`.
     pub(super) fn upload_and_send(
-        &self,
+        &mut self,
         client: Arc<Client>,
         id: String,
         request: Box<MediaRequest>,
@@ -902,6 +902,8 @@ impl Engine {
             return;
         };
         let context = self.media_context(&request);
+        let turn = self.outbox.turn(&request.chat);
+        let slots = self.upload_slots.clone();
         let folder = self.dir.join("media");
         let expiration = self.store.ephemeral(&request.chat);
         let inputs = self.inputs.clone();
@@ -918,7 +920,8 @@ impl Engine {
         });
         tokio::spawn(async move {
             let sent = send_file(
-                &client, to, &request, context, &folder, expiration, message_id, progress,
+                &client, to, &request, context, &folder, expiration, message_id, progress, &slots,
+                turn,
             )
             .await;
             let input = match sent {
@@ -2260,6 +2263,8 @@ async fn send_file(
     expiration: u32,
     message_id: whatsapp_rust::MessageId,
     progress: Option<UploadProgress>,
+    slots: &tokio::sync::Semaphore,
+    mut turn: super::outbox::Turn,
 ) -> Result<Input, String> {
     use whatsapp_rust::download::MediaType;
     use whatsapp_rust::media::{
@@ -2287,6 +2292,8 @@ async fn send_file(
             limit / (1024 * 1024)
         ));
     }
+    // A few at once: each is whole in memory while it goes up.
+    let slot = slots.acquire().await;
     let path = request.path.clone();
     let mut bytes = tokio::task::spawn_blocking(move || std::fs::read(path))
         .await
@@ -2334,6 +2341,7 @@ async fn send_file(
             .await
             .map_err(|error| error.to_string())?,
     };
+    drop(slot);
     let caption = Some(request.caption.trim().to_owned()).filter(|caption| !caption.is_empty());
     let thumb = {
         use base64::Engine as _;
@@ -2402,6 +2410,7 @@ async fn send_file(
     if is_view_once {
         message = wrap_view_once(message, audio);
     }
+    turn.come().await;
     // With the id its bubble already has, so the sent message replaces it.
     let send = whatsapp_rust::SendRequest::new(&to, message)
         .with_options(whatsapp_rust::SendOptions::default().with_message_id(message_id));
