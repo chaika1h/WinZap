@@ -1069,6 +1069,15 @@ impl Store {
                  text TEXT,
                  PRIMARY KEY (chat, id)
              );
+             -- Edits of messages that aren't here yet, or can't be read yet:
+             -- by whom (empty for us), and the new words.
+             CREATE TABLE IF NOT EXISTS early_edits (
+                 chat   TEXT NOT NULL,
+                 id     TEXT NOT NULL,
+                 editor TEXT NOT NULL,
+                 proto  BLOB NOT NULL,
+                 PRIMARY KEY (chat, id)
+             );
              -- Our messages WhatsApp hasn't said it has yet, as they are sent
              -- (engine/outbox.rs).
              CREATE TABLE IF NOT EXISTS outbox (
@@ -1602,7 +1611,7 @@ impl Store {
                  DELETE FROM favorite_stickers; DELETE FROM sticker_files; DELETE FROM dead_stickers; DELETE FROM abouts;
                  DELETE FROM chat_parents; DELETE FROM poll_votes; DELETE FROM edit_ids;
                  DELETE FROM pending_read_receipts; DELETE FROM star_marks; DELETE FROM gone_messages;
-                 DELETE FROM outbox;
+                 DELETE FROM outbox; DELETE FROM early_edits;
                  DELETE FROM history_parts;",
             )?;
             self.db.execute_batch(&index_anew())?;
@@ -4863,6 +4872,38 @@ impl Store {
             .execute("DELETE FROM outbox WHERE chat = ?1", [chat])?;
         self.db.execute("DELETE FROM chats WHERE id = ?1", [chat])?;
         Ok(())
+    }
+
+    /// An edit that came before its message; the newest counts. Only so many
+    /// are kept, and none that is very long: most of them are of messages that
+    /// never come.
+    pub fn keep_early_edit(&self, chat: &str, id: &str, editor: &str, proto: &[u8]) -> Result<()> {
+        const MOST: i64 = 500;
+        const LONGEST: usize = 256 * 1024;
+        if proto.len() > LONGEST {
+            return Ok(());
+        }
+        self.db.execute(
+            "INSERT OR REPLACE INTO early_edits (chat, id, editor, proto) VALUES (?1, ?2, ?3, ?4)",
+            params![chat, id, editor, proto],
+        )?;
+        self.db.execute(
+            "DELETE FROM early_edits WHERE rowid <= (SELECT MAX(rowid) FROM early_edits) - ?1",
+            [MOST],
+        )?;
+        Ok(())
+    }
+
+    /// The edit that waited for this message, if one did.
+    pub fn take_early_edit(&self, chat: &str, id: &str) -> Option<(String, Vec<u8>)> {
+        self.db
+            .prepare_cached(
+                "DELETE FROM early_edits WHERE chat = ?1 AND id = ?2 RETURNING editor, proto",
+            )
+            .ok()?
+            .query_row(params![chat, id], |row| Ok((row.get(0)?, row.get(1)?)))
+            .optional()
+            .ok()?
     }
 
     /// Where a message's file is; empty for none.

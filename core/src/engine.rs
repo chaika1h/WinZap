@@ -6403,7 +6403,13 @@ impl Engine {
             && self
                 .read_elsewhere
                 .covers(&message.chat, &message.id, message.ts);
-        let unread = u32::from(counts && !message.from_me && !read_already);
+        // In the place of a "waiting for this message", which was counted.
+        let waited = message.kind != "waiting"
+            && self
+                .store
+                .original(&message.chat, &message.id)
+                .is_ok_and(|kept| kept.is_some_and(|kept| kept.kind == "waiting"));
+        let unread = u32::from(counts && !message.from_me && !read_already && !waited);
         let added = match self.store.add_message(&message) {
             Ok(added) => added,
             Err(error) => {
@@ -6444,8 +6450,19 @@ impl Engine {
             let mut shown = message;
             self.name_mentions(&mut shown);
             self.emit.emit(&Event::Message { message: &shown });
-            if counts && !read_already {
+            // Said once, with what it says when that comes at last, unless
+            // the chat was read meanwhile.
+            let seen = waited
+                && !matches!(self.store.unread_state(&shown.chat), Ok(Some((unread, _))) if unread > 0);
+            if counts && !read_already && shown.kind != "waiting" && !seen {
                 self.maybe_notify(&shown);
+            }
+            if shown.kind != "waiting"
+                && let Some((editor, words)) = self.store.take_early_edit(&shown.chat, &shown.id)
+                && let Ok(words) = wa::Message::decode_from_slice(&words)
+            {
+                let editor = Some(editor).filter(|editor| !editor.is_empty());
+                self.edited(&shown.chat, &shown.id, &words, editor.as_deref());
             }
         }
         Ok(added)

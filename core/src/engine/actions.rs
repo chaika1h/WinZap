@@ -269,8 +269,19 @@ impl Engine {
         edited: &wa::Message,
         editor: Option<&str>,
     ) {
-        let Ok(Some(original)) = self.store.original(chat, id) else {
-            return;
+        let original = match self.store.original(chat, id) {
+            Ok(Some(original)) if original.kind != "waiting" => original,
+            Err(_) => return,
+            // Not here yet, or not to be read yet: it is made when it is.
+            _ => {
+                let _ = self.store.keep_early_edit(
+                    chat,
+                    id,
+                    editor.unwrap_or_default(),
+                    &edited.encode_to_vec(),
+                );
+                return;
+            }
         };
         let theirs = match editor {
             None => original.from_me,

@@ -888,6 +888,75 @@ mod tests {
         Engine::new(std::env::temp_dir(), key, store, emit, inputs, urgent)
     }
 
+    const GROUP: &str = "120363000000000001@g.us";
+    const WRITER: &str = "905551112233@s.whatsapp.net";
+    const OTHER: &str = "905551112244@s.whatsapp.net";
+
+    fn from(chat: &str, sender: &str, id: &str, at: i64) -> MessageInfo {
+        let mut info = MessageInfo::default();
+        info.id = id.into();
+        info.source.chat = chat.parse().unwrap();
+        info.source.sender = sender.parse().unwrap();
+        info.source.is_group = chat.ends_with("@g.us");
+        info.timestamp = whatsapp_rust::wacore::time::Timestamp::from_secs(at).unwrap();
+        info
+    }
+
+    fn protocol(
+        kind: wa::message::protocol_message::Type,
+        id: &str,
+    ) -> wa::message::ProtocolMessage {
+        let mut key = wa::MessageKey::default();
+        key.id = Some(id.to_owned());
+        let mut protocol = wa::message::ProtocolMessage::default();
+        protocol.r#type = Some(kind);
+        protocol.key = Some(key).into();
+        protocol
+    }
+
+    fn holding(protocol: wa::message::ProtocolMessage) -> wa::Message {
+        let mut message = wa::Message::default();
+        message.protocol_message = Some(protocol).into();
+        message
+    }
+
+    fn placeholder() -> wa::Message {
+        let mut message = wa::Message::default();
+        message.placeholder_message =
+            whatsapp_rust::waproto::protobuf::MessageField::some(Default::default());
+        message
+    }
+
+    #[tokio::test]
+    async fn a_message_waited_for_counts_once_and_takes_its_edit() {
+        use wa::message::protocol_message::Type;
+        let mut engine = engine();
+        let info = from(GROUP, WRITER, "A", now());
+        engine.ingest(&placeholder(), &info).unwrap();
+        let unread = |engine: &Engine| engine.store.unread_state(GROUP).unwrap().unwrap().0;
+        assert_eq!(unread(&engine), 1);
+        // Its edit comes first, and somebody else's of it.
+        for (editor, words) in [(WRITER, "new words"), (OTHER, "not theirs")] {
+            let mut edit = protocol(Type::MESSAGE_EDIT, "B");
+            edit.key.as_option_mut().unwrap().id =
+                Some(if editor == WRITER { "A" } else { "B" }.into());
+            edit.edited_message = Some(wa::Message::text(words.to_owned())).into();
+            engine
+                .ingest(&holding(edit), &from(GROUP, editor, "E", now()))
+                .unwrap();
+        }
+        let text = wa::Message::text("old words".to_owned());
+        engine.ingest(&text, &info).unwrap();
+        assert_eq!(unread(&engine), 1);
+        let message = engine.store.message(GROUP, "A").unwrap();
+        assert_eq!((message.text.as_str(), message.edited), ("new words", true));
+        engine
+            .ingest(&text, &from(GROUP, WRITER, "B", now()))
+            .unwrap();
+        assert_eq!(engine.store.message(GROUP, "B").unwrap().text, "old words");
+        assert_eq!(unread(&engine), 2);
+    }
+
     /// WhatsApp's own apps don't delete what somebody else wrote; one made to
     /// can say in the deletion that it was theirs.
     #[test]
