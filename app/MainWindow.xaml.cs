@@ -601,7 +601,9 @@ public sealed partial class MainWindow : Window
                 {
                     Show(ChatView);
                 }
-                if (wasDisconnected && _open is not null && !_inBackground)
+                // Followed at its end, the chat loads again; scrolled back in,
+                // it stays where it is read.
+                if (wasDisconnected && _open is not null && !_inBackground && !_moreNewer && _jumpTo is null && _stickToEnd)
                 {
                     Engine.GetMessages(_open.Id, 60);
                 }
