@@ -493,6 +493,7 @@ impl Engine {
                     return self.error("That sticker can't be sent again");
                 };
                 sticker.context_info = context;
+                self.named_as_it_is(&mut sticker, &path);
                 message.sticker_message =
                     whatsapp_rust::waproto::protobuf::MessageField::some(sticker);
             }

@@ -24,12 +24,29 @@ const ENOUGH: u32 = 3;
 /// phone may have put it right.
 const FOR: i64 = 14 * 86_400;
 
-/// What an encrypted file is downloaded by, when the hash of the encrypted
-/// file isn't known: its key's MAC tells that it is the message's, the
-/// library wouldn't start without the hash.
-pub(super) struct Unhashed<'a>(pub(super) &'a dyn Downloadable);
+/// What an encrypted file is downloaded by when a hash of it is wanting: its
+/// key's MAC tells that it is the message's, but the library wouldn't start
+/// without the hash of the encrypted file.
+pub(super) struct Unhashed<'a> {
+    file: &'a dyn Downloadable,
+    /// Nor is it held to the hash of the file itself.
+    any: bool,
+}
 
-impl Unhashed<'_> {
+impl<'a> Unhashed<'a> {
+    pub(super) fn new(file: &'a dyn Downloadable) -> Self {
+        Self { file, any: false }
+    }
+
+    /// A sticker our own phone says where to find. It is named by the hash of
+    /// the file that was made a favourite, and what the phone uploads for it
+    /// can be another (its WebP written anew): the same picture, under the
+    /// key the phone told. From anybody else that would let one sticker be
+    /// put in another's place.
+    pub(super) fn from_our_phone(file: &'a dyn Downloadable) -> Self {
+        Self { file, any: true }
+    }
+
     pub(super) fn needed(file: &dyn Downloadable) -> bool {
         file.is_encrypted() && file.file_enc_sha256().is_none()
     }
@@ -37,22 +54,22 @@ impl Unhashed<'_> {
 
 impl Downloadable for Unhashed<'_> {
     fn direct_path(&self) -> Option<&str> {
-        self.0.direct_path()
+        self.file.direct_path()
     }
     fn media_key(&self) -> Option<&[u8]> {
-        self.0.media_key()
+        self.file.media_key()
     }
     fn file_enc_sha256(&self) -> Option<&[u8]> {
-        None
+        self.file.file_enc_sha256()
     }
     fn file_sha256(&self) -> Option<&[u8]> {
-        self.0.file_sha256()
+        self.file.file_sha256().filter(|_| !self.any)
     }
     fn file_length(&self) -> Option<u64> {
-        self.0.file_length()
+        self.file.file_length()
     }
     fn app_info(&self) -> MediaType {
-        self.0.app_info()
+        self.file.app_info()
     }
     fn requires_encrypted_hash(&self) -> bool {
         false
@@ -79,7 +96,7 @@ pub(super) async fn as_first_sent(kind: &str, media: &[u8], path: &str) -> bool 
         .unwrap_or(false)
 }
 
-fn hash_of(path: &Path) -> std::io::Result<Vec<u8>> {
+pub(super) fn hash_of(path: &Path) -> std::io::Result<Vec<u8>> {
     use sha2::Digest as _;
     use std::io::Read as _;
     let mut file = std::fs::File::open(path)?;
@@ -149,7 +166,8 @@ mod tests {
         assert!(Unhashed::needed(&bare));
         assert!(DownloadUtils::prepare_download_requests_with_hosts(&bare, &hosts).is_err());
         let asked =
-            DownloadUtils::prepare_download_requests_with_hosts(&Unhashed(&bare), &hosts).unwrap();
+            DownloadUtils::prepare_download_requests_with_hosts(&Unhashed::new(&bare), &hosts)
+                .unwrap();
         assert_eq!(
             asked[0].url,
             "https://mmg.example.com/v/t62/again.enc?oh=1&oe=2"
@@ -158,6 +176,24 @@ mod tests {
         let mut open = photo;
         (open.media_key, open.file_enc_sha256) = (None, None);
         assert!(!Unhashed::needed(&open));
+    }
+
+    /// The encrypted file is checked as ever, the picture in it isn't held to
+    /// the name it goes by.
+    #[test]
+    fn our_phones_sticker_need_not_be_the_file_it_is_named_by() {
+        let hosts = [MediaHost::new("mmg.example.com")];
+        let mut sticker = wa::message::StickerMessage::default();
+        sticker.file_sha256 = Some(vec![1; 32]);
+        sticker.file_enc_sha256 = Some(vec![2; 32]);
+        sticker.media_key = Some(vec![3; 32]);
+        sticker.direct_path = Some("/v/t62/again.enc?oh=1".into());
+        let told = Unhashed::from_our_phone(&sticker);
+        assert!(told.file_sha256().is_none());
+        assert_eq!(told.file_enc_sha256(), Some(&[2; 32][..]));
+        let as_ever = DownloadUtils::prepare_download_requests_with_hosts(&sticker, &hosts);
+        let asked = DownloadUtils::prepare_download_requests_with_hosts(&told, &hosts);
+        assert_eq!(asked.unwrap()[0].url, as_ever.unwrap()[0].url);
     }
 
     #[tokio::test]

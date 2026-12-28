@@ -2013,10 +2013,11 @@ enum Input {
     /// and what they were compared by.
     StickersLookedAt(sticker_twins::Twins, sticker_twins::Looks),
     /// Stickers gone from WhatsApp's servers are asked of the phone; those
-    /// the request didn't go out for; and those it sent again are here
-    /// (sticker_again.rs).
+    /// the request didn't go out for; one not there yet when it was sent
+    /// again; and those sent again are here (sticker_again.rs).
     AskForStickers,
     StickersNotAsked(Vec<String>),
+    StickerOnceMore(String),
     ShowStickersAgain,
     /// Background backup encryption & write completed.
     BackupExported(Result<(u64, u64), String>),
@@ -2921,6 +2922,7 @@ impl Engine {
                 }
                 Input::AskForStickers => self.ask_for_stickers(),
                 Input::StickersNotAsked(hashes) => self.stickers_not_asked(&hashes),
+                Input::StickerOnceMore(hash) => self.fetch_sticker_again(&hash),
                 Input::ShowStickersAgain => self.show_stickers_again(),
                 Input::ThumbDone {
                     chat,
@@ -5864,7 +5866,8 @@ impl Engine {
             if gone_for_good(&first) && let Some(elsewhere) = elsewhere {
                 result = {
                     let _slot = slots.acquire().await;
-                    download_picture(&client, &kind, &elsewhere, &data_dir, &chat, &id, progress.clone()).await
+                    // Where our own phone says it is.
+                    download_picture(&client, &kind, &elsewhere, &data_dir, crate::store::STICKER_FILES, &id, progress.clone()).await
                 };
                 if result.is_ok() {
                     refreshed = Some(elsewhere);

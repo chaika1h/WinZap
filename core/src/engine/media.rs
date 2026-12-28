@@ -349,7 +349,7 @@ async fn download_to_vec(
         said_len,
         progress,
     );
-    let unhashed = Unhashed(downloadable);
+    let unhashed = Unhashed::new(downloadable);
     let downloadable = if Unhashed::needed(downloadable) {
         &unhashed
     } else {
@@ -394,7 +394,7 @@ async fn download_to_file(
         said_len,
         progress,
     );
-    let unhashed = Unhashed(downloadable);
+    let unhashed = Unhashed::new(downloadable);
     let downloadable = if Unhashed::needed(downloadable) {
         &unhashed
     } else {
@@ -452,7 +452,14 @@ pub(super) async fn download_picture(
                 let _ = ensure_sticker_thumb_from_file(data_dir, &target, &hex);
                 return Ok(target.to_string_lossy().into_owned());
             }
-            let bytes = download_to_vec(client, &sticker, sticker.file_length, progress).await?;
+            let told = Unhashed::from_our_phone(&sticker);
+            let file: &dyn whatsapp_rust::download::Downloadable =
+                if chat == crate::store::STICKER_FILES {
+                    &told
+                } else {
+                    &sticker
+                };
+            let bytes = download_to_vec(client, file, sticker.file_length, progress).await?;
             check_shape(&bytes)?;
             write_atomic(&target, &bytes).map_err(failed)?;
             mark_from_internet(&target);
