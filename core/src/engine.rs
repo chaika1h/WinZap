@@ -1930,6 +1930,11 @@ enum Input {
     },
     DefaultTimer(u32),
     Privacy(Vec<(String, String)>),
+    /// WhatsApp wouldn't have this value for a setting.
+    PrivacyRefused {
+        category: String,
+        value: String,
+    },
     ProfileSaved(&'static str),
     Blocked {
         chat: String,
@@ -2257,6 +2262,8 @@ struct Engine {
     outbox: outbox::Outbox,
     /// Delivery/read receipts that arrived before an optimistic send finished.
     pending_receipts: HashMap<(String, String), u8>,
+    /// The privacy settings changed here a moment ago.
+    privacy_asked: privacy::PrivacyAsked,
     /// Cached sticker panel list, invalidated when stickers or favourites change.
     cached_stickers: Option<Vec<compose::Kept>>,
     /// Which sticker files show the same picture, and what each looks like
@@ -2544,6 +2551,7 @@ impl Engine {
             calls: calling::Calls::default(),
             outbox: outbox::Outbox::default(),
             pending_receipts: HashMap::new(),
+            privacy_asked: privacy::PrivacyAsked::default(),
             cached_stickers: None,
             sticker_twins,
             sticker_looks: sticker_twins::Looks::default(),
@@ -2946,18 +2954,9 @@ impl Engine {
                 Input::AboutsAhead { asked, abouts } => {
                     self.keep_abouts(&asked, abouts);
                 }
-                Input::Privacy(settings) => {
-                    if let Some((_, value)) = settings.iter().find(|(cat, _)| cat == "calladd") {
-                        let silence = if matches!(value.as_str(), "known" | "contacts") {
-                            "1"
-                        } else {
-                            "0"
-                        };
-                        let _ = self
-                            .store
-                            .set_meta(privacy::SILENCE_UNKNOWN_CALLERS, silence);
-                    }
-                    self.emit_privacy(settings);
+                Input::Privacy(settings) => self.privacy_told(settings),
+                Input::PrivacyRefused { category, value } => {
+                    self.privacy_asked.refused(&category, &value);
                 }
                 Input::PrivacyList {
                     category,

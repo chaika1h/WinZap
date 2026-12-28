@@ -18,14 +18,90 @@ pub(super) const LINK_PREVIEWS_OFF: &str = "link_previews_off";
 /// "1" when WhatsApp's "Silence unknown callers" privacy setting is enabled.
 pub(super) const SILENCE_UNKNOWN_CALLERS: &str = "silence_unknown_callers";
 
+/// How long what was changed here stands, whatever is told meanwhile: an
+/// answer on its way as it was changed, or given before all of WhatsApp's
+/// servers know, still says what it was.
+const SETTLES: Duration = Duration::from_secs(5);
+
+/// The settings changed here a moment ago: category to its new value.
+#[derive(Default)]
+pub(super) struct PrivacyAsked(HashMap<String, (String, Instant)>);
+
+impl PrivacyAsked {
+    pub(super) fn ask(&mut self, category: &str, value: &str, at: Instant) {
+        self.0.insert(category.to_owned(), (value.to_owned(), at));
+    }
+
+    /// WhatsApp wouldn't have it (unless another was asked for since): what
+    /// it says holds again.
+    pub(super) fn refused(&mut self, category: &str, value: &str) {
+        if self
+            .0
+            .get(category)
+            .is_some_and(|(asked, _)| asked == value)
+        {
+            self.0.remove(category);
+        }
+    }
+
+    /// What a setting was changed to, while that stands.
+    fn standing(&self, category: &str, at: Instant) -> Option<&str> {
+        self.0
+            .get(category)
+            .filter(|(_, asked)| at.duration_since(*asked) < SETTLES)
+            .map(|(value, _)| value.as_str())
+    }
+
+    /// What WhatsApp told, with what was changed since in its place. Returns
+    /// whether it told otherwise: it is to be asked again, later.
+    pub(super) fn settle(&mut self, told: &mut [(String, String)], at: Instant) -> bool {
+        self.0
+            .retain(|_, (_, asked)| at.duration_since(*asked) < SETTLES);
+        let mut otherwise = false;
+        for (category, value) in told {
+            if let Some(asked) = self.standing(category, at)
+                && asked != value.as_str()
+            {
+                asked.clone_into(value);
+                otherwise = true;
+            }
+        }
+        otherwise
+    }
+}
+
 impl Engine {
+    /// What WhatsApp holds, told: shown, but for what was just changed here.
+    pub(super) fn privacy_told(&mut self, mut settings: Vec<(String, String)>) {
+        if self.privacy_asked.settle(&mut settings, Instant::now())
+            && let Some(client) = self.client.clone()
+        {
+            let inputs = self.inputs.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(SETTLES).await;
+                refetch_privacy(&client, &inputs).await;
+            });
+        }
+        if let Some((_, value)) = settings.iter().find(|(cat, _)| cat == "calladd") {
+            let silence = if matches!(value.as_str(), "known" | "contacts") {
+                "1"
+            } else {
+                "0"
+            };
+            let _ = self.store.set_meta(SILENCE_UNKNOWN_CALLERS, silence);
+        }
+        self.emit_privacy(settings);
+    }
+
     /// The privacy settings, with the ones kept elsewhere added as if
     /// they were categories: `default_timer`, `linkpreviews`, `statusaudience`.
     pub(super) fn emit_privacy(&self, mut settings: Vec<(String, String)>) {
         settings.push((
             "default_timer".to_owned(),
-            self.store
-                .meta(DEFAULT_TIMER)
+            self.privacy_asked
+                .standing(DEFAULT_TIMER, Instant::now())
+                .map(str::to_owned)
+                .or_else(|| self.store.meta(DEFAULT_TIMER))
                 .unwrap_or_else(|| "0".to_owned()),
         ));
         settings.push((
@@ -155,6 +231,8 @@ impl Engine {
                     .filter_map(|id| entry(id, DisallowedListAction::Remove)),
             )
             .collect();
+        self.privacy_asked
+            .ask(&category, "contact_blacklist", Instant::now());
         let inputs = self.inputs.clone();
         tokio::spawn(async move {
             let update = DisallowedListUpdate { dhash, users };
@@ -163,6 +241,10 @@ impl Engine {
                 let _ = inputs.send(Input::Error(format!(
                     "Couldn't change the privacy setting: {error}"
                 )));
+                let _ = inputs.send(Input::PrivacyRefused {
+                    category,
+                    value: "contact_blacklist".to_owned(),
+                });
             }
             refetch_privacy(&client, &inputs).await;
         });
@@ -172,6 +254,8 @@ impl Engine {
         let Some(client) = self.client.clone() else {
             return self.error("Not connected to WhatsApp");
         };
+        self.privacy_asked
+            .ask(DEFAULT_TIMER, &seconds.to_string(), Instant::now());
         let inputs = self.inputs.clone();
         tokio::spawn(async move {
             match client.set_default_disappearing_mode(seconds).await {
@@ -181,6 +265,10 @@ impl Engine {
                 Err(error) => {
                     let _ =
                         inputs.send(Input::Error(format!("Couldn't change the timer: {error}")));
+                    let _ = inputs.send(Input::PrivacyRefused {
+                        category: DEFAULT_TIMER.to_owned(),
+                        value: seconds.to_string(),
+                    });
                 }
             }
             refetch_privacy(&client, &inputs).await;
@@ -257,7 +345,54 @@ fn parse_list(node: &whatsapp_rust::wacore_binary::Node) -> (String, Vec<String>
 
 #[cfg(test)]
 mod tests {
+    use super::{PrivacyAsked, SETTLES};
+    use std::time::{Duration, Instant};
     use whatsapp_rust::NodeBuilder;
+
+    fn told(value: &str) -> Vec<(String, String)> {
+        vec![
+            ("last".to_owned(), "none".to_owned()),
+            ("messages".to_owned(), value.to_owned()),
+        ]
+    }
+
+    #[test]
+    fn a_setting_just_changed_stands_over_an_older_answer() {
+        let mut asked = PrivacyAsked::default();
+        let start = Instant::now();
+        asked.ask("messages", "contacts", start);
+        asked.ask("messages", "all", start + Duration::from_secs(1));
+
+        // The answer to the first change, after the second.
+        let mut settings = told("contacts");
+        assert!(asked.settle(&mut settings, start + Duration::from_secs(2)));
+        assert_eq!(settings, told("all"));
+
+        // Its own answer says the same: nothing to ask again.
+        assert!(!asked.settle(&mut settings, start + Duration::from_secs(3)));
+
+        // Changed on the phone, later: that is what holds.
+        let mut settings = told("contacts");
+        assert!(!asked.settle(&mut settings, start + Duration::from_secs(1) + SETTLES));
+        assert_eq!(settings, told("contacts"));
+    }
+
+    #[test]
+    fn a_setting_whatsapp_refuses_goes_back() {
+        let mut asked = PrivacyAsked::default();
+        let start = Instant::now();
+        asked.ask("messages", "contacts", start);
+        // The refusal of one asked for before it doesn't concern it.
+        asked.refused("messages", "all");
+        let mut settings = told("all");
+        assert!(asked.settle(&mut settings, start));
+        assert_eq!(settings, told("contacts"));
+
+        asked.refused("messages", "contacts");
+        let mut settings = told("all");
+        assert!(!asked.settle(&mut settings, start));
+        assert_eq!(settings, told("all"));
+    }
 
     #[test]
     fn reads_the_hash_and_the_people() {

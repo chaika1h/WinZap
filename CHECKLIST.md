@@ -146,3 +146,4 @@ Run through this 2-minute check on Windows before installing or tagging a releas
 - [ ] Notifications: the sample changes with "Show the message text"; a sound chosen is heard and can be stopped, one from a file too.
 - [ ] Video and audio: "Show my camera" shows the camera, and its light goes out when the page is left; the bars move while speaking.
 - [ ] Privacy: "My contacts except…" picked again opens the list again. Blocked people have a name or a number, or "Number hidden", never a long id.
+- [ ] Settings › Privacy: turn a switch there on, off and on again quickly (**Block a flood of messages…**, the callers', read receipts): it stays where it was put, and the phone shows the same; changed on the phone, it follows here.

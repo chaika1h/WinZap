@@ -54,7 +54,8 @@ impl Engine {
                         .await
                         .map(|_| ()),
                     Err(error) => {
-                        let _ = inputs.send(Input::Error(format!("Couldn't read the picture: {error}")));
+                        let _ = inputs
+                            .send(Input::Error(format!("Couldn't read the picture: {error}")));
                         return;
                     }
                 },
@@ -98,27 +99,21 @@ impl Engine {
         let Some(client) = self.client.clone() else {
             return self.error("Not connected to WhatsApp");
         };
-        let category = PrivacyCategory::from(category.as_str());
-        let value = PrivacyValue::from(value.as_str());
+        self.privacy_asked.ask(&category, &value, Instant::now());
         let inputs = self.inputs.clone();
         tokio::spawn(async move {
-            if let Err(error) = client.set_privacy_setting(category, value).await {
-                let _ = inputs.send(Input::Error(format!("Couldn't change the privacy setting: {error}")));
+            let (which, to) = (
+                PrivacyCategory::from(category.as_str()),
+                PrivacyValue::from(value.as_str()),
+            );
+            if let Err(error) = client.set_privacy_setting(which, to).await {
+                let _ = inputs.send(Input::Error(format!(
+                    "Couldn't change the privacy setting: {error}"
+                )));
+                let _ = inputs.send(Input::PrivacyRefused { category, value });
             }
             // What WhatsApp holds now, whichever way it went.
-            if let Ok(response) = client.fetch_privacy_settings().await {
-                let settings = response
-                    .settings
-                    .into_iter()
-                    .map(|setting| {
-                        (
-                            setting.category.as_str().to_owned(),
-                            setting.value.as_str().to_owned(),
-                        )
-                    })
-                    .collect();
-                let _ = inputs.send(Input::Privacy(settings));
-            }
+            super::privacy::refetch_privacy(&client, &inputs).await;
         });
     }
 
@@ -394,8 +389,8 @@ impl Engine {
         let inputs = self.inputs.clone();
         tokio::task::spawn_blocking(move || {
             let outcome = (|| -> Result<Vec<u8>, String> {
-                let blob =
-                    std::fs::read(&path).map_err(|e| format!("Couldn't read the backup file: {e}"))?;
+                let blob = std::fs::read(&path)
+                    .map_err(|e| format!("Couldn't read the backup file: {e}"))?;
                 crate::backup::open(&blob, &password)
             })();
             let _ = inputs.send(Input::BackupOpened(outcome));
