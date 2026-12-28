@@ -4214,6 +4214,8 @@ impl Store {
 
     /// Replaces a photo or video's media descriptor with its HD dual-upload
     /// companion when the standard copy hasn't been downloaded to disk yet.
+    /// Only its own sender's (`sender`, none for ours): anyone in a group can
+    /// say of a picture that it is another's in HD.
     #[allow(clippy::too_many_arguments)]
     pub fn upgrade_hd_media(
         &self,
@@ -4224,6 +4226,7 @@ impl Store {
         width: u32,
         height: u32,
         file_size: u64,
+        sender: Option<&str>,
     ) -> Result<bool> {
         Ok(self.db.execute(
             "UPDATE messages
@@ -4231,8 +4234,19 @@ impl Store {
                  width = CASE WHEN ?5 > 0 THEN ?5 ELSE width END,
                  height = CASE WHEN ?6 > 0 THEN ?6 ELSE height END,
                  file_size = CASE WHEN ?7 > 0 THEN ?7 ELSE file_size END
-             WHERE chat = ?1 AND id = ?2 AND kind = ?3 AND media_path = ''",
-            params![chat, id, kind, media, width, height, file_size as i64],
+             WHERE chat = ?1 AND id = ?2 AND kind = ?3 AND media_path = ''
+               AND CASE WHEN ?8 IS NULL THEN from_me
+                        ELSE NOT from_me AND (sender = ?8 OR sender = '') END",
+            params![
+                chat,
+                id,
+                kind,
+                media,
+                width,
+                height,
+                file_size as i64,
+                sender
+            ],
         )? > 0)
     }
 

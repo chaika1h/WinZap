@@ -535,6 +535,17 @@ impl Engine {
                     .or(web.participant.as_deref())
                     .and_then(|id| id.parse::<Jid>().ok());
                 if let Some(hd) = content::hd_dual_upload(body) {
+                    let writer = if key.from_me.unwrap_or(false) {
+                        None
+                    } else if is_group {
+                        Some(
+                            wire_sender
+                                .as_ref()
+                                .map_or_else(String::new, |jid| self.chat_id(jid)),
+                        )
+                    } else {
+                        Some(chat.clone())
+                    };
                     let _ = self.store.upgrade_hd_media(
                         &chat,
                         &hd.parent_id,
@@ -543,6 +554,7 @@ impl Engine {
                         hd.width,
                         hd.height,
                         hd.file_size,
+                        writer.as_deref(),
                     );
                     continue;
                 }
@@ -553,11 +565,9 @@ impl Engine {
                 let sender = if from_me {
                     String::new()
                 } else if is_group {
-                    key.participant
-                        .as_deref()
-                        .or(web.participant.as_deref())
-                        .and_then(|id| id.parse::<Jid>().ok())
-                        .map(|jid| self.chat_id(&jid))
+                    wire_sender
+                        .as_ref()
+                        .map(|jid| self.chat_id(jid))
                         .unwrap_or_default()
                 } else {
                     chat.clone()
@@ -985,6 +995,32 @@ mod tests {
         assert_eq!(engine.store.pinned_message(GROUP), None);
         engine.pinned_elsewhere(GROUP, &pin, 86_400, now() - 3600);
         assert_eq!(engine.store.pinned_message(GROUP).as_deref(), Some("A"));
+    }
+
+    #[test]
+    fn only_a_pictures_sender_makes_it_hd() {
+        let engine = engine();
+        for (id, sender, from_me) in [("A", WRITER, false), ("B", "", true)] {
+            let message = Message {
+                id: id.into(),
+                chat: GROUP.into(),
+                sender: sender.into(),
+                from_me,
+                ts: 10,
+                kind: "image".into(),
+                media: b"theirs".to_vec(),
+                ..Message::default()
+            };
+            engine.store.add_message(&message).unwrap();
+        }
+        let hd = |id: &str, sender: Option<&str>| {
+            engine
+                .store
+                .upgrade_hd_media(GROUP, id, "image", b"hd", 10, 10, 10, sender)
+                .unwrap()
+        };
+        assert!(!hd("A", Some(OTHER)) && !hd("A", None) && !hd("B", Some(OTHER)));
+        assert!(hd("A", Some(WRITER)) && hd("B", None));
     }
 
     /// WhatsApp's own apps don't delete what somebody else wrote; one made to

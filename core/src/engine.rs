@@ -6330,6 +6330,7 @@ impl Engine {
                 hd.width,
                 hd.height,
                 hd.file_size,
+                (!source.is_from_me).then_some(sender.as_str()),
             );
             return Ok(false);
         }
