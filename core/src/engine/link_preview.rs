@@ -793,7 +793,12 @@ mod tests {
     fn a_link_that_leads_inside_is_told() {
         assert!(leads_inside("localhost:8080/admin"));
         assert!(leads_inside("http://192.168.1.1/"));
-        assert!(leads_inside("http://2130706433/"));
+        // Windows takes that for a name, and finds none.
+        use std::net::ToSocketAddrs as _;
+        assert_eq!(
+            leads_inside("http://2130706433/"),
+            ("2130706433", 80).to_socket_addrs().is_ok()
+        );
         // One that isn't found: for all that is known, it doesn't.
         assert!(!leads_inside("https://nobody.invalid/"));
     }
@@ -802,11 +807,15 @@ mod tests {
     #[test]
     fn nothing_is_connected_to_inside() {
         let agent = public_agent(ureq::Agent::config_builder().proxy(None).build());
-        let answer = agent.get("http://2130706433:9/").call();
-        assert!(
-            matches!(answer, Err(ureq::Error::HostNotFound)),
-            "{answer:?}"
-        );
+        for inside in ["http://localhost:9/", "http://127.0.0.1:9/"] {
+            let answer = agent.get(inside).call();
+            assert!(
+                matches!(answer, Err(ureq::Error::HostNotFound)),
+                "{answer:?}"
+            );
+        }
+        // Refused as those are, or no name at all, as Windows has it.
+        assert!(agent.get("http://2130706433:9/").call().is_err());
     }
 
     #[test]

@@ -941,37 +941,41 @@ mod tests {
             std::thread::sleep(Duration::from_millis(400));
         };
         let mut decoder = Decoder::new();
-        let mut seen = |alone| {
-            let piece = frames.try_recv().ok()?;
-            Some((decoder.next(&piece.data, alone, 0, true), colors()))
+        // Encoding a screen takes a slow computer half a second.
+        let mut seen = || {
+            let until = Instant::now() + Duration::from_secs(20);
+            let piece = loop {
+                match frames.try_recv() {
+                    Ok(piece) => break piece,
+                    Err(_) if Instant::now() < until => {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(error) => panic!("no frame came: {error}"),
+                }
+            };
+            (decoder.next(&piece.data, true, 0, true), colors())
         };
         look();
-        assert_eq!(seen(true).unwrap().0, Seen::Frame(640, 360));
+        assert_eq!(seen().0, Seen::Frame(640, 360));
         // Not shared yet: it goes nowhere.
         draw();
-        assert!(seen(true).is_none());
+        assert!(frames.is_empty());
         camera.share(true);
         assert!(camera.is_on() && camera.shares());
         // The camera takes a moment to close.
         look();
-        assert!(seen(true).is_none());
+        assert!(frames.is_empty());
         draw();
-        assert_eq!(
-            seen(true).unwrap(),
-            (Seen::Frame(1920, 1080), "wwkk".to_owned())
-        );
+        assert_eq!(seen(), (Seen::Frame(1920, 1080), "wwkk".to_owned()));
         // No longer, and nothing in its place till the camera is on again.
         camera.share(false);
         assert!(!camera.is_on() && !camera.shares());
         draw();
         look();
-        assert!(seen(true).is_none());
+        assert!(frames.is_empty());
         camera.turn(true);
         look();
-        assert_eq!(
-            seen(true).unwrap(),
-            (Seen::Frame(640, 360), "rgbw".to_owned())
-        );
+        assert_eq!(seen(), (Seen::Frame(640, 360), "rgbw".to_owned()));
         // Turning the camera on ends the sharing, too; so does the video's end.
         camera.share(true);
         camera.turn(true);
