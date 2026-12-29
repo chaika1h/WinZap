@@ -72,7 +72,7 @@ cargo test --locked --manifest-path installer/Cargo.toml
 
 - Work goes to `in-testing`. `main`, version numbers, tags and `build.ps1 -Publish` are the owner's.
 - One purpose each, written as [Conventional Commits](https://www.conventionalcommits.org): `type(scope): what it does`. In English and lower case, as an order, without a full stop, in 60 characters or so: `feat(calls): dismiss missed calls`, `fix(lock): keep reminders after unlocking`.
-- Types: `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `build`, `chore`. The scope is the part of WinZap in a word (`calls`, `chat`, `lock`, `media`, `stickers`, `settings`, `storage`, `i18n`, `installer`), and is left out when none fits.
+- Types: `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `build`, `ci`, `chore`. The scope is the part of WinZap in a word (`calls`, `chat`, `lock`, `media`, `stickers`, `settings`, `storage`, `i18n`, `installer`), and is left out when none fits.
 - A body only when the first line doesn't say why: a sentence or two. A new version is `chore: release 0.16.5`.
 - No `Co-Authored-By` or "generated with" lines.
 - Never rewrite what was pushed, unless the owner asks for it.

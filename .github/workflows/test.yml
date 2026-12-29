@@ -1,0 +1,45 @@
+name: Tests
+
+# The tests that run anywhere, on every push to in-testing and for every pull
+# request, so that a break shows beside its commit and not when a version is
+# built. About five minutes. The app itself builds only on Windows: that is
+# build.yml, for a version or by hand.
+on:
+  push:
+    branches: [in-testing]
+    paths-ignore: ['**.md', 'docs/**']
+  pull_request:
+    paths-ignore: ['**.md', 'docs/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # Nobody debugs these: less to compile and to keep on the disk.
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Languages
+        run: python3 tools/languages.py
+      - name: Sound library
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+      # rust-toolchain.toml says which compiler, and rustup fetches it.
+      - name: Engine
+        run: cargo test --locked --manifest-path core/Cargo.toml
+      - name: Demo
+        run: cargo test --locked --manifest-path core/Cargo.toml --features demo the_demo
+      - name: Installer
+        run: cargo test --locked --manifest-path installer/Cargo.toml

@@ -29,6 +29,8 @@ cargo test --locked --manifest-path core/Cargo.toml -- --ignored ciscos_own
 - For a version's tag (`v0.15.0`), which `build.ps1 -Publish` pushes. The installer goes into a draft release, with [GitHub's proof](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations) of the commit and the workflow it was built from.
 - By hand (**Actions › Build › Run workflow**), to try a branch. The installer is an artifact of the run, kept for a week, and has no updater.
 
+Between versions, `test.yml` runs the tests on every push to `in-testing` and for every pull request.
+
 ## Updates
 
 WinZap updates itself from [its releases](https://github.com/chaika1h/WinZap/releases). It looks a little after it starts and every 4 hours, downloads a newer installer in the background, and shows an **Update** button beside the chat list's title; **Restart and update** installs it quietly and opens WinZap again. Settings > About WinZap > Check for updates looks at once.
