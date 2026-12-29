@@ -289,12 +289,21 @@ public sealed partial class MainWindow
             IsHitTestVisible = false,
             Child = tick,
         };
+        // Seen on a white page and on a dark photo: white with a dark line
+        // round it, over a grey that is neither.
+        static SolidColorBrush Grey(byte alpha) => new(Windows.UI.Color.FromArgb(alpha, 0x80, 0x80, 0x80));
         var edge = new Border
         {
-            CornerRadius = new CornerRadius(6),
-            BorderBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(0xD9, 0xFF, 0xFF, 0xFF)),
-            BorderThickness = new Thickness(2),
-            Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0x2E, 0xFF, 0xFF, 0xFF)),
+            CornerRadius = new CornerRadius(7),
+            BorderBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(0x73, 0, 0, 0)),
+            BorderThickness = new Thickness(1),
+            Child = new Border
+            {
+                CornerRadius = new CornerRadius(6),
+                BorderBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(0xF2, 0xFF, 0xFF, 0xFF)),
+                BorderThickness = new Thickness(2),
+                Background = Grey(0x24),
+            },
         };
         var button = new Button
         {
@@ -303,15 +312,15 @@ public sealed partial class MainWindow
             MinWidth = 0,
             MinHeight = 0,
             BorderThickness = new Thickness(0),
-            CornerRadius = new CornerRadius(6),
+            CornerRadius = new CornerRadius(7),
             Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             VerticalContentAlignment = VerticalAlignment.Stretch,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Stretch,
         };
-        button.Resources["ButtonBackgroundPointerOver"] = new SolidColorBrush(Windows.UI.Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF));
-        button.Resources["ButtonBackgroundPressed"] = new SolidColorBrush(Windows.UI.Color.FromArgb(0x1F, 0xFF, 0xFF, 0xFF));
+        button.Resources["ButtonBackgroundPointerOver"] = Grey(0x3D);
+        button.Resources["ButtonBackgroundPressed"] = Grey(0x5C);
         CallKey.Say(button, Strings.T("Copy"));
         AutomationProperties.SetName(button, text);
         var mark = new Grid { Children = { Cursors.Hand(button), badge }, Tag = badge };
@@ -348,7 +357,7 @@ public sealed partial class MainWindow
             return;
         }
         (_viewerMarks.Width, _viewerMarks.Height) = (wide, high);
-        const double round = 4;
+        const double round = 5;
         foreach ((Grid view, Rect place) in _viewerLines)
         {
             view.Width = (place.Width * wide) + (2 * round);
