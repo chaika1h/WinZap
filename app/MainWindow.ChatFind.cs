@@ -615,7 +615,7 @@ public sealed partial class MainWindow
     private ListRow FindRow(FindHit hit, string query)
     {
         string when = FindDay(hit.Ts);
-        return new ListRow(hit.Id, string.Join('\n', query, when, hit.Who, hit.Text, hit.Spoken, hit.Match, hit.Status, hit.Kind, hit.Duration, hit.FileSize),
+        return new ListRow(hit.Id, string.Join('\n', query, when, hit.Who, hit.Text, hit.Spoken, hit.Match, hit.InPhoto, hit.Status, hit.Kind, hit.Duration, hit.FileSize),
             () => MakeFindRow(hit, when, query), () => GoToFound(hit.Id), $"{hit.Who}, {when}, {(hit.Match ? hit.Spoken : hit.Text)}");
     }
 

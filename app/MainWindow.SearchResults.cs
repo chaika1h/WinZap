@@ -542,7 +542,7 @@ public sealed partial class MainWindow
         // Between two, only what we wrote needs saying.
         string who = hit.Mine || IsGroupId(chat) ? hit.Who + ": " : "";
         TextBlock? said = null;
-        return new ListRow(key, string.Join('\n', last, when, who, hit.Text, hit.Spoken, hit.Match, hit.Status, hit.Kind, hit.Duration, hit.FileSize), () =>
+        return new ListRow(key, string.Join('\n', last, when, who, hit.Text, hit.Spoken, hit.Match, hit.InPhoto, hit.Status, hit.Kind, hit.Duration, hit.FileSize), () =>
         {
             said = new TextBlock
             {
