@@ -1,0 +1,47 @@
+name: Something doesn't work
+description: WinZap does something wrong, or closed by itself
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Everyone can read this. Cover names, numbers, photos and messages in pictures, and leave out keys and linking codes.
+        A security problem doesn't go here: [report it privately](https://github.com/chaika1h/WinZap/security/advisories/new).
+  - type: input
+    id: version
+    attributes:
+      label: Version of WinZap
+      description: Settings › About WinZap
+      placeholder: 0.16.4
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Version of Windows
+      description: Press Win+R and type winver
+      placeholder: Windows 11 24H2
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What you did, and what happened
+      placeholder: |
+        1. Opened a group
+        2. Clicked a photo
+        3. Nothing opened
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What should have happened
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: If it closed by itself, the end of crash.log or engine-crash.log; else the end of engine.log. Settings › About WinZap › Open the data folder. Read it before you paste it.
+      render: text
