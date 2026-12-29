@@ -1342,6 +1342,7 @@ internal static partial class Strings
         ["Archive is already up to date — no new messages to restore."] = "В архиве уже всё есть: новых сообщений для восстановления нет.",
         ["Backup operation failed."] = "Не удалось выполнить резервное копирование.",
         ["Backup password"] = "Пароль резервной копии",
+        ["One of the first nine chats"] = "Один из первых девяти чатов",
         ["Enter a strong password"] = "Введите надёжный пароль",
         ["Export"] = "Экспорт",
         ["Export archive backup"] = "Экспорт резервной копии архива",

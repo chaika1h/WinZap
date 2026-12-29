@@ -1358,6 +1358,7 @@ internal static partial class Strings
         ["Archive is already up to date — no new messages to restore."] = "Arşiv zaten güncel — geri yüklenecek yeni mesaj yok.",
         ["Backup operation failed."] = "Yedekleme işlemi başarısız oldu.",
         ["Backup password"] = "Yedek parolası",
+        ["One of the first nine chats"] = "İlk dokuz sohbetten biri",
         ["Enter a strong password"] = "Güçlü bir parola girin",
         ["Export"] = "Dışa aktar",
         ["Export archive backup"] = "Arşiv yedeğini dışa aktar",

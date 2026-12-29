@@ -91,6 +91,7 @@ WinZap links to your phone as WhatsApp Web does, and then works as a Windows app
 | `Ctrl+N` | New chat |
 | `Ctrl+F` | Search the open chat |
 | `Ctrl+Tab`, `Ctrl+Shift+Tab` | Next chat, previous chat |
+| `Ctrl+1` to `Ctrl+9` | One of the first nine chats |
 | `Ctrl+Shift+U` | Mark the open chat read or unread |
 | `Ctrl+Shift+P` | Pin or unpin the open chat |
 | `Ctrl+B`, `Ctrl+I` | Bold, italic |

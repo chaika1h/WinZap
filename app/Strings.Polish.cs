@@ -1342,6 +1342,7 @@ internal static partial class Strings
         ["Archive is already up to date — no new messages to restore."] = "Archiwum jest już aktualne: nie ma nowych wiadomości do przywrócenia.",
         ["Backup operation failed."] = "Nie udało się wykonać kopii zapasowej.",
         ["Backup password"] = "Hasło kopii zapasowej",
+        ["One of the first nine chats"] = "Jeden z pierwszych dziewięciu czatów",
         ["Enter a strong password"] = "Wpisz silne hasło",
         ["Export"] = "Eksportuj",
         ["Export archive backup"] = "Eksportuj kopię zapasową archiwum",

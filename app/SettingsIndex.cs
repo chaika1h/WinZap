@@ -173,6 +173,7 @@ internal static class SettingsIndex
                 new("k-new", Strings.T("New chat")),
                 new("k-next", Strings.T("Next chat")),
                 new("k-before", Strings.T("Previous chat")),
+                new("k-nth", Strings.T("One of the first nine chats")),
                 new("k-close", Strings.T("Close what's open")),
                 new("k-lock", Strings.T("Lock WinZap")),
                 new("k-larger", Strings.T("Larger")),

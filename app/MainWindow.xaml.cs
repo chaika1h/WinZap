@@ -1197,6 +1197,12 @@ public sealed partial class MainWindow : Window
         });
         Bind(VirtualKey.Tab, VirtualKeyModifiers.Control, () => StepChat(+1));
         Bind(VirtualKey.Tab, VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift, () => StepChat(-1));
+        for (int nth = 0; nth < 9; nth++)
+        {
+            int at = nth;
+            Bind(VirtualKey.Number1 + at, VirtualKeyModifiers.Control, () => OpenNthChat(at));
+            Bind(VirtualKey.NumberPad1 + at, VirtualKeyModifiers.Control, () => OpenNthChat(at));
+        }
         Bind(VirtualKey.U, VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift, () =>
         {
             if (_open is { } chat)
@@ -1218,6 +1224,16 @@ public sealed partial class MainWindow : Window
                 _ = ShowScheduleMessageDialogAsync(chat);
             }
         });
+    }
+
+    /// <summary>One of the first chats, counted as the list has them on
+    /// screen; from another section, as it had them last.</summary>
+    private void OpenNthChat(int nth)
+    {
+        if (ChatView.Visibility == Visibility.Visible && nth < Chats.Count && SearchQuery.Length == 0)
+        {
+            OpenChatById(Chats[nth].Id, Chats[nth].Name);
+        }
     }
 
     private void StepChat(int delta)

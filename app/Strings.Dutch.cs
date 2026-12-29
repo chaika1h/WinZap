@@ -1342,6 +1342,7 @@ internal static partial class Strings
         ["Archive is already up to date — no new messages to restore."] = "Het archief is al bijgewerkt: er zijn geen nieuwe berichten om terug te zetten.",
         ["Backup operation failed."] = "Back-up mislukt.",
         ["Backup password"] = "Wachtwoord van de back-up",
+        ["One of the first nine chats"] = "Een van de eerste negen chats",
         ["Enter a strong password"] = "Voer een sterk wachtwoord in",
         ["Export"] = "Exporteren",
         ["Export archive backup"] = "Back-up van het archief exporteren",

@@ -1342,6 +1342,7 @@ internal static partial class Strings
         ["Archive is already up to date — no new messages to restore."] = "Arsip sudah terbaru: tidak ada pesan baru untuk dipulihkan.",
         ["Backup operation failed."] = "Pencadangan gagal.",
         ["Backup password"] = "Kata sandi cadangan",
+        ["One of the first nine chats"] = "Salah satu dari sembilan chat pertama",
         ["Enter a strong password"] = "Masukkan kata sandi yang kuat",
         ["Export"] = "Ekspor",
         ["Export archive backup"] = "Ekspor cadangan arsip",

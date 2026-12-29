@@ -229,6 +229,7 @@ public sealed partial class MainWindow
             page.Shortcut("k-new", "Ctrl", "N"),
             page.Shortcut("k-next", "Ctrl", "Tab"),
             page.Shortcut("k-before", "Ctrl", "Shift", "Tab"),
+            page.Shortcut("k-nth", "Ctrl", "1–9"),
             page.Shortcut("k-close", "Esc"),
             page.Shortcut("k-lock", "Ctrl", "Alt", "L"),
             page.Shortcut("k-larger", "Ctrl", "+"),
