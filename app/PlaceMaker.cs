@@ -155,11 +155,9 @@ internal sealed class PlaceMaker : IDisposable
             Background = Theme.Brush("SubtleFillColorSecondaryBrush"),
             Child = FluentIcons.Make(FluentIcons.Location, 20, Theme.Brush("AccentTextFillColorPrimaryBrush")),
         };
-        // One is enough.
-        pin.Visibility = settings.MapPictures ? Visibility.Collapsed : Visibility.Visible;
         _where = InfoPieces.Words("", 14.5);
         _near = InfoPieces.Words("", 12.5, second: true);
-        var look = new HyperlinkButton { Content = Strings.T("See it on the map"), Padding = new Thickness(0, 1, 0, 1), FontSize = 13 };
+        var look = new HyperlinkButton { Content = Strings.T("See it on the map"), Padding = new Thickness(0, 1, 0, 1), BorderThickness = new Thickness(0), FontSize = 13 };
         look.Click += (_, _) =>
         {
             if (Spot is { } spot)
@@ -170,7 +168,9 @@ internal sealed class PlaceMaker : IDisposable
         var other = new Button { Content = Strings.T("Change"), Height = 32 };
         Cursors.Hand(other);
         other.Click += (_, _) => LetGo();
-        Grid card = InfoPieces.Columns(12, (pin, false), (new StackPanel { Children = { _where, _near, look } }, true), (other, false));
+        var said = new StackPanel { Children = { _where, _near, look } };
+        // One pin is enough: the map has it, and leaves no room for another.
+        Grid card = settings.MapPictures ? InfoPieces.Columns(12, (said, true), (other, false)) : InfoPieces.Columns(12, (pin, false), (said, true), (other, false));
         card.Padding = new Thickness(12);
         card.CornerRadius = new CornerRadius(8);
         card.BorderThickness = new Thickness(1);
