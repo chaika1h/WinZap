@@ -318,7 +318,8 @@ internal static unsafe class Engine
         string? sender = null,
         long? fromTs = null,
         long? toTs = null,
-        bool locked = false)
+        bool locked = false,
+        string? only = null)
     {
         var obj = new JsonObject
         {
@@ -335,6 +336,7 @@ internal static unsafe class Engine
         if (!string.IsNullOrEmpty(sender)) obj["sender"] = sender;
         if (fromTs is long f) obj["from_ts"] = f;
         if (toTs is long t) obj["to_ts"] = t;
+        if (!string.IsNullOrEmpty(only)) obj["only"] = only;
         Send(obj);
     }
 

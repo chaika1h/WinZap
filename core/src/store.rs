@@ -175,11 +175,32 @@ pub struct SearchFilter<'a> {
     pub to_ts: Option<i64>,
     /// Include locked chats in cross-chat search (when Locked chats is open).
     pub locked: bool,
+    /// Only messages with this in them.
+    pub only: Option<Only>,
+    /// Which those are, for each search to keep to: [`Store::rows_with`] as a
+    /// JSON array.
+    pub among: Option<&'a str>,
+}
+
+/// What a search in a chat may be for by itself, whatever words are with it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Only {
+    Starred,
+    /// Bank account numbers, also those in photos.
+    Iban,
+    /// A place, or a link to one on a map.
+    Location,
+    /// E-mail addresses, also those in photos.
+    Email,
+    /// Somebody mentions us.
+    Mentions,
 }
 
 impl SearchFilter<'_> {
     pub fn is_active(&self) -> bool {
         self.kind.is_some()
+            || self.only.is_some()
             || self.sender.is_some()
             || self.from_ts.is_some()
             || self.to_ts.is_some()
@@ -192,6 +213,7 @@ impl SearchFilter<'_> {
             from_ts: self.from_ts,
             to_ts: self.to_ts,
             locked: self.locked,
+            only: self.only,
         }
     }
 }
@@ -204,6 +226,7 @@ pub struct OwnedSearchFilter {
     pub from_ts: Option<i64>,
     pub to_ts: Option<i64>,
     pub locked: bool,
+    pub only: Option<Only>,
 }
 
 impl OwnedSearchFilter {
@@ -214,9 +237,25 @@ impl OwnedSearchFilter {
             from_ts: self.from_ts,
             to_ts: self.to_ts,
             locked: self.locked,
+            only: self.only,
+            among: None,
         }
     }
 }
+
+/// How a link to a place on a map is written.
+const MAP_LINKS: [&str; 10] = [
+    "maps.app.goo.gl",
+    "goo.gl/maps",
+    "google.com/maps",
+    "maps.google.",
+    "maps.apple.com",
+    "yandex.com/maps",
+    "yandex.com.tr/harita",
+    "yandex.ru/maps",
+    "openstreetmap.org",
+    "waze.com/ul",
+];
 
 fn has_url(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
@@ -932,6 +971,15 @@ fn picture_words(read: &str) -> String {
     let says = |line: &&str| line.chars().filter(|one| one.is_alphanumeric()).count() >= 3;
     let words = lines.filter(says).collect::<Vec<_>>().join("\n");
     words.chars().take(PICTURE_TEXT).collect()
+}
+
+/// What an IBAN may be in, for a search index: few texts have three letters
+/// any of them begins with.
+fn may_have_an_iban(columns: &str) -> String {
+    let begins: Vec<String> = crate::iban::beginnings()
+        .map(|three| format!("\"{three}\""))
+        .collect();
+    format!("{{{columns}}} : ({})", begins.join(" OR "))
 }
 
 /// The line of a message its first IBAN is in, with that word before it where
@@ -5581,7 +5629,10 @@ impl Store {
             )))
         };
         let mut found = Vec::new();
-        if everywhere && let Some(kinds) = filter.kind.and_then(kinds_of) {
+        if everywhere
+            && filter.among.is_none()
+            && let Some(kinds) = filter.kind.and_then(kinds_of)
+        {
             // Few letters among one kind in all chats: the index has the
             // newest of it, and only those are read, one by one from the
             // newest. An archive has few documents among all it has.
@@ -5619,6 +5670,7 @@ impl Store {
             "{columns} FROM {from}
                AND m.ts BETWEEN ?2 AND ?3
                AND {found_by_words}
+               AND (?7 IS NULL OR m.rowid IN (SELECT value FROM json_each(?7)))
                AND {readable}
                AND (?6 OR ?1 IS NOT NULL OR m.chat NOT IN (SELECT id FROM chats WHERE locked = 1))
              ORDER BY m.ts DESC, m.rowid DESC"
@@ -5629,7 +5681,8 @@ impl Store {
             until,
             asked,
             mentioning,
-            filter.locked
+            filter.locked,
+            filter.among
         ])?;
         let looks_at = if everywhere {
             SHORT_LOOKS_AT
@@ -5699,11 +5752,6 @@ impl Store {
         if self.index_behind() {
             return Ok(Vec::new());
         }
-        // Few messages have three letters any of them begins with: those are
-        // looked at.
-        let begins: Vec<String> = crate::iban::beginnings()
-            .map(|three| format!("\"{three}\""))
-            .collect();
         let mut statement = self.db.prepare(
             "SELECT m.chat, m.id, m.ts, m.from_me, m.sender, m.kind, m.text, m.caption, m.rowid
              FROM messages m
@@ -5714,17 +5762,19 @@ impl Store {
                AND (?2 IS NULL OR m.chat = ?2)
                AND m.ts BETWEEN ?3 AND ?4
                AND (?5 OR ?2 IS NOT NULL OR m.chat NOT IN (SELECT id FROM chats WHERE locked = 1))
+               AND (?6 IS NULL OR m.rowid IN (SELECT value FROM json_each(?6)))
              ORDER BY m.ts DESC, m.rowid DESC",
         )?;
         let mut status = self
             .db
             .prepare("SELECT status FROM messages WHERE rowid = ?1")?;
         let mut rows = statement.query(params![
-            format!("{{text caption}} : ({})", begins.join(" OR ")),
+            may_have_an_iban("text caption"),
             chat,
             filter.from_ts.unwrap_or(i64::MIN),
             filter.to_ts.unwrap_or(i64::MAX),
             filter.locked,
+            filter.among,
         ])?;
         let mut found = Vec::new();
         while found.len() < limit
@@ -5757,6 +5807,165 @@ impl Store {
             }
         }
         Ok(found)
+    }
+
+    /// The messages (their rows) with `only` in them, in a chat or in all of
+    /// them: those that can't be listed may be among them.
+    pub fn rows_with(
+        &self,
+        only: Only,
+        chat: Option<&str>,
+        is_us: impl Fn(&str) -> bool,
+    ) -> Result<Vec<i64>> {
+        // A card's text isn't what somebody wrote: a contact's, a poll's.
+        const WRITTEN: &str = "kind NOT IN ('contact', 'poll', 'location')
+               AND (?1 IS NULL OR chat = ?1)";
+        let rows = |sql: &str, asked: &[&dyn rusqlite::ToSql]| -> Result<Vec<i64>> {
+            let mut statement = self.db.prepare(sql)?;
+            let rows = statement.query_map(asked, |row| row.get(0))?;
+            Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+        };
+        // Those of some messages, and of some photos' texts, that have one.
+        let checked = |sql: &str, asked: &[&dyn rusqlite::ToSql]| -> Result<Vec<i64>> {
+            let mut statement = self.db.prepare(sql)?;
+            let mut each = statement.query(asked)?;
+            let mut found = Vec::new();
+            while let Some(row) = each.next()? {
+                let (text, caption) = (row.get_ref(1)?.as_str()?, row.get_ref(2)?.as_str()?);
+                if [text, caption]
+                    .iter()
+                    .any(|text| !crate::things::things_in(text, only).is_empty())
+                {
+                    found.push(row.get(0)?);
+                }
+            }
+            Ok(found)
+        };
+        match only {
+            Only::Starred => rows(
+                "SELECT rowid FROM messages INDEXED BY messages_starred
+                 WHERE starred = 1 AND (?1 IS NULL OR chat = ?1)",
+                &[&chat],
+            ),
+            Only::Mentions => {
+                // From the index alone, whatever the chat.
+                let mut statement = self.db.prepare(
+                    "SELECT mentions, rowid FROM messages INDEXED BY messages_mentions
+                     WHERE mentions <> ''",
+                )?;
+                let mut each = statement.query([])?;
+                let mut found = Vec::new();
+                while let Some(row) = each.next()? {
+                    if row.get_ref(0)?.as_str()?.split_whitespace().any(&is_us) {
+                        found.push(row.get(1)?);
+                    }
+                }
+                Ok(found)
+            }
+            Only::Location => {
+                let mut found = rows(
+                    "SELECT rowid FROM messages INDEXED BY messages_by_kind
+                     WHERE kind = 'location' AND (?1 IS NULL OR chat = ?1)",
+                    &[&chat],
+                )?;
+                if !self.index_behind() {
+                    let links = MAP_LINKS.map(|link| format!("\"{link}\"")).join(" OR ");
+                    found.extend(rows(
+                        &format!(
+                            "SELECT rowid FROM messages WHERE {WRITTEN} AND rowid IN
+                                 (SELECT rowid FROM messages_fts WHERE messages_fts MATCH ?2)"
+                        ),
+                        &[&chat, &format!("{{text caption}} : ({links})")],
+                    )?);
+                }
+                Ok(found)
+            }
+            Only::Iban => {
+                let mut found = if self.index_behind() {
+                    checked(
+                        &format!("SELECT rowid, text, caption FROM messages WHERE {WRITTEN}"),
+                        &[&chat],
+                    )?
+                } else {
+                    checked(
+                        &format!(
+                            "SELECT rowid, text, caption FROM messages WHERE {WRITTEN} AND rowid IN
+                                 (SELECT rowid FROM messages_fts WHERE messages_fts MATCH ?2)"
+                        ),
+                        &[&chat, &may_have_an_iban("text caption")],
+                    )?
+                };
+                found.extend(checked(
+                    "SELECT m.rowid, p.text, ''
+                     FROM picture_texts p JOIN messages m ON m.chat = p.chat AND m.id = p.id
+                     WHERE (?1 IS NULL OR p.chat = ?1) AND p.row IN
+                         (SELECT rowid FROM picture_texts_fts WHERE picture_texts_fts MATCH ?2)",
+                    &[&chat, &may_have_an_iban("text run")],
+                )?);
+                Ok(found)
+            }
+            Only::Email => {
+                let mut found = checked(
+                    &format!(
+                        "SELECT rowid, text, caption FROM messages
+                         WHERE {WRITTEN} AND (instr(text, '@') OR instr(caption, '@'))"
+                    ),
+                    &[&chat],
+                )?;
+                found.extend(checked(
+                    "SELECT m.rowid, p.text, ''
+                     FROM picture_texts p JOIN messages m ON m.chat = p.chat AND m.id = p.id
+                     WHERE (?1 IS NULL OR p.chat = ?1) AND instr(p.text, '@')",
+                    &[&chat],
+                )?);
+                Ok(found)
+            }
+        }
+    }
+
+    /// The IBANs or addresses in each of these messages, and what else it
+    /// says; whether they are in its photo, and not in its words.
+    pub fn things_of(
+        &self,
+        found: &[(&str, &str)],
+        only: Only,
+    ) -> Result<Vec<(crate::things::Things, bool)>> {
+        let mut written = self
+            .db
+            .prepare("SELECT text, caption FROM messages WHERE chat = ?1 AND id = ?2")?;
+        let mut in_photo = self.db.prepare(
+            "SELECT text FROM picture_texts
+             WHERE chat = ?1 AND id = ?2 AND text IS NOT NULL",
+        )?;
+        let mut all = Vec::with_capacity(found.len());
+        for (chat, id) in found {
+            let (text, caption): (String, String) = written
+                .query_row([chat, id], |row| Ok((row.get(0)?, row.get(1)?)))
+                .optional()?
+                .unwrap_or_default();
+            let mut things = crate::things::Things::of(&text, only);
+            if things.list.is_empty() {
+                things = crate::things::Things::of(&caption, only);
+            }
+            let photo: Option<String> = if things.list.is_empty() {
+                in_photo
+                    .query_row([chat, id], |row| row.get(0))
+                    .optional()?
+            } else {
+                None
+            };
+            let Some(photo) = photo else {
+                all.push((things, false));
+                continue;
+            };
+            let mut things = crate::things::Things::of(&photo, only);
+            if !caption.trim().is_empty() {
+                things.rest = crate::things::Things::of(&caption, only).rest;
+            }
+            let there = !things.list.is_empty();
+            all.push((things, there));
+        }
+        Ok(all)
     }
 
     /// The newest photos that weren't read yet: chat, id and file.
@@ -5823,6 +6032,7 @@ impl Store {
                AND (?2 IS NULL OR p.chat = ?2)
                AND p.ts BETWEEN ?3 AND ?4
                AND (?5 OR ?2 IS NOT NULL OR p.chat NOT IN (SELECT id FROM chats WHERE locked = 1))
+               AND (?6 IS NULL OR m.rowid IN (SELECT value FROM json_each(?6)))
              ORDER BY p.ts DESC, p.row DESC",
         )?;
         let mut rows = statement.query(params![
@@ -5831,6 +6041,7 @@ impl Store {
             filter.from_ts.unwrap_or(i64::MIN),
             filter.to_ts.unwrap_or(i64::MAX),
             filter.locked,
+            filter.among,
         ])?;
         let mut found = Vec::new();
         while found.len() < limit
@@ -5884,12 +6095,16 @@ impl Store {
             Some("video" | "media") => Some("ptv"),
             Some(_) => return Ok(Vec::new()),
         };
+        if matches!(filter.only, Some(Only::Iban | Only::Email | Only::Location)) {
+            return Ok(Vec::new());
+        }
         let mut statement = self.db.prepare(
             "SELECT ts, from_me, sender, status, kind FROM messages
              WHERE chat = ?1 AND id = ?2 AND kind IN ('audio', 'ptv')
                AND (?5 IS NULL OR kind = ?5) AND chat <> 'status@broadcast'
                AND (?3 IS NULL OR ts >= ?3) AND (?4 IS NULL OR ts <= ?4)
-               AND (?6 OR ?7 IS NOT NULL OR chat NOT IN (SELECT id FROM chats WHERE locked = 1))",
+               AND (?6 OR ?7 IS NOT NULL OR chat NOT IN (SELECT id FROM chats WHERE locked = 1))
+               AND (?8 IS NULL OR rowid IN (SELECT value FROM json_each(?8)))",
         )?;
         let mut found = Vec::new();
         for (voice_chat, id) in voices {
@@ -5905,7 +6120,8 @@ impl Store {
                         filter.to_ts,
                         only,
                         filter.locked,
-                        chat
+                        chat,
+                        filter.among
                     ],
                     |row| {
                         Ok((
@@ -6675,6 +6891,141 @@ mod tests {
         assert_eq!(slips("iban"), ["IBAN TR330006100519786457841326"]);
         assert_eq!(slips("TR330006").len(), 1);
         assert_eq!(slips("1234567890"), ["1234567890"]);
+    }
+
+    #[test]
+    fn a_search_is_for_one_thing_alone() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let (one, other) = ("1@g.us", "2@g.us");
+        let number = "TR33 0006 1005 1978 6457 8413 26";
+        for (chat, id, ts, text) in [
+            (one, "number", 10, format!("Kira için\n{number}")),
+            (
+                one,
+                "mail",
+                20,
+                "Dekontu ali@ornek.example adresine at".into(),
+            ),
+            (one, "at", 30, "@905551112233 hesap ne oldu".into()),
+            (
+                one,
+                "map",
+                40,
+                "https://maps.app.goo.gl/AbC123 kapısı".into(),
+            ),
+            (one, "plain", 50, "harita bende".into()),
+            (
+                other,
+                "far",
+                60,
+                format!("harita {number} veli@ornek.example"),
+            ),
+        ] {
+            store.add_message(&message(chat, id, ts, &text)).unwrap();
+        }
+        let us = Message {
+            mentions: vec!["777@lid".into()],
+            ..message(one, "us", 70, "@777 haritayı getir")
+        };
+        store.add_message(&us).unwrap();
+        let place = Message {
+            kind: "location".into(),
+            caption: "Kuzey durağı\nGöl Caddesi 12".into(),
+            file_name: "41.01,28.97".into(),
+            ..message(one, "place", 80, "")
+        };
+        store.add_message(&place).unwrap();
+        let card = Message {
+            kind: "contact".into(),
+            caption: format!("BEGIN:VCARD\nEMAIL:ali@ornek.example\nNOTE:{number}"),
+            ..message(one, "card", 90, "Ali")
+        };
+        store.add_message(&card).unwrap();
+        for (id, ts, caption, read) in [
+            ("slip", 100, "", "ALICI\nTR33 OOO6 1005 1978\n6457 8413 26"),
+            ("flyer", 110, "afiş", "Bilgi: kulup@ornek.example"),
+        ] {
+            let photo = Message {
+                caption: caption.into(),
+                ..photo(one, id, ts, "/m/a.jpg")
+            };
+            store.add_message(&photo).unwrap();
+            store.set_picture_text(one, id, read).unwrap();
+        }
+        store.set_starred(one, "plain", true).unwrap();
+        store.set_starred(other, "far", true).unwrap();
+
+        let found = |only, query: &str, chat: Option<&str>, kind: Option<&str>| {
+            let rows = store.rows_with(only, chat, |id| id == "777@lid").unwrap();
+            let among = serde_json::to_string(&rows).unwrap();
+            let filter = SearchFilter {
+                only: Some(only),
+                among: Some(&among),
+                kind,
+                ..SearchFilter::default()
+            };
+            let named = |text: &str, _: &[String]| text.to_owned();
+            let words = store.search_filtered(query, chat, filter, 20, named);
+            let photos = store.pictures_saying(query, chat, filter, 20);
+            let all = words.unwrap().into_iter().chain(photos.unwrap());
+            all.map(|hit| hit.1).collect::<Vec<_>>()
+        };
+        let here = Some(one);
+        for behind in [false, true] {
+            if behind {
+                store.let_index_wait().unwrap();
+            }
+            assert_eq!(found(Only::Starred, "", here, None), ["plain"]);
+            assert_eq!(found(Only::Starred, "", None, None), ["far", "plain"]);
+            assert_eq!(found(Only::Iban, "", here, None), ["slip", "number"]);
+            assert_eq!(found(Only::Iban, "kira", here, None), ["number"]);
+            assert_eq!(found(Only::Iban, "alıcı", here, None), ["slip"]);
+            assert_eq!(found(Only::Iban, "", here, Some("media")), ["slip"]);
+            assert_eq!(found(Only::Email, "", here, None), ["flyer", "mail"]);
+            assert_eq!(found(Only::Email, "afis", here, None), ["flyer"]);
+            assert_eq!(found(Only::Email, "harita", here, None), [""; 0]);
+            assert_eq!(found(Only::Mentions, "", here, None), ["us"]);
+            assert_eq!(found(Only::Mentions, "", Some(other), None), [""; 0]);
+            // The index has the links.
+            let links: &[&str] = if behind {
+                &["place"]
+            } else {
+                &["place", "map"]
+            };
+            assert_eq!(found(Only::Location, "", here, None), links);
+            assert_eq!(found(Only::Location, "kuzey", here, None), ["place"]);
+        }
+
+        let places = [(one, "slip"), (one, "number"), (one, "plain")];
+        let things = store.things_of(&places, Only::Iban).unwrap();
+        let says = |at: usize| (things[at].0.rest.as_str(), things[at].1);
+        assert_eq!(things[0].0.list, ["TR330006100519786457841326"]);
+        assert_eq!(things[0].0.list, things[1].0.list);
+        assert_eq!((says(0), says(1)), (("ALICI", true), ("Kira için", false)));
+        assert!(things[2].0.list.is_empty());
+        let things = store.things_of(&[(one, "flyer")], Only::Email).unwrap();
+        assert_eq!(things[0].0.list, ["kulup@ornek.example"]);
+        assert_eq!((things[0].0.rest.as_str(), things[0].1), ("afiş", true));
+
+        // A voice message has a star, and none of the others.
+        let voice = Message {
+            kind: "audio".into(),
+            starred: true,
+            ..message(one, "voice", 120, "")
+        };
+        store.add_message(&voice).unwrap();
+        let spoken = [(one.to_owned(), "voice".to_owned())];
+        for (only, much) in [(Only::Starred, 1), (Only::Mentions, 0), (Only::Iban, 0)] {
+            let rows = store.rows_with(only, here, |_| true).unwrap();
+            let among = serde_json::to_string(&rows).unwrap();
+            let filter = SearchFilter {
+                only: Some(only),
+                among: Some(&among),
+                ..SearchFilter::default()
+            };
+            let found = store.voice_messages(&spoken, here, filter).unwrap();
+            assert_eq!(found.len(), much, "{only:?}");
+        }
     }
 
     #[test]

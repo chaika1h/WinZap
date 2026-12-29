@@ -1,6 +1,7 @@
 //! Searching the archive, in one chat or all of them.
 
 use super::*;
+use crate::store::Only;
 
 /// A message a search found.
 #[derive(Debug, Serialize)]
@@ -19,7 +20,8 @@ pub(super) struct SearchHit {
     /// A voice message or a round video found by its transcript: the app
     /// has the text.
     pub spoken: bool,
-    /// A photo found by what is written in it, which `text` has a line of.
+    /// A photo found by what is written in it, which `text` has a line of
+    /// (or `things`, which are in it).
     pub in_photo: bool,
     /// The rest only of a search in one chat, whose rows show more. Whose it
     /// is, by id; empty for ours, and in a direct chat.
@@ -29,6 +31,10 @@ pub(super) struct SearchHit {
     pub duration: u32,
     pub file_name: String,
     pub file_size: u64,
+    /// The IBANs or e-mail addresses in it, when those were searched for.
+    pub things: Vec<String>,
+    /// What else it says then.
+    pub rest: String,
 }
 
 /// A photo that wasn't read yet.
@@ -100,26 +106,7 @@ impl Engine {
                     .clone()
             })
         };
-        let found = match self
-            .store
-            .search_filtered(query, chat, filter, limit as usize, named)
-            .and_then(|found| {
-                let limit = limit as usize;
-                let spoken = self.store.voice_messages(spoken, chat, filter)?;
-                let ibans = if crate::iban::is_asked_for(query) {
-                    self.store.messages_with_ibans(chat, filter, limit)?
-                } else {
-                    Vec::new()
-                };
-                let photos = self.store.pictures_saying(query, chat, filter, limit)?;
-                let ways = [
-                    (spoken, By::Voice),
-                    (ibans, By::Words),
-                    (found, By::Words),
-                    (photos, By::Photo),
-                ];
-                Ok(newest_of(ways, limit))
-            }) {
+        let found = match self.find(query, chat, limit as usize, spoken, filter, named) {
             Ok(found) => found,
             Err(error) => {
                 // Answered all the same: the app waits for it before it
@@ -137,6 +124,16 @@ impl Engine {
             .found_facts(&places)
             .unwrap_or_default()
             .into_iter();
+        // Only the search in one chat shows them by themselves.
+        let only = filter
+            .only
+            .filter(|only| matches!(only, Only::Iban | Only::Email))
+            .or(crate::iban::is_asked_for(query).then_some(Only::Iban))
+            .filter(|_| chat.is_some());
+        let mut things = only
+            .and_then(|only| self.store.things_of(&places, only).ok())
+            .unwrap_or_default()
+            .into_iter();
         // A few chats and people have most of what is found: each name
         // looked up once.
         let mut chats = HashMap::<String, String>::new();
@@ -145,6 +142,7 @@ impl Engine {
             .into_iter()
             .map(|((chat, id, ts, from_me, sender, text, status), by)| {
                 let (kind, duration, file_name, file_size) = facts.next().unwrap_or_default();
+                let (things, they_are) = things.next().unwrap_or_default();
                 SearchHit {
                     chat_name: chats
                         .entry(chat.clone())
@@ -168,11 +166,13 @@ impl Engine {
                     from_me,
                     status,
                     spoken: by == By::Voice,
-                    in_photo: by == By::Photo,
+                    in_photo: they_are || (by == By::Photo && things.list.is_empty()),
                     kind,
                     duration,
                     file_name,
                     file_size,
+                    things: things.list,
+                    rest: things.rest,
                 }
             })
             .collect();
@@ -198,9 +198,49 @@ impl Engine {
             kind: filter.kind,
             sender: filter.sender,
             from_ts: filter.from_ts,
+            only: filter.only,
             hits,
             common,
         });
+    }
+
+    /// The messages found in every way there is, newest first.
+    fn find(
+        &self,
+        query: &str,
+        chat: Option<&str>,
+        limit: usize,
+        spoken: &[(String, String)],
+        filter: crate::store::SearchFilter<'_>,
+        named: impl Fn(&str, &[String]) -> String,
+    ) -> anyhow::Result<Vec<(crate::store::Found, By)>> {
+        let store = &self.store;
+        let among = match filter.only {
+            Some(only) => {
+                let rows = store.rows_with(only, chat, |id| self.is_me(id))?;
+                Some(serde_json::to_string(&rows)?)
+            }
+            None => None,
+        };
+        let filter = crate::store::SearchFilter {
+            among: among.as_deref(),
+            ..filter
+        };
+        let found = store.search_filtered(query, chat, filter, limit, named)?;
+        let spoken = store.voice_messages(spoken, chat, filter)?;
+        let ibans = if crate::iban::is_asked_for(query) {
+            store.messages_with_ibans(chat, filter, limit)?
+        } else {
+            Vec::new()
+        };
+        let photos = store.pictures_saying(query, chat, filter, limit)?;
+        let ways = [
+            (spoken, By::Voice),
+            (ibans, By::Words),
+            (found, By::Words),
+            (photos, By::Photo),
+        ];
+        Ok(newest_of(ways, limit))
     }
 
     /// Photos for the app to read what is written in them.

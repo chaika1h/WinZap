@@ -94,20 +94,38 @@ const COUNTRIES: [(&str, usize); 88] = [
     ("XK", 20),
 ];
 
+/// How many digits there are in any of them, at least.
+const FEWEST_DIGITS: usize = 8;
+
 /// Every IBAN in a text, once each and in one piece, however it is written
 /// there: in groups, with hyphens, over two lines, or with a zero and a one
 /// read as the letters they look like.
 pub fn ibans_in(text: &str) -> Vec<String> {
-    let letters: Vec<char> = text.chars().collect();
     let mut found: Vec<String> = Vec::new();
+    for (iban, _) in each_in(text) {
+        if !found.contains(&iban) {
+            found.push(iban);
+        }
+    }
+    found
+}
+
+/// Every one of them, with where in the text it is written.
+pub fn each_in(text: &str) -> Vec<(String, std::ops::Range<usize>)> {
+    // Half of the shortest one: hardly any text has as many.
+    let digits = text.bytes().filter(u8::is_ascii_digit).take(FEWEST_DIGITS);
+    if digits.count() < FEWEST_DIGITS {
+        return Vec::new();
+    }
+    let letters: Vec<char> = text.chars().collect();
+    let byte = |at: usize| letters[..at].iter().map(|letter| letter.len_utf8()).sum();
+    let mut found = Vec::new();
     let mut at = 0;
     while at + 1 < letters.len() {
         let begins = at == 0 || !letters[at - 1].is_alphanumeric();
         match begins.then(|| iban_at(&letters[at..])).flatten() {
             Some((iban, length)) => {
-                if !found.contains(&iban) {
-                    found.push(iban);
-                }
+                found.push((iban, byte(at)..byte(at + length)));
                 at += length;
             }
             None => at += 1,
@@ -246,5 +264,7 @@ mod tests {
     #[test]
     fn the_countries_are_in_order() {
         assert!(COUNTRIES.is_sorted());
+        let shortest = COUNTRIES.iter().map(|(_, long)| *long).min().unwrap();
+        assert_eq!(FEWEST_DIGITS, shortest.div_ceil(2));
     }
 }

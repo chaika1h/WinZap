@@ -248,15 +248,22 @@ internal sealed class Chip
     private readonly Border _soft;
     private readonly Border _ground;
     private readonly TextBlock _words;
+    private readonly Microsoft.UI.Xaml.Shapes.Path? _icon;
 
     public Button View { get; }
 
+    /// <param name="icon">Before the word, one of <see cref="FluentIcons"/>, in its colour.</param>
+    public Chip(string name, string icon, Action click)
+        : this(name, click, FluentIcons.Make(icon, 16, 20, Theme.Brush("TextFillColorSecondaryBrush"), out Microsoft.UI.Xaml.Shapes.Path shape), 6) =>
+        _icon = shape;
+
     /// <param name="mark">Before the word: the colour it stands for.</param>
-    public Chip(string name, Action click, FrameworkElement? mark = null)
+    /// <param name="apart">Between the two.</param>
+    public Chip(string name, Action click, FrameworkElement? mark = null, double apart = 8)
     {
         _name = name;
         _words = InfoPieces.Words(name, 13, second: true);
-        var inside = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(mark is null ? 12 : 8, 0, 12, 0) };
+        var inside = new StackPanel { Orientation = Orientation.Horizontal, Spacing = apart, Margin = new Thickness(mark is null ? 12 : 8, 0, 12, 0) };
         if (mark is not null)
         {
             inside.Children.Add(mark);
@@ -292,6 +299,10 @@ internal sealed class Chip
         bool same = On == on;
         On = on;
         _words.Foreground = Theme.Brush(on ? "AccentTextFillColorPrimaryBrush" : "TextFillColorSecondaryBrush");
+        if (_icon is not null)
+        {
+            _icon.Fill = _words.Foreground;
+        }
         _ground.BorderBrush = on ? Theme.Brush("AccentFillColorDefaultBrush") : PanelSearch.Line;
         AutomationProperties.SetName(View, on ? $"{_name}, {Strings.T("Selected")}" : _name);
         double soft = on ? 0.16 : 0;

@@ -11,11 +11,13 @@ using Windows.System;
 namespace WinZap;
 
 /// <summary>
-/// "Search messages", beside the chat: a box with the filters in it (whose,
-/// and since when), the kinds of messages under it, and what was found,
-/// month by month, each with who wrote it, the words around the match and
-/// its picture; photos and videos alone are a wall of them. With nothing
-/// searched for there is what was last, and a calendar to go to a day by.
+/// "Search messages", beside the chat: a box with the filters in it (since
+/// when, whose, and one thing alone: an IBAN, a place, a star), the kinds of
+/// messages under it, and what was found, month by month, each with who wrote
+/// it, the words around the match and its picture; photos and videos alone are
+/// a wall of them, and a number or an address stands by itself, to be copied.
+/// With nothing searched for there are those things, what was searched for
+/// last, and a calendar to go to a day by.
 /// The arrow keys and Enter go through what was found, the chat with them.
 /// </summary>
 public sealed partial class MainWindow
@@ -37,14 +39,29 @@ public sealed partial class MainWindow
     private static readonly (int Days, string Name)[] FindTimes =
         [(0, "Always"), (7, "Last 7 days"), (30, "Last 30 days"), (365, "Last year")];
 
+    /// <summary>What can be searched for by itself.</summary>
+    private static readonly (string Only, string Name, string Icon)[] FindThings =
+    [
+        ("starred", "Starred", FluentIcons.Star),
+        ("iban", "IBAN", FluentIcons.Bank),
+        ("location", "Location", FluentIcons.Location),
+        ("email", "E-mail", FluentIcons.Mail),
+        (FindMentions, "Mentions you", FluentIcons.Mention),
+    ];
+
+    /// <summary>The one of them that only a group has.</summary>
+    private const string FindMentions = "mentions";
+
     /// <summary>A message found.</summary>
     /// <param name="Spoken">What a voice message or a round video says, when
     /// that is known; null for the others.</param>
     /// <param name="Match">It was found by that, not by its words.</param>
     /// <param name="InPhoto">It was found by what is written in the photo: that is its text.</param>
+    /// <param name="Things">The IBANs or e-mail addresses in it, when those were searched for.</param>
+    /// <param name="Rest">What else it says then.</param>
     private sealed record FindHit(
         string Id, long Ts, bool Mine, string Sender, string Who, string Text, string? Spoken, bool Match,
-        string Kind, int Status, long Duration, string FileName, long FileSize, bool InPhoto)
+        string Kind, int Status, long Duration, string FileName, long FileSize, bool InPhoto, string[] Things, string Rest)
     {
         public bool Pictured => Kind is "image" or "video" or "ptv";
     }
@@ -54,9 +71,10 @@ public sealed partial class MainWindow
     private PanelStrip _findStrip = null!;
     private Button _findFilter = null!;
     private Border _findDot = null!;
-    private StackPanel _findChips = null!;
+    private FlowRow _findChips = null!;
     private Grid _findBody = null!;
     private ScrollViewer _findStart = null!;
+    private readonly List<(string Only, Chip Chip)> _findThings = new();
     private StackPanel _findWords = null!;
     private DayCalendar _findCalendar = null!;
     private Button _findOldest = null!;
@@ -74,6 +92,8 @@ public sealed partial class MainWindow
     private DispatcherTimer _findTimer = null!;
 
     private string _findKind = "";
+    /// <summary>One of <see cref="FindThings"/>, or "".</summary>
+    private string _findOnly = "";
     private string _findSender = "";
     private string _findSenderName = "";
     private int _findDays;
@@ -157,13 +177,15 @@ public sealed partial class MainWindow
         };
         var line = new Border { Height = 1, Background = Theme.Brush("DividerStrokeColorDefaultBrush") };
 
-        _findChips = new StackPanel
+        _findChips = new FlowRow
         {
-            Orientation = Orientation.Horizontal,
-            Spacing = 6,
+            Gap = 6,
+            LineGap = 6,
             Margin = new Thickness(FindSide, 12, FindSide, 0),
             Visibility = Visibility.Collapsed,
         };
+        // One comes from the page under it, over what that turns into.
+        Canvas.SetZIndex(_findChips, 1);
         _findBody = new Grid { Children = { FindStart(), FindFound(), FindNone() } };
 
         var layout = new Grid();
@@ -194,10 +216,13 @@ public sealed partial class MainWindow
         };
     }
 
-    /// <summary>With nothing searched for: the last searches, the calendar,
-    /// and the chat's beginning; all of it scrolls, should the window be low.</summary>
+    /// <summary>With nothing searched for: what can be by itself, the last
+    /// searches, the calendar, and the chat's beginning; all of it scrolls,
+    /// should the window be low.</summary>
     private ScrollViewer FindStart()
     {
+        FlowRow things = FindThingsRow(_findThings, PickFindThing);
+        things.Margin = new Thickness(FindSide, 0, FindSide, 18);
         _findWords = new StackPanel();
         _findCalendar = new DayCalendar(times => AskDayCounts(times), GoToDay)
         {
@@ -221,7 +246,7 @@ public sealed partial class MainWindow
             Content = new StackPanel
             {
                 Padding = new Thickness(0, 14, 0, 14),
-                Children = { _findWords, FindHeading(Strings.T("Go to a date")), _findCalendar.View, _findOldestPart },
+                Children = { things, _findWords, FindHeading(Strings.T("Go to a date")), _findCalendar.View, _findOldestPart },
             },
         };
         return _findStart;
@@ -276,7 +301,7 @@ public sealed partial class MainWindow
         var clear = new Button { Content = Strings.T("Clear filters"), HorizontalAlignment = HorizontalAlignment.Center };
         clear.Click += (_, _) => FilterFind(() =>
         {
-            _findSender = _findSenderName = "";
+            _findSender = _findSenderName = _findOnly = "";
             _findDays = 0;
         });
         _findNoneFilters = new StackPanel { Margin = new Thickness(0, 8, 0, 0), Children = { clear } };
@@ -344,6 +369,7 @@ public sealed partial class MainWindow
     private void BeginFind()
     {
         EmptyFind();
+        ShowFindThings(_findThings);
         FillFindWords();
         _findCalendar.Start(DateTime.Today);
     }
@@ -389,7 +415,7 @@ public sealed partial class MainWindow
         _findTimer.Stop();
         _findQuery = "";
         _findBox.Text = "";
-        _findKind = _findSender = _findSenderName = "";
+        _findKind = _findSender = _findSenderName = _findOnly = "";
         _findDays = 0;
         _findHits = [];
         _findList = [];
@@ -465,11 +491,12 @@ public sealed partial class MainWindow
         {
             return;
         }
-        if (query.Length == 0 && _findKind.Length == 0 && _findSender.Length == 0 && _findDays == 0)
+        if (FindsNothing)
         {
             _findHits = [];
             _findIndex = -1;
             _findFrom = 0;
+            ShowFindThings(_findThings);
             FillFindWords();
             ShowFindPart(_findStart, _findStart.Visibility != Visibility.Visible);
             _findEnters = false;
@@ -480,13 +507,19 @@ public sealed partial class MainWindow
         Engine.Search(query, _open.Id, 500,
             kind: _findKind,
             sender: _findSender,
-            fromTs: _findFrom > 0 ? _findFrom : null);
+            fromTs: _findFrom > 0 ? _findFrom : null,
+            only: _findOnly);
     }
+
+    /// <summary>No words, and no filter either.</summary>
+    private bool FindsNothing => _findQuery.Length == 0 && _findKind.Length == 0 && !FindFiltered;
+
+    private bool FindFiltered => _findSender.Length > 0 || _findDays > 0 || _findOnly.Length > 0;
 
     /// <summary>The matches, newest first.</summary>
     private void ShowFindResults(string query, List<JsonElement> found)
     {
-        if (_open is not ChatItem chat || (query.Length == 0 && _findKind.Length == 0 && _findSender.Length == 0 && _findDays == 0))
+        if (_open is not ChatItem chat || FindsNothing)
         {
             return;
         }
@@ -498,11 +531,12 @@ public sealed partial class MainWindow
         _findHits = _findList.Select(hit => hit.Id).ToList();
         _findIndex = -1;
         _findPictures.KeepOnly(_findHits.Select(id => (chat.Id, id)));
-        _findOnWall = _findKind == "media" && query.Length == 0;
+        // What stands in a photo is not to be seen on the wall.
+        _findOnWall = _findKind == "media" && query.Length == 0 && _findOnly is "" or "starred";
         if (_findList.Count == 0)
         {
             _findNoneWords.Text = query.Length > 0 ? Strings.F($"“{query}” wasn't found") : Strings.T("Nothing here");
-            _findNoneFilters.Visibility = _findSender.Length > 0 || _findDays > 0 ? Visibility.Visible : Visibility.Collapsed;
+            _findNoneFilters.Visibility = FindFiltered ? Visibility.Visible : Visibility.Collapsed;
             ShowFindPart(_findNone, enter: _findNone.Visibility != Visibility.Visible);
             return;
         }
@@ -517,12 +551,14 @@ public sealed partial class MainWindow
     {
         _findPhoto = FindPhotoSide();
         var rows = new List<ListRow>();
+        // A mention of us is what was searched for, when there are no words.
+        string sought = _findQuery.Length == 0 && _findOnly == FindMentions ? "@" + OwnName() : _findQuery;
         foreach (IGrouping<string, FindHit> month in _findList.GroupBy(hit => DayCalendar.LocalDay(hit.Ts).ToString(Strings.Dates("MMMM yyyy"))))
         {
             rows.Add(new ListRow("month " + month.Key, "", () => FindMonth(month.Key), name: month.Key));
             rows.AddRange(_findOnWall
                 ? month.Chunk(3).Select(FindPhotoRow)
-                : month.Select(hit => FindRow(hit, _findQuery)));
+                : month.Select(hit => FindRow(hit, sought)));
         }
         RowList shown = _findOnWall ? _findWall : _findRows;
         _findWall.View.Visibility = _findOnWall ? Visibility.Visible : Visibility.Collapsed;
@@ -557,7 +593,10 @@ public sealed partial class MainWindow
             mine ? Strings.T("You") : who.Length > 0 ? Strings.Us(who) : name,
             Said("text"),
             kind is "audio" or "ptv" ? VoiceTranscriber.GetCached(chat, id) : null,
-            match, kind, (int)Number("status"), Number("duration"), Said("file_name"), Number("file_size"), Flag(json, "in_photo"));
+            match, kind, (int)Number("status"), Number("duration"), Said("file_name"), Number("file_size"), Flag(json, "in_photo"),
+            json.TryGetProperty("things", out JsonElement things) && things.ValueKind == JsonValueKind.Array
+                ? things.EnumerateArray().Select(thing => thing.GetString() ?? "").ToArray() : Array.Empty<string>(),
+            Said("rest"));
     }
 
     /// <summary>"7 messages", or "2 / 7" of them; and whether there is one
@@ -615,8 +654,10 @@ public sealed partial class MainWindow
     private ListRow FindRow(FindHit hit, string query)
     {
         string when = FindDay(hit.Ts);
-        return new ListRow(hit.Id, string.Join('\n', query, when, hit.Who, hit.Text, hit.Spoken, hit.Match, hit.InPhoto, hit.Status, hit.Kind, hit.Duration, hit.FileSize),
-            () => MakeFindRow(hit, when, query), () => GoToFound(hit.Id), $"{hit.Who}, {when}, {(hit.Match ? hit.Spoken : hit.Text)}");
+        return new ListRow(hit.Id, string.Join('\n', query, when, hit.Who, hit.Text, hit.Spoken, hit.Match, hit.InPhoto, hit.Status, hit.Kind, hit.Duration, hit.FileSize,
+                string.Join(' ', hit.Things), hit.Rest),
+            () => MakeFindRow(hit, when, query), () => GoToFound(hit.Id),
+            $"{hit.Who}, {when}, {(hit.Things.Length > 0 ? string.Join(", ", hit.Things) : hit.Match ? hit.Spoken : hit.Text)}");
     }
 
     /// <summary>The time today, else the day; the month and year are over it.</summary>
@@ -634,22 +675,18 @@ public sealed partial class MainWindow
         face.VerticalAlignment = VerticalAlignment.Top;
         TextBlock name = InfoPieces.Words(hit.Who, 13.5, strong: true);
         TextBlock time = InfoPieces.Words(when, 12, second: true);
-        var said = new TextBlock
-        {
-            FontSize = 13.5,
-            LineHeight = 19,
-            MaxLines = 2,
-            TextWrapping = TextWrapping.Wrap,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-        };
         string? link = LinkPattern().Match(hit.Text) is { Success: true } address ? address.Value : null;
-        AddFoundWords(said, hit, query);
-        MarkFound(said);
-        var words = new StackPanel { Spacing = 1, Children = { InfoPieces.TwoEnds(8, name, time), said } };
-        string under = hit.Kind == "document" ? DocumentOf(hit).DocDetail : link is not null ? LinkHost(link) : "";
-        if (under.Length > 0)
+        var words = new StackPanel { Spacing = 1, Children = { InfoPieces.TwoEnds(8, name, time) } };
+        if (hit.Things.Length > 0)
         {
-            words.Children.Add(InfoPieces.Words(under, 12, second: true));
+            words.Children.Add(FoundThings(hit));
+        }
+        else
+        {
+            foreach (FrameworkElement line in FoundLines(hit, link, query))
+            {
+                words.Children.Add(line);
+            }
         }
         var row = new Grid { Padding = new Thickness(0, 9, 0, 10), ColumnSpacing = 12, Children = { face, words } };
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -664,6 +701,117 @@ public sealed partial class MainWindow
             row.Children.Add(tile);
         }
         return row;
+    }
+
+    /// <summary>What it says, and a line under that: a document's size, a
+    /// link's site, a place's address.</summary>
+    private static List<FrameworkElement> FoundLines(FindHit hit, string? link, string query)
+    {
+        string under = hit.Kind == "document" ? DocumentOf(hit).DocDetail : link is not null ? LinkHost(link) : "";
+        // Its name first, unless it was found by the address.
+        if (hit.Kind == "location" && hit.Text.Split('\n', 2) is [string place, string address] && (query.Length == 0 || TextMatches(place, query).Count > 0))
+        {
+            (hit, under) = (hit with { Text = place }, address.ReplaceLineEndings(", "));
+        }
+        var said = new TextBlock
+        {
+            FontSize = 13.5,
+            LineHeight = 19,
+            MaxLines = 2,
+            TextWrapping = TextWrapping.Wrap,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        AddFoundWords(said, hit, query);
+        MarkFound(said);
+        var lines = new List<FrameworkElement> { said };
+        if (under.Length > 0)
+        {
+            lines.Add(InfoPieces.Words(under, 12, second: true));
+        }
+        return lines;
+    }
+
+    /// <summary>The numbers or addresses in it, each with a button that copies
+    /// it, and what else it says under them.</summary>
+    private static Grid FoundThings(FindHit hit)
+    {
+        var lines = new Grid { ColumnSpacing = 4 };
+        lines.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        lines.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        void Put(FrameworkElement element, int column, int across = 1)
+        {
+            Grid.SetRow(element, lines.RowDefinitions.Count - 1);
+            Grid.SetColumn(element, column);
+            Grid.SetColumnSpan(element, across);
+            lines.Children.Add(element);
+        }
+        // One alone has the whole line, its button at the end of the next.
+        bool alone = hit.Things.Length == 1 && (hit.Rest.Length > 0 || hit.InPhoto);
+        foreach (string thing in hit.Things)
+        {
+            lines.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            TextBlock shown = InfoPieces.Words(InGroups(thing), 13.5, strong: true);
+            shown.LineHeight = 19;
+            shown.TextWrapping = TextWrapping.Wrap;
+            Typography.SetNumeralAlignment(shown, FontNumeralAlignment.Tabular);
+            Put(shown, 0, alone ? 2 : 1);
+            if (!alone)
+            {
+                Put(CopyThing(thing), 1);
+            }
+        }
+        if (hit.Rest.Length > 0 || hit.InPhoto)
+        {
+            lines.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            TextBlock rest = InfoPieces.Words("", 12, second: true);
+            if (hit.InPhoto)
+            {
+                rest.Inlines.Add(new Run { Text = KindGlyphs.Photo, FontFamily = Res<FontFamily>("WinZapIcons") });
+            }
+            rest.Inlines.Add(new Run { Text = hit.Rest.Length > 0 ? hit.Rest : Strings.T("Photo") });
+            Put(rest, 0, alone ? 1 : 2);
+            if (alone)
+            {
+                Put(CopyThing(hit.Things[0]), 1);
+            }
+        }
+        return lines;
+    }
+
+    /// <summary>An IBAN as it is read, four by four; an address as it is.</summary>
+    private static string InGroups(string thing) =>
+        thing.Contains('@') ? thing : string.Join(' ', thing.Chunk(4).Select(four => new string(four)));
+
+    /// <summary>Copies it in one piece, as a bank's page takes it; a tick says
+    /// so for a moment.</summary>
+    private static Button CopyThing(string thing)
+    {
+        FrameworkElement Icon() => FluentIcons.Make(FluentIcons.Copy, 17, Theme.Brush("TextFillColorSecondaryBrush"));
+        var place = new Border { Child = Icon() };
+        var after = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1400) };
+        Button copy = InfoPieces.Quiet(place, 26, Strings.T("Copy"), () => { });
+        copy.Width = 30;
+        // No taller than the line it is on.
+        copy.Margin = new Thickness(0, -4, -6, -4);
+        copy.Click += (_, _) =>
+        {
+            Ui.CopyText(thing);
+            FrameworkElement tick = FluentIcons.Make(FluentIcons.Tick, 17, Theme.Brush("AccentTextFillColorPrimaryBrush"));
+            place.Child = tick;
+            Motion.Draw(tick, 17);
+            AutomationProperties.SetName(copy, Strings.T("Copied"));
+            after.Stop();
+            after.Start();
+        };
+        after.Tick += (_, _) =>
+        {
+            after.Stop();
+            FrameworkElement again = Icon();
+            place.Child = again;
+            Motion.FadeIn(again);
+            AutomationProperties.SetName(copy, Strings.T("Copy"));
+        };
+        return copy;
     }
 
     private static MessageItem DocumentOf(FindHit hit) => new() { Kind = "document", FileName = hit.FileName, FileSize = hit.FileSize };
@@ -719,6 +867,7 @@ public sealed partial class MainWindow
                 "image" when hit.Kind == "image" => Strings.T("Photo"),
                 "video" when hit.Kind == "video" => Strings.T("Video"),
                 "document" when hit.Kind == "document" => Strings.T("Document"),
+                "\U0001F4CD Location" when hit.Kind == "location" => Strings.T(hit.Duration == 1 ? "Live location" : "Location"),
                 _ => hit.Text,
             };
             if (hit.InPhoto)
@@ -758,24 +907,26 @@ public sealed partial class MainWindow
     private FoundPictures _findPictures = null!;
 
     /// <summary>At the end of its row: a photo or a video's frame, a
-    /// document's page, a link's preview; nothing for words alone.</summary>
+    /// document's page, a link's preview, a place's map; nothing for words
+    /// alone.</summary>
     private static FrameworkElement? FindTileOf(FoundPictures pictures, string chat, FindHit hit, string? link, double side)
     {
         if (hit.Kind == "document")
         {
             return DocPage.Make(DocumentOf(hit));
         }
-        if (!hit.Pictured && link is null)
+        bool place = hit.Kind == "location";
+        if (!hit.Pictured && !place && link is null)
         {
             return null;
         }
         bool round = hit.Kind == "ptv";
         Image image = pictures.Make(chat, hit.Id, side, round);
         var inside = new Grid { Children = { image } };
-        if (link is not null && !hit.Pictured)
+        if (!hit.Pictured)
         {
-            // Under the preview, which not every link has.
-            FrameworkElement chain = FluentIcons.Make(FluentIcons.Link, 18, Theme.Brush("TextFillColorSecondaryBrush"));
+            // Under the preview, which not every link has, nor every place.
+            FrameworkElement chain = FluentIcons.Make(place ? FluentIcons.Location : FluentIcons.Link, 18, Theme.Brush("TextFillColorSecondaryBrush"));
             chain.HorizontalAlignment = HorizontalAlignment.Center;
             chain.VerticalAlignment = VerticalAlignment.Center;
             inside.Children.Insert(0, chain);
@@ -863,20 +1014,26 @@ public sealed partial class MainWindow
     /// on the button they are set with.</summary>
     private void FillFindChips()
     {
-        bool filtered = _findSender.Length > 0 || _findDays > 0;
-        _findDot.Visibility = filtered ? Visibility.Visible : Visibility.Collapsed;
+        _findDot.Visibility = FindFiltered ? Visibility.Visible : Visibility.Collapsed;
         var chips = new List<(string Key, Button View)>();
+        if (_findOnly.Length > 0)
+        {
+            (string only, string name, string icon) = FindThings.First(thing => thing.Only == _findOnly);
+            FrameworkElement sign = FluentIcons.Make(icon, 16, Theme.Brush("AccentTextFillColorPrimaryBrush"));
+            sign.Margin = new Thickness(4, 0, 0, 0);
+            chips.Add(("only " + only, FindChip(sign, Strings.T(name), DropFindThing)));
+        }
         if (_findSender.Length > 0)
         {
             chips.Add(("who " + _findSender, FindChip(
                 Picture(_findSender == "me" ? _me : _findSender, _findSenderName, false, 20), _findSenderName,
-                () => _findSender = _findSenderName = "")));
+                () => FilterFind(() => _findSender = _findSenderName = ""))));
         }
         if (_findDays > 0)
         {
             FrameworkElement calendar = FluentIcons.Make(FluentIcons.Calendar, 15, Theme.Brush("TextFillColorSecondaryBrush"));
             calendar.Margin = new Thickness(4, 0, 0, 0);
-            chips.Add(("when " + _findDays, FindChip(calendar, Strings.T(FindTimes.First(time => time.Days == _findDays).Name), () => _findDays = 0)));
+            chips.Add(("when " + _findDays, FindChip(calendar, Strings.T(FindTimes.First(time => time.Days == _findDays).Name), () => FilterFind(() => _findDays = 0))));
         }
         var before = _findChips.Children.OfType<Button>().Select(chip => chip.Tag as string).ToHashSet();
         _findChips.Children.Clear();
@@ -889,7 +1046,58 @@ public sealed partial class MainWindow
                 Motion.SlideUp(chip, distance: 6);
             }
         }
-        _findChips.Visibility = filtered ? Visibility.Visible : Visibility.Collapsed;
+        _findChips.Visibility = FindFiltered ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>What can be searched for by itself, one beside the other.</summary>
+    private static FlowRow FindThingsRow(List<(string Only, Chip Chip)> into, Action<string> pick)
+    {
+        var row = new FlowRow { Gap = 6, LineGap = 6 };
+        foreach ((string only, string name, string icon) in FindThings)
+        {
+            var chip = new Chip(Strings.T(name), icon, () => pick(only));
+            into.Add((only, chip));
+            row.Children.Add(chip.View);
+        }
+        return row;
+    }
+
+    /// <summary>Those the open chat has, with the one picked marked.</summary>
+    private void ShowFindThings(List<(string Only, Chip Chip)> things, bool still = true)
+    {
+        foreach ((string only, Chip chip) in things)
+        {
+            chip.View.Visibility = only != FindMentions || _open?.IsGroup == true ? Visibility.Visible : Visibility.Collapsed;
+            chip.View.Opacity = 1;
+            chip.Set(only == _findOnly, still);
+        }
+    }
+
+    /// <summary>Picked in the pane itself: it goes up among the filters set,
+    /// and leaves its place empty until the page it was on is gone.</summary>
+    private void PickFindThing(string only)
+    {
+        FrameworkElement from = _findThings.First(thing => thing.Only == only).Chip.View;
+        Windows.Foundation.Point place = Motion.PlaceOf(from);
+        FilterFind(() => _findOnly = only);
+        from.Opacity = 0;
+        // Words can go with it.
+        _findBox.Focus(FocusState.Programmatic);
+        Motion.FlyFrom(_findChips.Children.OfType<Button>().First(), place);
+    }
+
+    /// <summary>Taken away: back to where it was, when there is nothing else
+    /// to search for.</summary>
+    private void DropFindThing()
+    {
+        string only = _findOnly;
+        Windows.Foundation.Point place = Motion.PlaceOf(_findChips.Children.OfType<Button>().First());
+        FilterFind(() => _findOnly = "");
+        _findBox.Focus(FocusState.Programmatic);
+        if (_findStart.Visibility == Visibility.Visible)
+        {
+            Motion.FlyFrom(_findThings.First(thing => thing.Only == only).Chip.View, place);
+        }
     }
 
     private Button FindChip(FrameworkElement icon, string name, Action drop)
@@ -903,7 +1111,7 @@ public sealed partial class MainWindow
             Spacing = 6,
             Children = { icon, words, FluentIcons.MakeSmall(FluentIcons.Small.Dismiss, 9, Theme.Brush("TextFillColorSecondaryBrush")) },
         };
-        Button chip = InfoPieces.Quiet(content, 28, Strings.T("Remove this filter"), () => FilterFind(drop));
+        Button chip = InfoPieces.Quiet(content, 28, Strings.T("Remove this filter"), drop);
         chip.Padding = new Thickness(4, 0, 10, 0);
         chip.CornerRadius = new CornerRadius(14);
         chip.Background = AccentTint.Found;
@@ -911,7 +1119,8 @@ public sealed partial class MainWindow
         return chip;
     }
 
-    /// <summary>Since when, and whose: what is picked is searched for at once.</summary>
+    /// <summary>Since when, for what alone, and whose: what is picked is
+    /// searched for at once.</summary>
     private void ShowFindFilter()
     {
         if (_open is not ChatItem chat)
@@ -958,6 +1167,20 @@ public sealed partial class MainWindow
         }
         content.Children.Add(times);
         content.Children.Add(new Border { Height = 1, Background = Theme.Brush("DividerStrokeColorDefaultBrush") });
+        TextBlock alone = InfoPieces.Words(Strings.T("Only"), 12.5, second: true, strong: true);
+        alone.Margin = new Thickness(16, 12, 16, 8);
+        content.Children.Add(alone);
+        var things = new List<(string Only, Chip Chip)>();
+        FlowRow thing = FindThingsRow(things, only =>
+        {
+            // The one picked already, once more: it is taken away.
+            FilterFind(() => _findOnly = _findOnly == only ? "" : only);
+            ShowFindThings(things, still: false);
+        });
+        thing.Margin = new Thickness(16, 0, 16, 14);
+        ShowFindThings(things);
+        content.Children.Add(thing);
+        content.Children.Add(new Border { Height = 1, Background = Theme.Brush("DividerStrokeColorDefaultBrush") });
         TextBlock whose = InfoPieces.Words(Strings.T("From"), 12.5, second: true, strong: true);
         whose.Margin = new Thickness(16, 12, 16, 4);
         content.Children.Add(whose);
@@ -998,8 +1221,8 @@ public sealed partial class MainWindow
             List<PersonRow> people = People("");
             bool many = people.Count > FindPeopleShown;
             field.Visibility = many ? Visibility.Visible : Visibility.Collapsed;
-            // As high as they need, up to five and a half: more to scroll to.
-            list.View.Height = Math.Min(people.Count, 5.5) * 52 + 10;
+            // As high as they need, up to four and a half: more to scroll to.
+            list.View.Height = Math.Min(people.Count, 4.5) * 52 + 10;
             string query = many ? search.Text.Trim() : "";
             list.Show(query.Length > 0 ? People(query) : people, ready: query.Length > 0);
         }

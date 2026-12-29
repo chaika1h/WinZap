@@ -114,6 +114,16 @@ internal static class Motion
     public static void Rise(FrameworkElement row, int order, int apart = 18) =>
         Enter(row, new Vector3(0, 10, 0), Slow, Normal, wait: order * apart);
 
+    /// <summary>Something picked in one place that is now shown in another: it
+    /// goes there from where it was seen, whole all the way.</summary>
+    /// <param name="from">Where that was, in the window (<see cref="PlaceOf"/>).</param>
+    public static void FlyFrom(FrameworkElement element, Windows.Foundation.Point from)
+    {
+        element.UpdateLayout();
+        Windows.Foundation.Point to = PlaceOf(element);
+        Enter(element, new Vector3((float)(from.X - to.X), (float)(from.Y - to.Y), 0), Slow, Fast, seen: 1);
+    }
+
     /// <summary>The next page of the same thing (a calendar's month) in the
     /// place of the last: it comes from the side it is on.</summary>
     /// <param name="way">1, one further on; -1, one further back.</param>
@@ -1090,7 +1100,7 @@ internal static class Motion
         Play(card, storyboard);
     }
 
-    private static Windows.Foundation.Point PlaceOf(FrameworkElement element) =>
+    public static Windows.Foundation.Point PlaceOf(FrameworkElement element) =>
         element.TransformToVisual(null).TransformPoint(default);
 
     private const double MenuDistance = 8;

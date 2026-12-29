@@ -336,7 +336,8 @@ public sealed partial class MainWindow
             // that comes as the pane is on its way out.
             string sender = json.GetProperty("sender").GetString() ?? "";
             long from = json.GetProperty("from_ts") is { ValueKind: JsonValueKind.Number } since ? since.GetInt64() : 0;
-            if (_findOpen && _open?.Id == chat && (query, kind, sender, from) == (_findQuery, _findKind, _findSender, _findFrom))
+            string only = json.GetProperty("only").GetString() ?? "";
+            if (_findOpen && _open?.Id == chat && (query, kind, sender, from, only) == (_findQuery, _findKind, _findSender, _findFrom, _findOnly))
             {
                 ShowFindResults(query, json.GetProperty("hits").EnumerateArray().ToList());
             }

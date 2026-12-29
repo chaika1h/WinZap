@@ -277,6 +277,8 @@ pub enum Command {
         to_ts: Option<i64>,
         #[serde(default)]
         locked: bool,
+        #[serde(default)]
+        only: Option<crate::store::Only>,
     },
     /// The messages around one (for a jump to it from a search, a quote,
     /// the calendar): answered with an `around` event.
@@ -1141,6 +1143,7 @@ enum Event<'a> {
         kind: Option<&'a str>,
         sender: Option<&'a str>,
         from_ts: Option<i64>,
+        only: Option<crate::store::Only>,
         hits: Vec<search::SearchHit>,
         common: Vec<common::SharedGroup>,
     },
@@ -3657,6 +3660,7 @@ impl Engine {
                 from_ts,
                 to_ts,
                 locked,
+                only,
             } => self.search(
                 &query,
                 chat.as_deref(),
@@ -3669,6 +3673,8 @@ impl Engine {
                     from_ts,
                     to_ts,
                     locked,
+                    only,
+                    among: None,
                 },
             ),
             Command::GetFoundMedia { chat, ids } => self.send_found_media(&chat, &ids),

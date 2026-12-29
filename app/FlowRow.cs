@@ -20,8 +20,8 @@ namespace WinZap;
 public sealed partial class FlowRow : Panel
 {
     /// <summary>Between children on a line, and between lines.</summary>
-    private const double Gap = 8;
-    private const double LineGap = 3;
+    public double Gap { get; init; } = 8;
+    public double LineGap { get; init; } = 3;
     /// <summary>What a sum of rounded sizes may be off by.</summary>
     private const double Slack = 0.5;
     /// <summary>The widest line measured: every line measured fits in it.</summary>

@@ -20,6 +20,7 @@ mod iban;
 mod picture;
 mod shape;
 mod store;
+mod things;
 mod upright;
 mod vault;
 
