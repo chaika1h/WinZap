@@ -127,7 +127,11 @@ Not in WinZap, but downloaded by it, each from who makes it:
   turkish-stt-66m-v2 (mihu Community License), Powered by mihu
       https://huggingface.co/mihuai/turkish-stt-66m-v2
   Kroko-ASR, community models (CC BY-SA), https://huggingface.co/Banafo/Kroko-ASR
-      The last three only once transcription is turned on.
+  Telegram's TinyASR (GPL-3.0), https://huggingface.co/TelegramMessenger/TinyASR
+      ONNX files from https://huggingface.co/istupakov/tinyasr-onnx and
+      https://huggingface.co/chaikas/tinyasr-winzap, run with onnx-asr (MIT),
+      https://github.com/istupakov/onnx-asr
+      The last four only once transcription is turned on.
 """
 
 

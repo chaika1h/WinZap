@@ -91,14 +91,19 @@ internal static partial class Strings
         "Couldn't unblock: {0}",
         "Couldn't update the waiting room: {0}",
         "Couldn't write the backup file: {0}",
+        "Decrypted backup is not a valid archive database.",
         "Group added to the community",
         "Group icon removed",
         "Group icon updated",
+        "Invalid archive snapshot.",
+        "Key derivation failed.",
         "Linked. Loading your chats",
         "Location coordinates are out of range",
         "Member tag removed",
         "Member tag saved",
         "Not connected to WhatsApp",
+        "Random generator failed: {0}",
+        "Reported to WhatsApp",
         "Reported to group admins",
         "Request approved",
         "Request declined",
@@ -144,9 +149,13 @@ internal static partial class Strings
     /// as they were.</summary>
     public static string Said(string text)
     {
-        if (_table is null || text.Length == 0)
+        if (text.Length == 0)
         {
             return text;
+        }
+        if (_table is null)
+        {
+            return Retold(text, _sayings ??= Heard(Sayings)) ?? text;
         }
         if (_table.TryGetValue(text, out string? words))
         {

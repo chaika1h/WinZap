@@ -143,10 +143,10 @@ internal static class SettingsIndex
             ]),
             new("here", Strings.T("On this computer"),
             [
-                new("lock", Strings.T("App lock"), Strings.T("No notifications come while it is locked."), "PIN " + Strings.T("password")),
+                new("lock", Strings.T("App lock"), Strings.T("No notifications come while it is locked."), Strings.T("PIN") + " " + Strings.T("password")),
                 new("lockafter", Strings.T("Lock automatically")),
                 new("lockhello", Strings.T("Unlock with Windows Hello"), "", Strings.T("app lock")),
-                new("lockpassword", "PIN", "", Strings.T("app lock")),
+                new("lockpassword", Strings.T("PIN"), "", Strings.T("app lock")),
                 new("codes", Strings.T("Tell me when a security code changes"), Strings.T("Happens when someone changes phones or reinstalls WhatsApp."), Strings.T("encryption")),
             ]),
         ]),

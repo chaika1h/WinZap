@@ -1968,6 +1968,15 @@ internal static partial class Strings
         ["Unsupported backup version ({0})."] = "Desteklenmeyen yedek sürümü ({0}).",
         ["Linked. Loading your chats"] = "Bağlandı. Sohbetleriniz yükleniyor",
         ["WhatsApp has temporarily blocked this account ({0})"] = "WhatsApp bu hesabı geçici olarak engelledi ({0})",
+        ["📄 Document"] = "📄 Belge",
+        ["{0} file"] = "{0} dosyası",
+        ["All files"] = "Tüm dosyalar",
+        ["Text"] = "Metin",
+        ["PIN"] = "PIN",
+        ["Key derivation failed."] = "Anahtar türetilemedi.",
+        ["Invalid archive snapshot."] = "Geçersiz arşiv anlık görüntüsü.",
+        ["Random generator failed: {0}"] = "Rastgele sayı üretici başarısız oldu: {0}",
+        ["Decrypted backup is not a valid archive database."] = "Şifresi çözülen yedek geçerli bir arşiv veritabanı değil.",
     };
 
     /// <summary>WhatsApp Business category names returned in English by the

@@ -153,7 +153,10 @@ public sealed partial class MainWindow
         }
         else
         {
-            picker.FileTypeChoices.Add((extension.Length > 1 ? extension.TrimStart('.').ToUpperInvariant() : Strings.T("All")) + " file",
+            picker.FileTypeChoices.Add(
+                extension.Length > 1
+                    ? Strings.F($"{extension.TrimStart('.').ToUpperInvariant()} file")
+                    : Strings.T("All files"),
                 new List<string> { extension.Length > 1 ? extension : "." });
         }
         WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));

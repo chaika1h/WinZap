@@ -36,5 +36,6 @@ internal static partial class Strings
         ["Backup saved ({0:N0} messages across {1:N0} chats)."] = "Backup saved ({0:N0} {0:message|messages} across {1:N0} {1:chat|chats}).",
         ["Restored {0:N0} messages across {1:N0} chats."] = "Restored {0:N0} {0:message|messages} across {1:N0} {1:chat|chats}.",
         ["You'll exit the community and the {0} groups you're in. Only community admins will be told."] = "You'll exit the community and the {0} {0:group|groups} you're in. Only community admins will be told.",
+        ["{0} products · {1} pieces"] = "{0} {0:product|products} · {1} {1:piece|pieces}",
     };
 }

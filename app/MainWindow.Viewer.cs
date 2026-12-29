@@ -1217,7 +1217,11 @@ public sealed partial class MainWindow
         }
         var picker = new FileSavePicker { SuggestedFileName = SuggestedName(item) };
         string extension = System.IO.Path.GetExtension(item.Path);
-        picker.FileTypeChoices.Add(extension.TrimStart('.').ToUpperInvariant() + " file", new List<string> { extension });
+        picker.FileTypeChoices.Add(
+            extension.Length > 1
+                ? Strings.F($"{extension.TrimStart('.').ToUpperInvariant()} file")
+                : Strings.T("All files"),
+            new List<string> { extension.Length > 1 ? extension : "." });
         WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
         StorageFile? target = await picker.PickSaveFileAsync();
         if (target is not null)

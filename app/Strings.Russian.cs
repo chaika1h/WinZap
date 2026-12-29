@@ -1947,6 +1947,15 @@ internal static partial class Strings
         ["Polish"] = "Польский",
         ["Indonesian"] = "Индонезийский",
         ["Dutch"] = "Нидерландский",
+        ["📄 Document"] = "📄 Документ",
+        ["{0} file"] = "Файл {0}",
+        ["All files"] = "Все файлы",
+        ["Text"] = "Текст",
+        ["PIN"] = "PIN-код",
+        ["Key derivation failed."] = "Не удалось получить ключ.",
+        ["Invalid archive snapshot."] = "Недействительный снимок архива.",
+        ["Random generator failed: {0}"] = "Ошибка генератора случайных чисел: {0}",
+        ["Decrypted backup is not a valid archive database."] = "Расшифрованная резервная копия не является корректной базой архива.",
     };
 
     /// <summary>Kinds of businesses, as WhatsApp's server names them in

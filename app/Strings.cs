@@ -320,6 +320,7 @@ internal static partial class Strings
     /// reasons as they were; null when it is none.</summary>
     private static string? Retold(string text, (Regex Heard, string Shape)[] among)
     {
+        Dictionary<string, string> table = _table ?? English;
         foreach ((Regex heard, string shape) in among)
         {
             if (heard.Match(text) is not { Success: true } match)
@@ -329,8 +330,8 @@ internal static partial class Strings
             // "Ada and Bora joined" takes another verb than "Ada joined" in
             // most languages; and "{0} joined" is of a number elsewhere.
             string? told = null;
-            if ((match.Groups[1].Value.Contains(" and ") && _table!.TryGetValue(shape + "|several", out told))
-                || _table!.TryGetValue(shape + "|notice", out told) || _table.TryGetValue(shape, out told))
+            if ((match.Groups[1].Value.Contains(" and ") && table.TryGetValue(shape + "|several", out told))
+                || table.TryGetValue(shape + "|notice", out told) || table.TryGetValue(shape, out told))
             {
                 return Filled(told, match.Groups.Values.Skip(1).Select(group => (object)group.Value).ToArray());
             }
@@ -363,7 +364,7 @@ internal static partial class Strings
     /// <summary>Those that can have more after them: a caption, a length.</summary>
     private static readonly string[] MediaLabels =
     [
-        "\U0001F3A4 Voice message", "\U0001F3A5 Video message", "\U0001F4F7 Photo", "\U0001F3A5 Video",
+        "\U0001F3A4 Voice message", "\U0001F3A5 Video message", "\U0001F4F7 Photo", "\U0001F3A5 Video", "\U0001F4C4 Document",
     ];
 
     /// <summary>What a photo, a voice message... is called, with a caption or
@@ -407,9 +408,13 @@ internal static partial class Strings
     /// A message's own goes by its kind (<see cref="Line"/>).</summary>
     public static string Engine(string text)
     {
-        if (_table is null || text.Length == 0)
+        if (text.Length == 0)
         {
             return text;
+        }
+        if (_table is null)
+        {
+            return Retold(text, _notices ??= Heard(Notices)) ?? text;
         }
         if (_table.TryGetValue(text, out string? words))
         {

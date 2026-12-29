@@ -160,7 +160,10 @@ public sealed partial class MainWindow
         // A person's name, not a file's: a dot in it begins no kind of file.
         string suggested = FileNames.Safe(_pictureName.Text.Replace('.', ' '), $"WinZap {DateTime.Now:yyyy-MM-dd HH.mm.ss}");
         var picker = new Windows.Storage.Pickers.FileSavePicker { SuggestedFileName = suggested };
-        picker.FileTypeChoices.Add((extension.Length > 1 ? extension.TrimStart('.').ToUpperInvariant() : Strings.T("All")) + " file",
+        picker.FileTypeChoices.Add(
+            extension.Length > 1
+                ? Strings.F($"{extension.TrimStart('.').ToUpperInvariant()} file")
+                : Strings.T("All files"),
             new List<string> { extension.Length > 1 ? extension : ".jpg" });
         WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
         StorageFile? target = await picker.PickSaveFileAsync();

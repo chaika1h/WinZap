@@ -66,7 +66,7 @@ internal static partial class Strings
             // 1, 101 - 2, 102 - 3 and 4, 103 - the rest.
             "sl" => ten == 1 ? 0 : ten == 2 ? 1 : ten is 3 or 4 ? 2 : 3,
             // 0 too.
-            "fr" or "pt" => number is 0 or 1 ? 0 : 1,
+            "fr" => number is 0 or 1 ? 0 : 1,
             _ => number == 1 ? 0 : 1,
         };
     }

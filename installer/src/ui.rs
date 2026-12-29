@@ -280,7 +280,7 @@ impl Gfx {
                     12.0,
                     DWRITE_FONT_WEIGHT_NORMAL,
                     DWRITE_TEXT_ALIGNMENT_LEADING,
-                    DWRITE_WORD_WRAPPING_NO_WRAP,
+                    DWRITE_WORD_WRAPPING_WRAP,
                 )?,
                 fmt_btn: mk(
                     14.0,
@@ -419,12 +419,12 @@ struct AppState {
 impl AppState {
     fn desired_height_dip(&self) -> f32 {
         match (&self.mode, &self.stage) {
-            (Mode::Uninstall, Stage::Ready) => 388.0,
+            (Mode::Uninstall, Stage::Ready) => 400.0,
             (Mode::Install | Mode::Update, Stage::Ready) => {
                 if self.folder_expanded {
-                    514.0
+                    530.0
                 } else {
-                    456.0
+                    472.0
                 }
             }
             (_, Stage::Working { .. }) => 332.0,
@@ -922,7 +922,7 @@ impl AppState {
             match &self.stage {
                 Stage::Ready => {
                     if self.mode == Mode::Uninstall {
-                        let card_h = 64.0f32;
+                        let card_h = 76.0f32;
                         let card_rect = D2D_RECT_F {
                             left: pad,
                             top: y,
@@ -941,7 +941,7 @@ impl AppState {
                             self.keep_data,
                         );
                     } else {
-                        let row_h = 58.0f32;
+                        let row_h = 66.0f32;
                         let folder_header_h = 44.0f32;
                         let folder_body_h = if self.folder_expanded { 58.0 } else { 0.0 };
                         let card_h = row_h * 2.0 + folder_header_h + folder_body_h;
@@ -1389,7 +1389,7 @@ impl AppState {
                         left: rect.left + 16.0,
                         top: rect.top + 8.0,
                         right: text_right,
-                        bottom: mid_y + 2.0,
+                        bottom: rect.top + 28.0,
                     },
                     &b,
                 );
@@ -1401,9 +1401,9 @@ impl AppState {
                     &gfx.fmt_row_desc,
                     D2D_RECT_F {
                         left: rect.left + 16.0,
-                        top: mid_y,
+                        top: rect.top + 28.0,
                         right: text_right,
-                        bottom: rect.bottom - 8.0,
+                        bottom: rect.bottom - 6.0,
                     },
                     &b,
                 );

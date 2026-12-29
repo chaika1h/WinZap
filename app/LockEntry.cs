@@ -83,7 +83,7 @@ internal sealed class PinEntry : LockEntry
         Box.Opacity = 0;
         Box.MinHeight = 0;
         Box.InputScope = new InputScope { Names = { new InputScopeName(InputScopeNameValue.NumericPin) } };
-        AutomationProperties.SetName(Box, "PIN");
+        AutomationProperties.SetName(Box, Strings.T("PIN"));
         _view.Children.Add(Box);
         // All over the box: clicked, that would put its caret between the
         // digits. (Not made one that can't be clicked: it then has the

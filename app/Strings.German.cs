@@ -846,7 +846,7 @@ internal static partial class Strings
         ["Order"] = "Bestellung",
         ["1 product"] = "1 Produkt",
         ["{0} products"] = "{0} Produkte",
-        ["{0} products · {1} pieces"] = "{0} Produkte · {1} Stück",
+        ["{0} products · {1} pieces"] = "{0} {0:Produkt|Produkte} · {1} Stück",
         ["1 piece"] = "1 Stück",
         ["{0} pieces"] = "{0} Stück",
         ["Waiting for an answer"] = "Wartet auf Antwort",
@@ -1947,6 +1947,15 @@ internal static partial class Strings
         ["{0} joined from the community|several"] = "{0} sind über die Community beigetreten",
         ["{0} joined using this group's invite link|several"] = "{0} sind über den Einladungslink dieser Gruppe beigetreten",
         ["Declined|call"] = "Abgelehnt",
+        ["📄 Document"] = "📄 Dokument",
+        ["{0} file"] = "{0}-Datei",
+        ["All files"] = "Alle Dateien",
+        ["Text"] = "Text",
+        ["PIN"] = "PIN",
+        ["Key derivation failed."] = "Schlüsselableitung fehlgeschlagen.",
+        ["Invalid archive snapshot."] = "Ungültiger Archiv-Schnappschuss.",
+        ["Random generator failed: {0}"] = "Zufallsgenerator fehlgeschlagen: {0}",
+        ["Decrypted backup is not a valid archive database."] = "Das entschlüsselte Backup ist keine gültige Archivdatenbank.",
     };
 
     /// <summary>Kinds of businesses, as WhatsApp's server names them in

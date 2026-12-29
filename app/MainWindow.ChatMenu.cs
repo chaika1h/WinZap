@@ -337,7 +337,7 @@ public sealed partial class MainWindow
             text.Append(when.ToString("g")).Append(" - ").AppendLine(line);
         }
         var picker = new FileSavePicker { SuggestedFileName = Strings.F($"WhatsApp Chat with {name}") };
-        picker.FileTypeChoices.Add("Text", new List<string> { ".txt" });
+        picker.FileTypeChoices.Add(Strings.T("Text"), new List<string> { ".txt" });
         WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
         try
         {
