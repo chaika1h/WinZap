@@ -19,6 +19,8 @@ pub(super) struct SearchHit {
     /// A voice message or a round video found by its transcript: the app
     /// has the text.
     pub spoken: bool,
+    /// A photo found by what is written in it, which `text` has a line of.
+    pub in_photo: bool,
     /// The rest only of a search in one chat, whose rows show more. Whose it
     /// is, by id; empty for ours, and in a direct chat.
     pub sender: String,
@@ -27,6 +29,14 @@ pub(super) struct SearchHit {
     pub duration: u32,
     pub file_name: String,
     pub file_size: u64,
+}
+
+/// A photo that wasn't read yet.
+#[derive(Debug, Serialize)]
+pub(super) struct PictureToRead {
+    pub chat: String,
+    pub id: String,
+    pub path: String,
 }
 
 /// A search of all chats to be done again once the groups' members are known.
@@ -38,23 +48,36 @@ pub(super) struct WaitingSearch {
     pub filter: crate::store::OwnedSearchFilter,
 }
 
-/// The messages found by what is written and by what is said (`true`)
-/// together, newest first; one found both ways once, as said.
+/// How a message was found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum By {
+    /// What is written: its words, its caption, its file's name.
+    Words,
+    /// What is said in it.
+    Voice,
+    /// What is written in the photo.
+    Photo,
+}
+
+/// The messages found by what is said, by what is written and by what is in a
+/// photo together, newest first; one found in more ways once, in the first of
+/// these.
 fn newest_of(
     written: Vec<crate::store::Found>,
     spoken: Vec<crate::store::Found>,
+    photos: Vec<crate::store::Found>,
     limit: usize,
-) -> Vec<(crate::store::Found, bool)> {
-    let said: HashSet<(String, String)> = spoken
-        .iter()
-        .map(|hit| (hit.0.clone(), hit.1.clone()))
-        .collect();
-    let mut all: Vec<_> = written
-        .into_iter()
-        .filter(|hit| !said.contains(&(hit.0.clone(), hit.1.clone())))
-        .map(|hit| (hit, false))
-        .collect();
-    all.extend(spoken.into_iter().map(|hit| (hit, true)));
+) -> Vec<(crate::store::Found, By)> {
+    let mut known: HashSet<(String, String)> = HashSet::new();
+    let mut all = Vec::new();
+    for (found, by) in [
+        (spoken, By::Voice),
+        (written, By::Words),
+        (photos, By::Photo),
+    ] {
+        let new = |hit: &crate::store::Found| known.insert((hit.0.clone(), hit.1.clone()));
+        all.extend(found.into_iter().filter(new).map(|hit| (hit, by)));
+    }
     all.sort_by_key(|(hit, _)| std::cmp::Reverse(hit.2));
     all.truncate(limit);
     all
@@ -88,8 +111,10 @@ impl Engine {
             .store
             .search_filtered(query, chat, filter, limit as usize, named)
             .and_then(|found| {
+                let limit = limit as usize;
                 let spoken = self.store.voice_messages(spoken, chat, filter)?;
-                Ok(newest_of(found, spoken, limit as usize))
+                let photos = self.store.pictures_saying(query, chat, filter, limit)?;
+                Ok(newest_of(found, spoken, photos, limit))
             }) {
             Ok(found) => found,
             Err(error) => {
@@ -114,7 +139,7 @@ impl Engine {
         let mut people_by_id = HashMap::<String, String>::new();
         let hits = found
             .into_iter()
-            .map(|((chat, id, ts, from_me, sender, text, status), spoken)| {
+            .map(|((chat, id, ts, from_me, sender, text, status), by)| {
                 let (kind, duration, file_name, file_size) = facts.next().unwrap_or_default();
                 SearchHit {
                     chat_name: chats
@@ -138,7 +163,8 @@ impl Engine {
                     text,
                     from_me,
                     status,
-                    spoken,
+                    spoken: by == By::Voice,
+                    in_photo: by == By::Photo,
                     kind,
                     duration,
                     file_name,
@@ -173,6 +199,22 @@ impl Engine {
         });
     }
 
+    /// Photos for the app to read what is written in them.
+    pub(super) fn send_pictures_to_read(&self, most: u32) {
+        let pictures = self.store.pictures_to_read(most).unwrap_or_default();
+        let pictures = pictures
+            .into_iter()
+            .map(|(chat, id, path)| PictureToRead { chat, id, path })
+            .collect();
+        self.emit.emit(&Event::PicturesToRead { pictures });
+    }
+
+    pub(super) fn picture_read(&self, chat: &str, id: &str, text: &str) {
+        if let Err(error) = self.store.set_picture_text(chat, id, text) {
+            log::warn!("what a photo says was not kept: {error}");
+        }
+    }
+
     /// The pictures and files of some of those found.
     pub(super) fn send_found_media(&self, chat: &str, ids: &[String]) {
         let items = self.store.attachments_of(chat, ids).unwrap_or_default();
@@ -202,7 +244,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn voice_messages_go_among_the_others_by_time() {
+    fn voice_messages_and_photos_go_among_the_others_by_time() {
         let hit = |id: &str, ts: i64| {
             let id = id.to_owned();
             (
@@ -218,12 +260,21 @@ mod tests {
         let found = newest_of(
             vec![hit("d", 40), hit("b", 20), hit("a", 10)],
             vec![hit("b", 20), hit("c", 30)],
-            3,
+            vec![hit("d", 40), hit("e", 25), hit("c", 30)],
+            4,
         );
         let ids: Vec<_> = found
             .iter()
-            .map(|(hit, spoken)| (hit.1.as_str(), *spoken))
+            .map(|(hit, by)| (hit.1.as_str(), *by))
             .collect();
-        assert_eq!(ids, [("d", false), ("c", true), ("b", true)]);
+        assert_eq!(
+            ids,
+            [
+                ("d", By::Words),
+                ("c", By::Voice),
+                ("e", By::Photo),
+                ("b", By::Voice)
+            ]
+        );
     }
 }

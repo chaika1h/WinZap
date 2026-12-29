@@ -254,6 +254,13 @@ internal static unsafe class Engine
     public static void CreateGroup(string name, IEnumerable<string> members) =>
         Send(new JsonObject { ["cmd"] = "create_group", ["name"] = name, ["members"] = List(members) });
 
+    /// <summary>Photos that weren't read yet: a "pictures_to_read" event.</summary>
+    public static void GetPicturesToRead(int most) => Send(new JsonObject { ["cmd"] = "get_pictures_to_read", ["most"] = most });
+
+    /// <summary>What is written in a photo, for the search; nothing when nothing is.</summary>
+    public static void PictureRead(string chat, string id, string text) =>
+        Send(new JsonObject { ["cmd"] = "picture_read", ["chat"] = chat, ["id"] = id, ["text"] = text });
+
     public static void DeleteContact(string id) => Send(new JsonObject { ["cmd"] = "delete_contact", ["id"] = id });
 
     public static void SaveContact(string number, string firstName, string lastName) =>

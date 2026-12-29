@@ -853,6 +853,111 @@ fn index_anew() -> String {
     )
 }
 
+/// What the photos on this PC say, read by the app when there is time: `text`
+/// is NULL until then, and empty for one that says nothing. A photo is in here
+/// once its file is, and goes with its message, or as that becomes another
+/// kind (deleted for everyone, say). `run` has the numbers written in groups
+/// (an IBAN) without what is between them.
+///
+/// The triggers don't say OR IGNORE or OR REPLACE: a trigger does as the
+/// statement that set it off says, and one that replaces would leave the
+/// index with what is no longer there.
+const PICTURE_TEXTS: &str = "
+    CREATE TABLE picture_texts (
+        row  INTEGER PRIMARY KEY,
+        chat TEXT NOT NULL,
+        id   TEXT NOT NULL,
+        ts   INTEGER NOT NULL,
+        text TEXT,
+        run  TEXT NOT NULL DEFAULT '',
+        UNIQUE (chat, id)
+    );
+    CREATE INDEX picture_texts_waiting ON picture_texts (ts) WHERE text IS NULL;
+    CREATE VIRTUAL TABLE picture_texts_fts USING fts5(
+        text, run,
+        content='picture_texts',
+        content_rowid='row',
+        tokenize='trigram remove_diacritics 1'
+    );
+    CREATE TRIGGER picture_texts_ai AFTER INSERT ON picture_texts BEGIN
+        INSERT INTO picture_texts_fts(rowid, text, run) VALUES (new.row, new.text, new.run);
+    END;
+    CREATE TRIGGER picture_texts_ad AFTER DELETE ON picture_texts BEGIN
+        INSERT INTO picture_texts_fts(picture_texts_fts, rowid, text, run)
+        VALUES ('delete', old.row, old.text, old.run);
+    END;
+    CREATE TRIGGER picture_texts_au AFTER UPDATE OF text, run ON picture_texts BEGIN
+        INSERT INTO picture_texts_fts(picture_texts_fts, rowid, text, run)
+        VALUES ('delete', old.row, old.text, old.run);
+        INSERT INTO picture_texts_fts(rowid, text, run) VALUES (new.row, new.text, new.run);
+    END;
+    CREATE TRIGGER messages_picture_ai AFTER INSERT ON messages
+    WHEN new.kind = 'image' AND new.media_path <> '' BEGIN
+        INSERT INTO picture_texts (chat, id, ts) SELECT new.chat, new.id, new.ts
+        WHERE NOT EXISTS (SELECT 1 FROM picture_texts WHERE chat = new.chat AND id = new.id);
+    END;
+    CREATE TRIGGER messages_picture_path AFTER UPDATE OF media_path ON messages
+    WHEN new.kind = 'image' BEGIN
+        INSERT INTO picture_texts (chat, id, ts) SELECT new.chat, new.id, new.ts
+        WHERE new.media_path <> ''
+          AND NOT EXISTS (SELECT 1 FROM picture_texts WHERE chat = new.chat AND id = new.id);
+        DELETE FROM picture_texts
+        WHERE new.media_path = '' AND chat = new.chat AND id = new.id AND text IS NULL;
+    END;
+    CREATE TRIGGER messages_picture_kind AFTER UPDATE OF kind ON messages
+    WHEN old.kind = 'image' AND new.kind <> 'image' BEGIN
+        DELETE FROM picture_texts WHERE chat = new.chat AND id = new.id;
+    END;
+    CREATE TRIGGER messages_picture_moved AFTER UPDATE OF chat, id ON messages
+    WHEN old.kind = 'image' AND (old.chat <> new.chat OR old.id <> new.id) BEGIN
+        UPDATE picture_texts SET chat = new.chat, id = new.id
+        WHERE chat = old.chat AND id = old.id
+          AND NOT EXISTS (SELECT 1 FROM picture_texts WHERE chat = new.chat AND id = new.id);
+        DELETE FROM picture_texts WHERE chat = old.chat AND id = old.id;
+    END;
+    CREATE TRIGGER messages_picture_ad AFTER DELETE ON messages WHEN old.kind = 'image' BEGIN
+        DELETE FROM picture_texts WHERE chat = old.chat AND id = old.id;
+    END;
+    INSERT INTO picture_texts (chat, id, ts)
+    SELECT chat, id, ts FROM messages WHERE media_path <> '' AND kind = 'image';";
+
+/// The most of a photo's text that is kept, in letters: a page of a book is
+/// half of it.
+const PICTURE_TEXT: usize = 6_000;
+
+/// What of a photo's text is worth finding: a line with next to no letters is
+/// what a pattern was taken for.
+fn picture_words(read: &str) -> String {
+    let lines = read.lines().map(str::trim);
+    let says = |line: &&str| line.chars().filter(|one| one.is_alphanumeric()).count() >= 3;
+    let words = lines.filter(says).collect::<Vec<_>>().join("\n");
+    words.chars().take(PICTURE_TEXT).collect()
+}
+
+/// The long numbers in a text that are written in groups, as an IBAN is on a
+/// receipt, each in one piece and on a line of its own.
+fn grouped_numbers(text: &str) -> String {
+    const DIGITS: usize = 8;
+    let digits = |part: &str| part.chars().filter(char::is_ascii_digit).count();
+    let mut runs: Vec<String> = Vec::new();
+    for line in text.lines() {
+        let mut run: Vec<&str> = Vec::new();
+        // One more, of nothing, for the last to end at.
+        for part in line.split_whitespace().chain([""]) {
+            if digits(part) > 0 && part.chars().all(|one| one.is_ascii_alphanumeric()) {
+                run.push(part);
+                continue;
+            }
+            let whole = run.concat();
+            if run.len() > 1 && digits(&whole) >= DIGITS {
+                runs.push(whole);
+            }
+            run.clear();
+        }
+    }
+    runs.join("\n")
+}
+
 /// A message as a chat shows it, read by `shown_message`: the columns of
 /// the page (`m`, from `SHOWN_INNER`), with its sender's saved name (`k`)
 /// and what it quotes (`q`, from `SHOWN_JOINS`).
@@ -1364,6 +1469,18 @@ impl Store {
                  VALUES (new.rowid, new.text, new.caption, new.file_name);
              END;",
         )?;
+        // With the photos there are already, which then wait to be read.
+        let reads_pictures: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name = 'picture_texts')",
+            [],
+            |row| row.get(0),
+        )?;
+        if !reads_pictures {
+            db.execute_batch(&format!("BEGIN IMMEDIATE; {PICTURE_TEXTS} COMMIT;"))
+                .inspect_err(|_| {
+                    let _ = db.execute_batch("ROLLBACK");
+                })?;
+        }
         let fts_ready: Option<String> = db
             .query_row("SELECT value FROM meta WHERE key = 'fts5_v1'", [], |row| {
                 row.get(0)
@@ -1649,7 +1766,8 @@ impl Store {
             // The index follows none of it: it is made anew after.
             self.db.execute_batch(&index_triggers(Some(-1)))?;
             self.db.execute_batch(
-                "DELETE FROM chats; DELETE FROM messages; DELETE FROM names; DELETE FROM aliases;
+                "DELETE FROM picture_texts;
+                 DELETE FROM chats; DELETE FROM messages; DELETE FROM names; DELETE FROM aliases;
                  DELETE FROM contacts; DELETE FROM meta WHERE key NOT IN ('history_days', 'fts5_v1'); DELETE FROM group_receipts;
                  DELETE FROM avatars; DELETE FROM calls; DELETE FROM groups;
                  DELETE FROM labels; DELETE FROM label_chats; DELETE FROM reactions;
@@ -5540,6 +5658,111 @@ impl Store {
         Ok(found)
     }
 
+    /// The newest photos that weren't read yet: chat, id and file.
+    pub fn pictures_to_read(&self, most: u32) -> Result<Vec<(String, String, String)>> {
+        let mut statement = self.db.prepare(
+            "SELECT p.chat, p.id, m.media_path
+             FROM (SELECT chat, id, ts FROM picture_texts INDEXED BY picture_texts_waiting
+                   WHERE text IS NULL ORDER BY ts DESC LIMIT ?1) p
+             JOIN messages m ON m.chat = p.chat AND m.id = p.id
+             ORDER BY p.ts DESC",
+        )?;
+        let rows =
+            statement.query_map([most], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// What a photo says, as it was read; nothing, for one without words or
+    /// that couldn't be: it isn't read again either way.
+    pub fn set_picture_text(&self, chat: &str, id: &str, read: &str) -> Result<()> {
+        let text = picture_words(read);
+        self.db.execute(
+            "INSERT INTO picture_texts (chat, id, ts, text, run)
+             SELECT chat, id, ts, ?3, ?4 FROM messages
+             WHERE chat = ?1 AND id = ?2 AND kind = 'image'
+             ON CONFLICT (chat, id) DO UPDATE SET text = excluded.text, run = excluded.run",
+            params![chat, id, text, grouped_numbers(&text)],
+        )?;
+        Ok(())
+    }
+
+    /// The photos with `query` in them that the filter lets through, newest
+    /// first, each with the line it is in. Two letters are in any of them.
+    pub fn pictures_saying(
+        &self,
+        query: &str,
+        chat: Option<&str>,
+        filter: SearchFilter<'_>,
+        limit: usize,
+    ) -> Result<Vec<Found>> {
+        let photos = |kind| kinds_of(kind).is_some_and(|kinds| kinds.contains(&"image"));
+        if !filter.kind.is_none_or(photos) {
+            return Ok(Vec::new());
+        }
+        // A number asked for in groups is found in one piece, too.
+        let query = query.trim();
+        let wanted: Vec<Wanted> = [query, &grouped_numbers(query)]
+            .into_iter()
+            .map(Wanted::new)
+            .filter(|wanted| wanted.plain.chars().filter(|one| *one != '\0').count() >= 3)
+            .collect();
+        if wanted.is_empty() {
+            return Ok(Vec::new());
+        }
+        let asked: Vec<String> = wanted
+            .iter()
+            .map(|wanted| format!("({})", fts_query(&wanted.plain)))
+            .collect();
+        let mut statement = self.db.prepare(
+            "SELECT m.chat, m.id, m.ts, m.from_me, m.sender, m.status, p.text, p.run
+             FROM picture_texts p JOIN messages m ON m.chat = p.chat AND m.id = p.id
+             WHERE p.row IN (SELECT rowid FROM picture_texts_fts WHERE picture_texts_fts MATCH ?1)
+               AND m.kind = 'image' AND m.chat <> 'status@broadcast'
+               AND (?2 IS NULL OR p.chat = ?2)
+               AND p.ts BETWEEN ?3 AND ?4
+               AND (?5 OR ?2 IS NOT NULL OR p.chat NOT IN (SELECT id FROM chats WHERE locked = 1))
+             ORDER BY p.ts DESC, p.row DESC",
+        )?;
+        let mut rows = statement.query(params![
+            asked.join(" OR "),
+            chat,
+            filter.from_ts.unwrap_or(i64::MIN),
+            filter.to_ts.unwrap_or(i64::MAX),
+            filter.locked,
+        ])?;
+        let mut found = Vec::new();
+        while found.len() < limit
+            && let Some(row) = rows.next()?
+        {
+            let (from_me, sender): (bool, String) = (row.get(3)?, row.get(4)?);
+            let theirs = match filter.sender {
+                None => true,
+                Some("me") => from_me,
+                Some(who) => !from_me && sender_matches(&sender, who),
+            };
+            if !theirs {
+                continue;
+            }
+            let (text, run): (String, String) = (row.get(6)?, row.get(7)?);
+            let line = text
+                .lines()
+                .chain(run.lines())
+                .find(|line| wanted.iter().any(|wanted| wanted.is_in(line)));
+            if let Some(line) = line {
+                found.push((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    from_me,
+                    sender,
+                    line.to_owned(),
+                    row.get(5)?,
+                ));
+            }
+        }
+        Ok(found)
+    }
+
     /// Those of these voice messages and round videos (chat, id) still here
     /// that the filter lets through, for a search that found them by their
     /// transcripts. The app has the text: in its place is the kind.
@@ -5876,6 +6099,29 @@ impl Store {
                     added_chats = changed;
                 }
             }
+            // What their photos say, which needs no file to be found. A backup
+            // from before 0.16.5 has none of it.
+            if !table_columns(&incoming, "main", "picture_texts")?.is_empty() {
+                let mut read = incoming.prepare(
+                    "SELECT chat, id, text, run FROM picture_texts WHERE text IS NOT NULL",
+                )?;
+                let mut keep = self.db.prepare(
+                    "INSERT INTO picture_texts (chat, id, ts, text, run)
+                     SELECT chat, id, ts, ?3, ?4 FROM messages
+                     WHERE chat = ?1 AND id = ?2 AND kind = 'image'
+                     ON CONFLICT (chat, id) DO UPDATE SET text = excluded.text, run = excluded.run
+                     WHERE text IS NULL",
+                )?;
+                let mut rows = read.query([])?;
+                while let Some(row) = rows.next()? {
+                    keep.execute(params![
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, String>(3)?,
+                    ])?;
+                }
+            }
             // Deleted for everyone since the backup was made: as the line in
             // its place, not with its words again.
             self.db.execute(
@@ -6121,6 +6367,172 @@ mod tests {
         assert_eq!(ids(&orphan), ["f"]);
         assert!(partial);
         assert!(store.thread(chat, "nope", 100).unwrap().0.is_empty());
+    }
+
+    /// A photo whose file is here (`path`), or not.
+    fn photo(chat: &str, id: &str, ts: i64, path: &str) -> Message {
+        Message {
+            kind: "image".into(),
+            media_path: path.into(),
+            ..message(chat, id, ts, "")
+        }
+    }
+
+    #[test]
+    fn photos_wait_to_be_read_and_what_they_say_goes_with_them() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let chat = "905551112233@s.whatsapp.net";
+        let waiting = |store: &Store| -> Vec<String> {
+            let all = store.pictures_to_read(10).unwrap();
+            all.into_iter().map(|(_, id, _)| id).collect()
+        };
+        let texts = |store: &Store| -> i64 {
+            let count = "SELECT count(*) FROM picture_texts";
+            store.db.query_row(count, [], |row| row.get(0)).unwrap()
+        };
+        for (id, ts) in [("a", 10), ("b", 20), ("c", 30), ("d", 40), ("e", 50)] {
+            store.add_message(&photo(chat, id, ts, "/m/x.jpg")).unwrap();
+        }
+        store.add_message(&photo(chat, "far", 60, "")).unwrap();
+        for kind in ["view_once", "video"] {
+            let other = Message {
+                kind: kind.into(),
+                ..photo(chat, kind, 70, "/m/y")
+            };
+            store.add_message(&other).unwrap();
+        }
+        assert_eq!(waiting(&store), ["e", "d", "c", "b", "a"]);
+        assert_eq!(
+            store.pictures_to_read(1).unwrap(),
+            [(chat.to_owned(), "e".to_owned(), "/m/x.jpg".to_owned())]
+        );
+
+        // Read, with words or without: not again.
+        store.set_picture_text(chat, "e", "Toplam 150,00").unwrap();
+        store.set_picture_text(chat, "d", ".. |\n").unwrap();
+        assert_eq!(waiting(&store), ["c", "b", "a"]);
+        // Its file comes later, or goes before it was read.
+        let set = |id: &str, path: &str| {
+            let sql = "UPDATE messages SET media_path = ?2 WHERE id = ?1";
+            store.db.execute(sql, params![id, path]).unwrap();
+        };
+        set("far", "/m/z.jpg");
+        set("c", "");
+        assert_eq!(waiting(&store), ["far", "b", "a"]);
+        // One that was read is known still, though its file went.
+        set("e", "");
+        set("e", "/m/x.jpg");
+        assert_eq!(waiting(&store), ["far", "b", "a"]);
+
+        // Deleted here; for everyone; and of another chat now.
+        store.set_picture_text(chat, "a", "Fatura no 77").unwrap();
+        store.set_picture_text(chat, "b", "Kargo 1234").unwrap();
+        store.delete_message(chat, "a").unwrap();
+        let revoke = "UPDATE messages SET kind = 'revoked', media_path = '' WHERE id = 'b'";
+        store.db.execute_batch(revoke).unwrap();
+        let says = |store: &Store, words: &str| {
+            let filter = SearchFilter::default();
+            store
+                .pictures_saying(words, None, filter, 10)
+                .unwrap()
+                .len()
+        };
+        assert_eq!((says(&store, "fatura"), says(&store, "kargo")), (0, 0));
+        store
+            .merge_chat(chat, "905551112244@s.whatsapp.net")
+            .unwrap();
+        assert_eq!(says(&store, "toplam"), 1);
+        assert_eq!(texts(&store), 3);
+        store
+            .db
+            .execute_batch(
+                "INSERT INTO picture_texts_fts(picture_texts_fts, rank)
+                 VALUES ('integrity-check', 1);",
+            )
+            .unwrap();
+        store.clear().unwrap();
+        assert_eq!(texts(&store), 0);
+    }
+
+    #[test]
+    fn a_photo_is_found_by_what_it_says() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let (one, other) = ("905551112233@s.whatsapp.net", "1@g.us");
+        store.touch_chat(one, Some("One"), 10, 0).unwrap();
+        store.touch_chat(other, Some("Group"), 20, 0).unwrap();
+        store.add_message(&photo(one, "a", 10, "/m/a.jpg")).unwrap();
+        store
+            .add_message(&photo(other, "b", 20, "/m/b.jpg"))
+            .unwrap();
+        let receipt = "İŞLEM DEKONTU\nIBAN TR12 0006 4000 0011 2345 6789 01\nTutar: 1.250,00 TL";
+        store.set_picture_text(one, "a", receipt).unwrap();
+        store.set_picture_text(other, "b", "Görüşürüz").unwrap();
+        let found = |words: &str, chat: Option<&str>, filter: SearchFilter<'_>| {
+            let all = store.pictures_saying(words, chat, filter, 10).unwrap();
+            let each = all.into_iter().map(|hit| (hit.1, hit.5));
+            each.collect::<Vec<_>>()
+        };
+        let all = SearchFilter::default();
+        let is = |id: &str, line: &str| vec![(id.to_owned(), line.to_owned())];
+        assert_eq!(found("dekont", None, all), is("a", "İŞLEM DEKONTU"));
+        assert_eq!(found("gorusuruz", None, all), is("b", "Görüşürüz"));
+        assert_eq!(found("1.250", None, all), is("a", "Tutar: 1.250,00 TL"));
+        // However the number is written, there or in the search.
+        let number = "TR120006400000112345678901";
+        assert_eq!(found("tr1200064", None, all), is("a", number));
+        assert_eq!(found("TR12 0006 4000", None, all).len(), 1);
+        assert_eq!(found("TR 12 00 06 40 00", None, all).len(), 1);
+        // Two letters, another chat, other kinds, other days.
+        assert!(found("tr", None, all).is_empty());
+        assert!(found("dekont", Some(other), all).is_empty());
+        for (kind, here) in [("photo", 1), ("media", 1), ("video", 0), ("link", 0)] {
+            let kind = SearchFilter {
+                kind: Some(kind),
+                ..all
+            };
+            assert_eq!(found("dekont", None, kind).len(), here);
+        }
+        let later = SearchFilter {
+            from_ts: Some(11),
+            ..all
+        };
+        assert!(found("dekont", None, later).is_empty());
+        // A locked chat's only when Locked chats is open, or in the chat itself.
+        let lock = "UPDATE chats SET locked = 1 WHERE id = ?1";
+        store.db.execute(lock, [one]).unwrap();
+        assert!(found("dekont", None, all).is_empty());
+        assert_eq!(found("dekont", Some(one), all).len(), 1);
+        let open = SearchFilter {
+            locked: true,
+            ..all
+        };
+        assert_eq!(found("dekont", None, open).len(), 1);
+    }
+
+    #[test]
+    fn a_backup_has_what_the_photos_say() {
+        let chat = "905551112233@s.whatsapp.net";
+        let plain = backed_up("photo_texts", |source| {
+            for id in ["a", "b"] {
+                source
+                    .add_message(&photo(chat, id, 10, "/m/a.jpg"))
+                    .unwrap();
+            }
+            source.set_picture_text(chat, "a", "Fatura no 77").unwrap();
+        });
+        let mut here = Store::open(Path::new(":memory:")).unwrap();
+        here.import_snapshot(&plain, &|_| true).unwrap();
+        let filter = SearchFilter::default();
+        assert_eq!(
+            here.pictures_saying("fatura", None, filter, 9)
+                .unwrap()
+                .len(),
+            1
+        );
+        // The one that wasn't read there is, here.
+        let waiting = here.pictures_to_read(9).unwrap();
+        assert_eq!(waiting.len(), 1);
+        assert_eq!(waiting[0].1, "b");
     }
 
     #[test]

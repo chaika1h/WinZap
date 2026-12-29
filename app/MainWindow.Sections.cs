@@ -110,6 +110,7 @@ public sealed partial class MainWindow
         StartReminders();
         StartScheduledMessages();
         SyncAutoBackup();
+        StartPictureTexts();
         StartUpdates();
         AppWindow.Closing += (_, args) =>
         {

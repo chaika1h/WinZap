@@ -375,6 +375,9 @@ public sealed partial class MainWindow : Window
             case "history_arrived":
                 PhoneHistoryEvent(type, json);
                 break;
+            case "pictures_to_read":
+                PicturesToRead(json);
+                break;
             case "found_media":
                 FoundMediaArrived(json);
                 break;

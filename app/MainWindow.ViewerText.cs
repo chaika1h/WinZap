@@ -126,6 +126,11 @@ public sealed partial class MainWindow
                 return;
             }
             (List<ReadLine> lines, double turned) = await reading;
+            // The search finds it by this from now on.
+            if (item.Chat.Length > 0 && item.Id.Length > 0)
+            {
+                Engine.PictureRead(item.Chat, item.Id, TextOf(lines));
+            }
             if (lines.Count == 0)
             {
                 EndViewerText();

@@ -41,9 +41,10 @@ public sealed partial class MainWindow
     /// <param name="Spoken">What a voice message or a round video says, when
     /// that is known; null for the others.</param>
     /// <param name="Match">It was found by that, not by its words.</param>
+    /// <param name="InPhoto">It was found by what is written in the photo: that is its text.</param>
     private sealed record FindHit(
         string Id, long Ts, bool Mine, string Sender, string Who, string Text, string? Spoken, bool Match,
-        string Kind, int Status, long Duration, string FileName, long FileSize)
+        string Kind, int Status, long Duration, string FileName, long FileSize, bool InPhoto)
     {
         public bool Pictured => Kind is "image" or "video" or "ptv";
     }
@@ -556,7 +557,7 @@ public sealed partial class MainWindow
             mine ? Strings.T("You") : who.Length > 0 ? Strings.Us(who) : name,
             Said("text"),
             kind is "audio" or "ptv" ? VoiceTranscriber.GetCached(chat, id) : null,
-            match, kind, (int)Number("status"), Number("duration"), Said("file_name"), Number("file_size"));
+            match, kind, (int)Number("status"), Number("duration"), Said("file_name"), Number("file_size"), Flag(json, "in_photo"));
     }
 
     /// <summary>"7 messages", or "2 / 7" of them; and whether there is one
@@ -720,6 +721,11 @@ public sealed partial class MainWindow
                 "document" when hit.Kind == "document" => Strings.T("Document"),
                 _ => hit.Text,
             };
+            if (hit.InPhoto)
+            {
+                // Not what was written under it.
+                block.Inlines.Add(new Run { Text = KindGlyphs.Photo, FontFamily = icons, Foreground = dim });
+            }
             AddHighlighted(block, Snippet(text, query), query);
         }
     }

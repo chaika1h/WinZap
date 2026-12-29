@@ -161,6 +161,17 @@ pub enum Command {
         first_name: String,
         last_name: String,
     },
+    /// Some photos whose text wasn't read yet, the newest: answered with a
+    /// `pictures_to_read` event.
+    GetPicturesToRead {
+        most: u32,
+    },
+    /// What is written in a photo, nothing when nothing is.
+    PictureRead {
+        chat: String,
+        id: String,
+        text: String,
+    },
     /// Deletes a contact from the phone's address book.
     DeleteContact {
         id: String,
@@ -1663,6 +1674,9 @@ enum Event<'a> {
         vacuumed: bool,
         chats: Vec<settings::ChatStorageStat>,
         largest: Vec<settings::LargeMediaStat>,
+    },
+    PicturesToRead {
+        pictures: Vec<search::PictureToRead>,
     },
     BackupResult {
         action: &'a str,
@@ -3737,6 +3751,8 @@ impl Engine {
                 last_name,
             } => self.save_contact(number, first_name, last_name),
             Command::DeleteContact { id } => self.delete_contact(id),
+            Command::GetPicturesToRead { most } => self.send_pictures_to_read(most),
+            Command::PictureRead { chat, id, text } => self.picture_read(&chat, &id, &text),
             Command::GetStarred { chat, locked } => self.send_starred(&chat, locked),
             Command::GetThread { chat, id } => self.send_thread(&chat, &id),
             Command::PinMessage { chat, id, days } => self.pin_message(chat, id, days),
