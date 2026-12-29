@@ -62,7 +62,8 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Logged out: what was typed, looked for and chosen for a chat
-    /// isn't the next account's.</summary>
+    /// isn't the next account's. Quick replies stay: they were written here,
+    /// for any chat, and are kept nowhere else.</summary>
     private void ClearWordsOnLogout()
     {
         _settings.Drafts.Clear();
@@ -70,7 +71,6 @@ public sealed partial class MainWindow
         _settings.FindWords.Clear();
         _settings.RecentSearches.Clear();
         _settings.ChatThemes.Clear();
-        _settings.QuickReplies.Clear();
         _settings.SilentChats.Clear();
         _settings.TranscribedChats.Clear();
         _settings.UntranscribedChats.Clear();
