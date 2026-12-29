@@ -52,6 +52,10 @@ fn emails_in(text: &str) -> Vec<(String, Range<usize>)> {
         let before = bytes[..at].iter().rev().take_while(|one| named(one));
         let name = text[at - before.count()..at].trim_start_matches(['.', '-', '%', '+']);
         let start = at - name.len();
+        // "ali@ornek.com@veli.com": the first one is an address already.
+        if found.last().is_some_and(|(_, before)| start < before.end) {
+            continue;
+        }
         // In a link it is somebody's page, or a place's coordinates.
         if name.is_empty() || name.ends_with('.') || text[..start].ends_with('/') {
             continue;
@@ -86,7 +90,10 @@ fn rest_of(text: &str, found: &[(String, Range<usize>)]) -> String {
     let mut without = String::with_capacity(text.len());
     let mut at = 0;
     for (_, place) in found {
-        without.extend(text[at..place.start].chars().filter(|one| *one != GONE));
+        let Some(before) = text.get(at..place.start) else {
+            continue;
+        };
+        without.extend(before.chars().filter(|one| *one != GONE));
         without.push(GONE);
         at = place.end;
     }
@@ -169,6 +176,29 @@ mod tests {
             "",
         ] {
             assert!(emails(text).is_empty(), "{text}: {:?}", emails(text));
+        }
+    }
+
+    #[test]
+    fn no_text_is_too_odd() {
+        // One run into another: the first is an address, and the rest isn't.
+        let things = Things::of("ali@ornek.example@veli.example yaz", Only::Email);
+        assert_eq!(things.list, ["ali@ornek.example"]);
+        assert_eq!(things.rest, "@veli.example yaz");
+        // Whatever stands beside whatever, each is after the one before it.
+        const PIECES: [&str; 8] = ["ab", "ab.ab", "@", ".", "ı", "/", " ", "\n"];
+        for mut which in 0..PIECES.len().pow(6) {
+            let mut text = String::new();
+            while which > 0 {
+                text.push_str(PIECES[which % PIECES.len()]);
+                which /= PIECES.len();
+            }
+            let mut at = 0;
+            for (thing, place) in things_in(&text, Only::Email) {
+                assert!(place.start >= at && text[place.clone()] == thing, "{text}");
+                at = place.end;
+            }
+            Things::of(&text, Only::Email);
         }
     }
 
