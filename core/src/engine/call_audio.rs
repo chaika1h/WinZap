@@ -103,41 +103,69 @@ pub(super) struct Devices {
 }
 
 impl Devices {
-    /// Moves the call to Windows' own choice, for those that are gone. Picked
-    /// again, the old one is another device than that and is opened anew. Each
+    /// Moves the call to Windows' own choice, for those that are gone. Each
     /// side is tried on its own so a missing fallback on one does not stop the
-    /// other from moving. Returns `(mic_switched, speaker_switched)`.
-    pub(super) fn leave_gone(&mut self, mic: bool, speaker: bool) -> (bool, bool) {
+    /// other from moving. Returns the notices of it; the window shows one at a
+    /// time, so the one that has no other is said last.
+    pub(super) fn leave_gone(&mut self, mic: bool, speaker: bool) -> Vec<&'static str> {
+        self.forget(mic, speaker);
         let host = cpal::default_host();
         let default = Wanted::default();
-        let mut mic_ok = false;
-        let mut speaker_ok = false;
-        if mic {
-            match self.open_mic(&host, &default) {
-                Ok(()) => mic_ok = true,
-                Err(error) => log::warn!("call: no other microphone: {error}"),
-            }
-        }
+        let mut moved = Vec::new();
+        let mut lost = Vec::new();
         if speaker {
             match self.open_speaker(&host, &default) {
-                Ok(()) => speaker_ok = true,
-                Err(error) => log::warn!("call: no other speaker: {error}"),
+                Ok(()) => moved.push("speaker_gone"),
+                Err(error) => {
+                    log::warn!("call: no other speaker: {error}");
+                    lost.push("speaker_lost");
+                }
             }
         }
-        (mic_ok, speaker_ok)
+        if mic {
+            match self.open_mic(&host, &default) {
+                Ok(()) => moved.push("mic_gone"),
+                Err(error) => {
+                    log::warn!("call: no other microphone: {error}");
+                    lost.push("mic_lost");
+                }
+            }
+        }
+        moved.extend(lost);
+        moved
+    }
+
+    /// Those that are gone are nobody's choice any more, so that whichever is
+    /// picked next is opened: the same one plugged in again, or Windows' own.
+    fn forget(&mut self, mic: bool, speaker: bool) {
+        let none = Wanted {
+            id: String::new(),
+            name: "\0".to_owned(),
+        };
+        if mic {
+            self.mic = none.clone();
+        }
+        if speaker {
+            self.speaker = none;
+        }
     }
 
     /// Moves the call to other devices (those not changed stay). Blocks a
-    /// moment: off the engine's thread. On failure the old ones go on.
+    /// moment: off the engine's thread. On failure the old ones go on; one
+    /// that can't be opened doesn't keep the other from it.
     pub(super) fn switch(&mut self, mic: &Wanted, speaker: &Wanted) -> Result<(), String> {
         let host = cpal::default_host();
-        if *mic != self.mic {
-            self.open_mic(&host, mic)?;
-        }
-        if *speaker != self.speaker {
-            self.open_speaker(&host, speaker)?;
-        }
-        Ok(())
+        let heard = if *mic == self.mic {
+            Ok(())
+        } else {
+            self.open_mic(&host, mic)
+        };
+        let played = if *speaker == self.speaker {
+            Ok(())
+        } else {
+            self.open_speaker(&host, speaker)
+        };
+        heard.and(played)
     }
 
     fn open_mic(&mut self, host: &cpal::Host, mic: &Wanted) -> Result<(), String> {
@@ -689,6 +717,36 @@ unsafe extern "system" {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_device_that_went_is_opened_when_it_is_picked_again() {
+        let headset = Wanted {
+            id: "{0.0.1.00000000}.{headset}".into(),
+            name: "Headset".into(),
+        };
+        let (mic_frames, _mic) = async_channel::bounded(1);
+        let (_speaker, speaker_frames) = async_channel::bounded(1);
+        let mut devices = Devices {
+            mic: headset.clone(),
+            speaker: headset.clone(),
+            mic_frames,
+            speaker_frames,
+            mic_stop: Arc::default(),
+            speaker_stop: Arc::default(),
+            heard: Arc::default(),
+            mic_level: Arc::default(),
+            speaker_level: Arc::default(),
+            gone: Arc::default(),
+        };
+        // With no other microphone it stays so until one is picked, and what
+        // is picked is opened only when it isn't the one there is.
+        devices.forget(true, false);
+        assert_ne!(devices.mic, headset);
+        assert_ne!(devices.mic, Wanted::default());
+        assert_eq!(devices.speaker, headset);
+        devices.forget(false, true);
+        assert_ne!(devices.speaker, headset);
+    }
 
     #[test]
     fn resampling_keeps_the_length_in_proportion() {

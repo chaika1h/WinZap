@@ -577,6 +577,8 @@ internal static partial class Strings
         ["Your microphone isn't picking anything up. Check that WinZap is allowed to use it in Windows' privacy settings (Microphone), and which microphone is selected in Settings."] = "Mikrofon Anda tidak menangkap suara. Periksa apakah WinZap boleh menggunakannya di setelan privasi Windows (Mikrofon) dan mikrofon mana yang dipilih di Pengaturan.",
         ["Your microphone was disconnected. The call goes on with Windows' default one."] = "Mikrofon Anda terputus. Panggilan berlanjut dengan mikrofon bawaan Windows.",
         ["Your headphones or speakers were disconnected. The call goes on with Windows' default ones."] = "Headphone atau speaker Anda terputus. Panggilan berlanjut dengan keluaran bawaan Windows.",
+        ["Your microphone was disconnected and there is no other. Connect one and choose it in this window to be heard."] = "Mikrofon Anda terputus dan tidak ada yang lain. Sambungkan mikrofon, lalu pilih di jendela ini agar suara Anda terdengar.",
+        ["Your headphones or speakers were disconnected and there are no others. Connect some and choose them in this window to hear the call."] = "Headphone atau speaker Anda terputus dan tidak ada yang lain. Sambungkan perangkat, lalu pilih di jendela ini untuk mendengar panggilan.",
         ["Your phone is linked"] = "Telepon Anda tertaut",
         ["Your screen's video couldn't be sent."] = "Video layar Anda tidak dapat dikirim.",
         ["Your security code with {0} changed. Click to learn more."] = "Kode keamanan Anda dengan {0} berubah. Klik untuk mempelajari selengkapnya.",

@@ -577,6 +577,8 @@ internal static partial class Strings
         ["Your microphone isn't picking anything up. Check that WinZap is allowed to use it in Windows' privacy settings (Microphone), and which microphone is selected in Settings."] = "Votre micro ne capte rien. Vérifiez que WinZap est autorisé à l’utiliser dans les paramètres de confidentialité de Windows (Microphone) et quel micro est choisi dans les Réglages.",
         ["Your microphone was disconnected. The call goes on with Windows' default one."] = "Votre micro a été déconnecté. L’appel continue avec celui par défaut de Windows.",
         ["Your headphones or speakers were disconnected. The call goes on with Windows' default ones."] = "Votre casque ou vos haut-parleurs ont été déconnectés. L’appel continue avec la sortie par défaut de Windows.",
+        ["Your microphone was disconnected and there is no other. Connect one and choose it in this window to be heard."] = "Votre micro a été déconnecté et il n’y en a pas d’autre. Branchez-en un et choisissez-le dans cette fenêtre pour qu’on vous entende.",
+        ["Your headphones or speakers were disconnected and there are no others. Connect some and choose them in this window to hear the call."] = "Votre casque ou vos haut-parleurs ont été déconnectés et il n’y en a pas d’autres. Branchez-en et choisissez-les dans cette fenêtre pour entendre l’appel.",
         ["Your phone is linked"] = "Votre téléphone est connecté",
         ["Your screen's video couldn't be sent."] = "Impossible d’envoyer la vidéo de votre écran.",
         ["Your security code with {0} changed. Click to learn more."] = "Votre code de sécurité avec {0} a changé. Cliquez pour en savoir plus.",

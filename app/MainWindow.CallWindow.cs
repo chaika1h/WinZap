@@ -602,6 +602,15 @@ public sealed partial class MainWindow
                 window.MicId = "";
                 window.Notice(Strings.T("Your microphone was disconnected. The call goes on with Windows' default one."), lasting: false);
                 break;
+            case "mic_lost":
+                // Picked in the menu, also the same one again, it is opened.
+                window.MicId = "";
+                window.Notice(Strings.T("Your microphone was disconnected and there is no other. Connect one and choose it in this window to be heard."));
+                break;
+            case "speaker_lost":
+                window.SpeakerId = "";
+                window.Notice(Strings.T("Your headphones or speakers were disconnected and there are no others. Connect some and choose them in this window to hear the call."));
+                break;
             case "speaker_gone":
                 window.SpeakerId = "";
                 window.Notice(Strings.T("Your headphones or speakers were disconnected. The call goes on with Windows' default ones."), lasting: false);

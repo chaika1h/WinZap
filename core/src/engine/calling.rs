@@ -1950,16 +1950,11 @@ impl Engine {
                                 let mut devices = devices
                                     .lock()
                                     .unwrap_or_else(std::sync::PoisonError::into_inner);
-                                let (mic_ok, speaker_ok) = devices.leave_gone(mic, speaker);
-                                for (switched, notice) in
-                                    [(mic_ok, "mic_gone"), (speaker_ok, "speaker_gone")]
-                                {
-                                    if switched {
-                                        let _ = inputs.send(Input::Call(CallInput::Notice {
-                                            generation,
-                                            notice,
-                                        }));
-                                    }
+                                for notice in devices.leave_gone(mic, speaker) {
+                                    let _ = inputs.send(Input::Call(CallInput::Notice {
+                                        generation,
+                                        notice,
+                                    }));
                                 }
                             });
                         }

@@ -577,6 +577,8 @@ internal static partial class Strings
         ["Your microphone isn't picking anything up. Check that WinZap is allowed to use it in Windows' privacy settings (Microphone), and which microphone is selected in Settings."] = "Je microfoon vangt niets op. Controleer of WinZap hem mag gebruiken in de privacyinstellingen van Windows (Microfoon) en welke microfoon in de Instellingen is gekozen.",
         ["Your microphone was disconnected. The call goes on with Windows' default one."] = "Je microfoon is losgekoppeld. Het gesprek gaat verder met de standaardmicrofoon van Windows.",
         ["Your headphones or speakers were disconnected. The call goes on with Windows' default ones."] = "Je koptelefoon of luidsprekers zijn losgekoppeld. Het gesprek gaat verder via de standaarduitvoer van Windows.",
+        ["Your microphone was disconnected and there is no other. Connect one and choose it in this window to be heard."] = "Je microfoon is losgekoppeld en er is geen andere. Sluit er een aan en kies die in dit venster, zodat ze je horen.",
+        ["Your headphones or speakers were disconnected and there are no others. Connect some and choose them in this window to hear the call."] = "Je koptelefoon of luidsprekers zijn losgekoppeld en er zijn geen andere. Sluit er een aan en kies die in dit venster om het gesprek te horen.",
         ["Your phone is linked"] = "Je telefoon is gekoppeld",
         ["Your screen's video couldn't be sent."] = "Kan het beeld van je scherm niet versturen.",
         ["Your security code with {0} changed. Click to learn more."] = "Je beveiligingscode met {0} is gewijzigd. Klik voor meer informatie.",
