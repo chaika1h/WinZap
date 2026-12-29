@@ -84,6 +84,13 @@ impl Upgrade {
         }
     }
 
+    /// The call is a group's from now on: nobody asks for video in one, and
+    /// what they asked for before is no longer answered.
+    pub fn of_group(&mut self) {
+        self.asked = None;
+        self.put_off = false;
+    }
+
     /// Cameras come and go without asking.
     pub fn is_video(&self) -> bool {
         self.stage == Stage::Video

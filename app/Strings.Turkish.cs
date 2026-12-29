@@ -1118,7 +1118,7 @@ internal static partial class Strings
         ["{0} is calling"] = "{0} arıyor",
         ["Incoming group voice call"] = "Gelen grup sesli araması",
         ["Incoming group video call"] = "Gelen grup görüntülü araması",
-        ["People can be added to group calls. Start one from a group."] = "Kişiler grup aramalarına eklenebilir. Bir gruptan arama başlatın.",
+        ["You can add people once the call is answered."] = "Arama yanıtlanınca kişi ekleyebilirsiniz.",
         ["Not in the call"] = "Aramada değil",
         ["Ring"] = "Çaldır",
         ["{0} people"] = "{0} kişi",

@@ -1111,7 +1111,7 @@ internal static partial class Strings
         ["{0} is calling"] = "{0} звонит",
         ["Incoming group voice call"] = "Входящий групповой аудиозвонок",
         ["Incoming group video call"] = "Входящий групповой видеозвонок",
-        ["People can be added to group calls. Start one from a group."] = "В групповой звонок можно добавлять людей. Начните его из группы.",
+        ["You can add people once the call is answered."] = "Добавить людей можно, когда на звонок ответят.",
         ["Not in the call"] = "Не в звонке",
         ["Ring"] = "Позвонить",
         ["{0} people"] = "{0} {0:человек|человека|человек}",

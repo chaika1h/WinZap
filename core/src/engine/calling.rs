@@ -34,7 +34,7 @@ use super::call_upgrade::{Answer, Upgrade};
 use super::call_video::{Sight, Sights, camera_on};
 use super::group_sound::{self, Mute};
 use super::{Engine, Event, Input, now};
-use crate::store::{Call, Message};
+use crate::store::{Call, CallWith, Message};
 
 /// Us, among a call's people.
 pub(super) const ME: &str = "me";
@@ -253,8 +253,9 @@ pub(super) struct Current {
     /// A call link's call (`peer` is its address): nobody to ring, and not
     /// kept in the Calls list.
     pub(super) link: bool,
-    /// A group call (`peer` the group, or the person who called a few):
-    /// its people, as last known, and their state in it.
+    /// A group call (`peer` the group, or the person who called a few, or
+    /// whose call somebody was added to): its people, as last known, and
+    /// their state in it.
     pub(super) group: bool,
     people: Vec<(String, &'static str)>,
     /// Everyone who was ever asked into it, for the Calls list.
@@ -2048,7 +2049,8 @@ impl Engine {
                         }
                     }
                     CallInput::Picture { number, .. } => {
-                        current.picture = number;
+                        // The last word of the picture it had as a person's.
+                        current.picture = if current.group { 0 } else { number };
                         current.screens_stand_still();
                         self.emit_call("", "");
                     }
@@ -2154,6 +2156,7 @@ impl Engine {
                 duration,
                 video: current.video,
                 result: result.to_owned(),
+                people: self.a_few(&current),
                 ..Call::default()
             };
             let _ = self.store.add_call(&call);
@@ -2193,6 +2196,28 @@ impl Engine {
         self.emit_calls();
     }
 
+    /// Whom a call was with, when it was with a few people of no group: one
+    /// of them alone says too little.
+    fn a_few(&self, current: &Current) -> Vec<CallWith> {
+        if current.peer.ends_with("@g.us") {
+            return Vec::new();
+        }
+        let mut people: Vec<CallWith> = Vec::new();
+        for (who, _) in current.asked.were_in() {
+            let id = self.chat_id(who);
+            if !self.is_me(&id) && people.iter().all(|one| one.id != id) {
+                people.push(CallWith {
+                    id,
+                    ..CallWith::default()
+                });
+            }
+        }
+        if people.len() < 2 {
+            people.clear();
+        }
+        people
+    }
+
     /// How many were in a group's call that ended here; 0 for a person's.
     fn people_in(&self, current: &Current) -> u32 {
         let starter = if current.from_me { ME } else { &current.caller };
@@ -2228,6 +2253,14 @@ impl Engine {
         };
         if current.people == list {
             return;
+        }
+        // Somebody was added to a person's call, here or by them: from now on
+        // it is a group's.
+        if !current.group && !current.link {
+            log::info!("call: a person's call is a group's now");
+            current.group = true;
+            current.picture = 0;
+            current.upgrade.of_group();
         }
         let before = std::mem::replace(&mut current.people, list);
         // Clear raised hands and microphones for participants who left.
@@ -3858,6 +3891,73 @@ mod tests {
                 .unwrap();
             assert_eq!(last["reason"], "unanswered");
         }
+    }
+
+    #[tokio::test]
+    async fn a_persons_call_somebody_is_added_to_goes_on_as_a_groups() {
+        const THIRD: &str = "3@s.whatsapp.net";
+        let (mut engine, told) = engine();
+        engine.calls.current = Some(Current {
+            id: "AB".into(),
+            state: "active",
+            answered: Some(now() - 60),
+            from_me: true,
+            picture: 7,
+            ..Current::new(1, CALLER, Sights::default())
+        });
+        let roster = |added: &str| CallInput::Roster {
+            generation: 1,
+            people: [(US, "connected"), (CALLER, "connected"), (THIRD, added)]
+                .map(|(who, state)| (who.parse().unwrap(), state.to_owned()))
+                .into(),
+        };
+        // Nothing was said of anybody: it is a person's.
+        engine.call_input(CallInput::Roster {
+            generation: 1,
+            people: Vec::new(),
+        });
+        assert!(!engine.calls.current.as_ref().unwrap().group);
+
+        engine.call_input(roster("invited"));
+        // Its last word comes after: nobody's picture is the call's own now.
+        engine.call_input(CallInput::Picture {
+            generation: 1,
+            of: None,
+            number: 7,
+        });
+        let last = told.lock().unwrap().last().unwrap().clone();
+        assert_eq!(
+            (&last["type"], &last["id"]),
+            (&"call_state".into(), &"AB".into())
+        );
+        assert_eq!(last["group"], true);
+        assert_eq!(last["state"], "active");
+        assert_eq!(last["picture"], 0);
+        let states: Vec<_> = last["participants"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|one| (one["id"].clone(), one["state"].clone()))
+            .collect();
+        assert_eq!(
+            states,
+            [
+                (CALLER.into(), "connected".into()),
+                (THIRD.into(), "ringing".into())
+            ]
+        );
+
+        // The list of calls has it once, with both, under who was called.
+        engine.call_input(roster("connected"));
+        engine.end_call();
+        let calls = engine.store.calls(10).unwrap();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(
+            (calls[0].peer.as_str(), calls[0].result.as_str()),
+            (CALLER, "answered")
+        );
+        let with: Vec<_> = calls[0].people.iter().map(|one| one.id.as_str()).collect();
+        assert_eq!(with, [CALLER, THIRD]);
     }
 
     #[test]

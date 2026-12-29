@@ -129,7 +129,7 @@ impl Engine {
         };
         let result = result_of(call, failed);
         let person = [(person.to_non_ad(), result)];
-        let called = if call.peer.ends_with("@g.us") {
+        let called = if call.peer.ends_with("@g.us") || !call.people.is_empty() {
             &asked.0[..]
         } else {
             &person[..]

@@ -129,8 +129,9 @@ impl VideoSink for Screen {
 }
 
 impl Screen {
-    /// Ready for a call's picture; None when it can't be decoded (the call
+    /// Ready for a person's picture; None when it can't be decoded (the call
     /// goes on with voice). The engine is told when it shows, and when not.
+    /// Should somebody be added to the call, it goes on as a group's.
     pub fn open(
         generation: u64,
         inputs: &mpsc::UnboundedSender<Input>,
@@ -143,9 +144,9 @@ impl Screen {
                 call.request_peer_keyframe(urgency);
             }
         };
-        let inputs = inputs.clone();
+        let told = inputs.clone();
         let shows = move |number| {
-            let _ = inputs.send(Input::Call(CallInput::Picture {
+            let _ = told.send(Input::Call(CallInput::Picture {
                 generation,
                 of: None,
                 number,
@@ -157,7 +158,10 @@ impl Screen {
             off: Arc::clone(&off),
             said: said.clone(),
         };
-        let pieces = begin(ways, health.clone(), ask, shows)?;
+        let theirs = begin(ways, health.clone(), ask, shows)?;
+        let (pieces, waiting) = async_channel::bounded(WAITING);
+        let each = each(generation, inputs, call.clone(), said.clone());
+        tokio::spawn(sort(waiting, Some(theirs), each));
         Some(Self {
             pieces,
             call,
@@ -176,35 +180,9 @@ impl Screen {
     ) -> Self {
         let (pieces, waiting) = async_channel::bounded(WAITING);
         let call = Arc::<OnceLock<CallHandle>>::default();
-        let (asked, inputs) = (call.clone(), inputs.clone());
-        let apart = Arc::new(Mutex::new(None));
         let said = Arc::<Mutex<Said>>::default();
-        let knows = said.clone();
-        tokio::spawn(sort(waiting, move |who| {
-            let (call, apart) = (asked.clone(), apart.clone());
-            let ask = move |_| {
-                if let Some(call) = call.get()
-                    && is_due(&apart, Instant::now())
-                {
-                    call.request_peer_keyframe(KeyframeUrgency::Immediate);
-                }
-            };
-            let (inputs, of) = (inputs.clone(), who.clone());
-            let shows = move |number| {
-                let _ = inputs.send(Input::Call(CallInput::Picture {
-                    generation,
-                    of: Some(of.clone()),
-                    number,
-                }));
-            };
-            let ways = Ways {
-                passes: true,
-                off: Arc::default(),
-                said: knows.clone(),
-            };
-            // Its own health: how theirs comes says nothing of ours.
-            begin(ways, Health::default(), ask, shows)
-        }));
+        let each = each(generation, inputs, call.clone(), said.clone());
+        tokio::spawn(sort(waiting, None, each));
         Self {
             pieces,
             call,
@@ -310,10 +288,49 @@ fn begin(
     Some(pieces)
 }
 
+/// Begins the picture of one of a group's people.
+fn each(
+    generation: u64,
+    inputs: &mpsc::UnboundedSender<Input>,
+    asked: Arc<OnceLock<CallHandle>>,
+    knows: Arc<Mutex<Said>>,
+) -> impl Fn(&Jid) -> Option<async_channel::Sender<VideoFrame>> + Send + 'static {
+    let inputs = inputs.clone();
+    let apart = Arc::new(Mutex::new(None));
+    move |who| {
+        let (call, apart) = (asked.clone(), apart.clone());
+        let ask = move |_| {
+            if let Some(call) = call.get()
+                && is_due(&apart, Instant::now())
+            {
+                call.request_peer_keyframe(KeyframeUrgency::Immediate);
+            }
+        };
+        let (inputs, of) = (inputs.clone(), who.clone());
+        let shows = move |number| {
+            let _ = inputs.send(Input::Call(CallInput::Picture {
+                generation,
+                of: Some(of.clone()),
+                number,
+            }));
+        };
+        let ways = Ways {
+            passes: true,
+            off: Arc::default(),
+            said: knows.clone(),
+        };
+        // Its own health: how theirs comes says nothing of ours.
+        begin(ways, Health::default(), ask, shows)
+    }
+}
+
 /// Passes a group's pieces on, each to the picture of who it is from, which
-/// `begin` gives when there is none (yet, or any more).
+/// `begin` gives when there is none (yet, or any more). A person's have no
+/// name on them and go to `one`, until the first that has: somebody was added
+/// to the call, and theirs come by name from then on as well.
 async fn sort(
     pieces: async_channel::Receiver<VideoFrame>,
+    mut one: Option<async_channel::Sender<VideoFrame>>,
     begin: impl Fn(&Jid) -> Option<async_channel::Sender<VideoFrame>>,
 ) {
     let mut pictures: HashMap<Jid, async_channel::Sender<VideoFrame>> = HashMap::new();
@@ -323,8 +340,12 @@ async fn sort(
             break;
         }
         let Some(who) = piece.sender.as_ref().map(Jid::to_non_ad) else {
+            if let Some(one) = &one {
+                let _ = one.try_send(piece);
+            }
             continue;
         };
+        one = None;
         let picture = match pictures.get(&who).filter(|picture| !picture.is_closed()) {
             Some(picture) => picture,
             None => {
@@ -616,7 +637,20 @@ mod tests {
         let shows = shown.clone();
         let known = Arc::<Mutex<Said>>::default();
         let knows = known.clone();
-        let task = runtime.spawn(sort(waiting, move |who| {
+        // It began as one person's.
+        let alone = Arc::new(Mutex::new(Vec::new()));
+        let seen = alone.clone();
+        let ways = Ways {
+            passes: false,
+            off: Arc::default(),
+            said: known.clone(),
+        };
+        let tell = move |number| seen.lock().unwrap().push(number != 0);
+        let one = {
+            let _in = runtime.enter();
+            begin(ways, Health::default(), |_| {}, tell).unwrap()
+        };
+        let task = runtime.spawn(sort(waiting, Some(one), move |who| {
             let (who, shows) = (who.to_string(), shows.clone());
             let ways = Ways {
                 passes: true,
@@ -633,6 +667,17 @@ mod tests {
             )
         }));
         let (wide, small) = (pieces(320, 180, 2), pieces(160, 90, 2));
+        let unnamed = VideoFrame::builder()
+            .data(wide[0].clone())
+            .keyframe(true)
+            .orientation(0)
+            .timestamp(0)
+            .generation(1)
+            .build();
+        give.send_blocking(unnamed).unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(*alone.lock().unwrap(), [true]);
+        assert!(shown.lock().unwrap().is_empty());
         let send = |at: usize| {
             for (from, pieces, turned) in [("1:3@lid", &wide, 0), ("2@lid", &small, 1)] {
                 let piece = VideoFrame::builder()
@@ -648,6 +693,8 @@ mod tests {
             std::thread::sleep(Duration::from_millis(200));
         };
         send(0);
+        // Somebody was added: the one picture is over, and each has theirs.
+        assert_eq!(*alone.lock().unwrap(), [true, false]);
         send(1);
         let first = shown.lock().unwrap().clone();
         // One left the call: what comes of them from then on is another

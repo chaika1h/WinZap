@@ -2829,13 +2829,14 @@ public sealed partial class MainWindow : Window
 
     /// <summary>Asks which chats something goes to (Forward, sending a call
     /// link), or whom to call. Null when it was closed.</summary>
-    private async Task<List<string>?> PickChatsAsync(string title, Func<int, string> act, bool peopleOnly = false, FrameworkElement? foot = null)
+    private async Task<List<string>?> PickChatsAsync(string title, Func<int, string> act, bool peopleOnly = false, FrameworkElement? foot = null,
+        IReadOnlySet<string>? without = null)
     {
         PeopleAnswer? answer = await AskPeopleAsync(new PeopleAsk
         {
             Title = title,
             Hint = Strings.T("Search name or number"),
-            Rows = query => EveryoneRows(query, peopleOnly),
+            Rows = query => EveryoneRows(query, peopleOnly, without),
             Act = act,
             Foot = foot,
         });

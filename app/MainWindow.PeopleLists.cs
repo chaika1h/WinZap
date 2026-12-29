@@ -171,15 +171,16 @@ public sealed partial class MainWindow
     /// groups, then the other people by name, with a chat or without. Searched
     /// for, all in one: the chats, newest first, then the contacts.</summary>
     /// <param name="peopleOnly">No groups, and not ourselves.</param>
-    private List<PersonRow> EveryoneRows(string query, bool peopleOnly = false)
+    /// <param name="without">Those who aren't asked for (they are there already).</param>
+    private List<PersonRow> EveryoneRows(string query, bool peopleOnly = false, IReadOnlySet<string>? without = null)
     {
         List<ChatItem> chats = _allChats
-            .Where(chat => !HiddenChat(chat.Id) && Found(query, chat.Id, chat.Name)
+            .Where(chat => !HiddenChat(chat.Id) && without?.Contains(chat.Id) != true && Found(query, chat.Id, chat.Name)
                 && (!peopleOnly || (chat.Kind == "person" && !IsSelf(chat.Id))))
             .OrderByDescending(chat => chat.LastTs)
             .ToList();
         IEnumerable<PersonRow> contacts = ContactRows(query, chats.Select(chat => chat.Id).ToHashSet())
-            .Where(contact => !HiddenChat(contact.Id));
+            .Where(contact => !HiddenChat(contact.Id) && without?.Contains(contact.Id) != true);
         if (query.Length > 0)
         {
             return chats.Select(ChatRow).Concat(contacts).ToList();

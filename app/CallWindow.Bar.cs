@@ -66,13 +66,14 @@ internal sealed partial class CallWindow
 
     private void AddPeople()
     {
-        if (_group || _link)
+        // A person's call goes on as a group's, once they are in it.
+        if (_group || _link || _state == "active")
         {
             AddPeoplePressed?.Invoke();
         }
         else
         {
-            Notice(Strings.T("People can be added to group calls. Start one from a group."), lasting: false);
+            Notice(Strings.T("You can add people once the call is answered."), lasting: false);
         }
     }
 

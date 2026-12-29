@@ -120,6 +120,9 @@ internal sealed partial class CallWindow
 
     // --- who is there ---------------------------------------------------------------
 
+    /// <summary>Those who are in the call, or ring: they can't be added to it.</summary>
+    public IEnumerable<string> InIt => _people.Where(person => person.State != "left").Select(person => person.Id).Append(Peer);
+
     public void SetPeople(IReadOnlyList<Person> people)
     {
         _people = people;
@@ -204,6 +207,11 @@ internal sealed partial class CallWindow
             Visibility seen = shown ? Visibility.Visible : Visibility.Collapsed;
             _groupView.Visibility = seen;
             _pipTiles.Visibility = seen;
+            // Somebody was added to a person's call.
+            if (shown && _state == "active")
+            {
+                Motion.FadeIn(_groupView);
+            }
             // Ours goes from the corner to a tile of its own, or back.
             Motion.Cancel(_mirror);
             _mirror.Visibility = !shown && Shown && !Ended ? Visibility.Visible : Visibility.Collapsed;

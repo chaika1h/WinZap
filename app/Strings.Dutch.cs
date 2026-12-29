@@ -1111,7 +1111,7 @@ internal static partial class Strings
         ["{0} is calling"] = "{0} belt",
         ["Incoming group voice call"] = "Inkomende groepsoproep",
         ["Incoming group video call"] = "Inkomende groepsvideo-oproep",
-        ["People can be added to group calls. Start one from a group."] = "Aan groepsoproepen kunnen mensen worden toegevoegd. Start er een vanuit een groep.",
+        ["You can add people once the call is answered."] = "Je kunt mensen toevoegen zodra de oproep is beantwoord.",
         ["Not in the call"] = "Niet in het gesprek",
         ["Ring"] = "Bellen",
         ["{0} people"] = "{0} {0:persoon|personen}",

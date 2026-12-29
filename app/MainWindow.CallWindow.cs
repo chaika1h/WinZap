@@ -260,18 +260,20 @@ public sealed partial class MainWindow
         return true;
     }
 
-    /// <summary>Add people, from a group call's window: the people picked ring.</summary>
+    /// <summary>Add people, from a call's window: the people picked ring, and
+    /// a person's call goes on as a group's.</summary>
     private async Task AddToCallAsync()
     {
         ShowFromBackground();
         await HeadedDialog.NoneOpenAsync();
         // Over, or locked, meanwhile.
-        if (_locked || _callWindow is not { Ended: false })
+        if (_locked || _callWindow is not { Ended: false } window)
         {
             return;
         }
-        List<string>? people = await PickChatsAsync(Strings.T("Add to call"), AddWords, peopleOnly: true);
-        if (people is { Count: > 0 })
+        List<string>? people = await PickChatsAsync(Strings.T("Add to call"), AddWords, peopleOnly: true, without: window.InIt.ToHashSet());
+        // Not into another call than the one they were picked for.
+        if (people is { Count: > 0 } && ReferenceEquals(_callWindow, window) && !window.Ended)
         {
             Engine.InviteToCall(people);
         }

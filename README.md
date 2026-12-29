@@ -60,7 +60,7 @@ WinZap links to your phone as WhatsApp Web does, and then works as a Windows app
 - Do Not Disturb pauses the connection; your archive stays there to read.
 
 ### Calls
-- Voice and video calls, with one person or a group, and calls by link.
+- Voice and video calls, with one person or a group, and calls by link. Others can be added to one under way.
 - Screen sharing, a whole screen or one window, up to 1080p.
 - A small window with just the picture, over whatever else you do.
 - Reactions, raised hands and a waiting room, and a word on whose connection it is when the picture is poor.

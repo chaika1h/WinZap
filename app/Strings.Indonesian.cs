@@ -1111,7 +1111,7 @@ internal static partial class Strings
         ["{0} is calling"] = "{0} menelepon",
         ["Incoming group voice call"] = "Panggilan suara grup masuk",
         ["Incoming group video call"] = "Panggilan video grup masuk",
-        ["People can be added to group calls. Start one from a group."] = "Orang bisa ditambahkan ke panggilan grup. Mulailah dari sebuah grup.",
+        ["You can add people once the call is answered."] = "Anda dapat menambahkan orang setelah panggilan dijawab.",
         ["Not in the call"] = "Tidak dalam panggilan",
         ["Ring"] = "Panggil",
         ["{0} people"] = "{0} orang",

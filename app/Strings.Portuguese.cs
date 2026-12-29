@@ -1112,7 +1112,7 @@ internal static partial class Strings
         ["{0} is calling"] = "{0} está ligando",
         ["Incoming group voice call"] = "Ligação de voz em grupo",
         ["Incoming group video call"] = "Ligação de vídeo em grupo",
-        ["People can be added to group calls. Start one from a group."] = "É possível adicionar pessoas às ligações em grupo. Comece uma a partir de um grupo.",
+        ["You can add people once the call is answered."] = "Você poderá adicionar pessoas quando a chamada for atendida.",
         ["Not in the call"] = "Fora da ligação",
         ["Ring"] = "Chamar",
         ["{0} people"] = "{0} {0:pessoa|pessoas}",

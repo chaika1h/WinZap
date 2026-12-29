@@ -1111,7 +1111,7 @@ internal static partial class Strings
         ["{0} is calling"] = "{0} ruft an",
         ["Incoming group voice call"] = "Eingehender Gruppen-Sprachanruf",
         ["Incoming group video call"] = "Eingehender Gruppen-Videoanruf",
-        ["People can be added to group calls. Start one from a group."] = "Personen können zu Gruppenanrufen hinzugefügt werden. Starte einen aus einer Gruppe.",
+        ["You can add people once the call is answered."] = "Du kannst Personen hinzufügen, sobald der Anruf angenommen wurde.",
         ["Not in the call"] = "Nicht im Anruf",
         ["Ring"] = "Anklingeln",
         ["{0} people"] = "{0} {0:Person|Personen}",
