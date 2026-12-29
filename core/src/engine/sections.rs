@@ -29,6 +29,8 @@ pub(super) struct Details {
     pub name: String,
     /// The number for a person; "Group · 4 members" for a group.
     pub subtitle: String,
+    /// A person in the phone's address book.
+    pub saved: bool,
     /// A person's about, a group's description.
     pub about: String,
     /// A person's username, without the "@".
@@ -1334,6 +1336,7 @@ impl Engine {
             chat: chat.to_owned(),
             kind: kind.to_owned(),
             name: self.store.chat_name(chat),
+            saved: kind == "person" && self.store.contact(chat).is_some(),
             subtitle: match kind {
                 // Only phone-number ids carry a phone number; private ids
                 // (@lid, @hosted.lid) and other non-PN accounts show none, as

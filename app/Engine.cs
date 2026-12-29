@@ -254,6 +254,8 @@ internal static unsafe class Engine
     public static void CreateGroup(string name, IEnumerable<string> members) =>
         Send(new JsonObject { ["cmd"] = "create_group", ["name"] = name, ["members"] = List(members) });
 
+    public static void DeleteContact(string id) => Send(new JsonObject { ["cmd"] = "delete_contact", ["id"] = id });
+
     public static void SaveContact(string number, string firstName, string lastName) =>
         Send(new JsonObject { ["cmd"] = "save_contact", ["number"] = number, ["first_name"] = firstName, ["last_name"] = lastName });
 

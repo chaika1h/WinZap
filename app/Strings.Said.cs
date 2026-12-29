@@ -45,6 +45,7 @@ internal static partial class Strings
         "Couldn't compact the message archive: {0}",
         "Couldn't copy the message archive: {0}",
         "Couldn't create the backup folder: {0}",
+        "Couldn't delete the contact: {0}",
         "Couldn't create the community: {0}",
         "Couldn't create the group: {0}",
         "Couldn't create the list: {0}",

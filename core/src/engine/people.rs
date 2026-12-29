@@ -181,6 +181,31 @@ impl Engine {
         });
     }
 
+    /// Theirs goes here once it is gone on the phone: what fails there would
+    /// come back from it.
+    pub(super) fn delete_contact(&mut self, id: String) {
+        let Some(client) = self.client.clone() else {
+            return self.error("Not connected to WhatsApp");
+        };
+        let Ok(jid) = id.parse::<Jid>() else {
+            return;
+        };
+        let inputs = self.inputs.clone();
+        tokio::spawn(async move {
+            let input = match client.chat_actions().remove_contact(&jid).await {
+                Ok(()) => Input::ContactDeleted(id),
+                Err(error) => Input::Error(format!("Couldn't delete the contact: {error}")),
+            };
+            let _ = inputs.send(input);
+        });
+    }
+
+    pub(super) fn contact_deleted(&mut self, id: &str) {
+        let _ = self.store.set_contact(id, None);
+        self.emit_chats();
+        self.send_contacts();
+    }
+
     /// Starred messages, as the chat shows them, each with its sender's
     /// name as the list shows it (empty for ours).
     pub(super) fn send_starred(&self, chat: &str, locked: bool) {

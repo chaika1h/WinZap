@@ -1915,8 +1915,9 @@ impl Store {
         Ok(())
     }
 
-    /// Saves the address-book name, or forgets it when `name` is `None`.
-    /// Returns whether anything changed.
+    /// Saves the address-book name, or forgets it when `name` is `None`:
+    /// under their private id as well, and where the history gave it to the
+    /// chat itself. Returns whether anything changed.
     pub fn set_contact(&self, id: &str, name: Option<&str>) -> Result<bool> {
         let changed = match name.filter(|name| !name.is_empty()) {
             Some(name) => self.db.execute(
@@ -1925,9 +1926,18 @@ impl Store {
                  WHERE name <> excluded.name",
                 params![id, name],
             )?,
-            None => self
-                .db
-                .execute("DELETE FROM contacts WHERE id = ?1", [id])?,
+            None => {
+                let gone = self.db.execute(
+                    "DELETE FROM contacts
+                     WHERE id = ?1 OR id IN (SELECT lid FROM aliases WHERE pn = ?1)",
+                    [id],
+                )?;
+                if gone > 0 {
+                    self.db
+                        .execute("UPDATE chats SET name = '' WHERE id = ?1", [id])?;
+                }
+                gone
+            }
         };
         Ok(changed > 0)
     }
@@ -6137,6 +6147,28 @@ mod tests {
         assert_eq!(ids(&orphan), ["f"]);
         assert!(partial);
         assert!(store.thread(chat, "nope", 100).unwrap().0.is_empty());
+    }
+
+    #[test]
+    fn a_deleted_contacts_name_is_shown_nowhere() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let (person, lid) = ("905551112233@s.whatsapp.net", "100000000000123@lid");
+        store.set_alias(lid, person).unwrap();
+        store
+            .touch_chat(person, Some("From the history"), 10, 0)
+            .unwrap();
+        for id in [person, lid] {
+            store.set_contact(id, Some("Saved")).unwrap();
+        }
+        assert_eq!(store.chat_name(person), "Saved");
+
+        assert!(store.set_contact(person, None).unwrap());
+        assert_eq!(store.contact(lid), None);
+        assert_eq!(store.chat_name(person), "+905551112233");
+        // What they call themselves is theirs.
+        store.set_name(person, "Theirs").unwrap();
+        assert_eq!(store.chat_name(person), "Theirs");
+        assert!(!store.set_contact(person, None).unwrap());
     }
 
     #[test]

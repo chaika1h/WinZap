@@ -22,6 +22,7 @@ Run through this 2-minute check on Windows before installing or tagging a releas
 - [ ] A short chat whose start is here (a new contact's) opens without "Loading older messages from your phone…"; in a long one, the note shows only once scrolled up to the top.
 - [ ] Close windows that ask for something (New group, a deletion, a poll) a dozen times each, by their cross, `Esc` and a button: the window behind darkens and lightens softly, once, and never goes dark again for an instant as they leave. From one straight to the next it stays dark.
 - [ ] Open/close Chat Info pane and drill into Media / Docs / Links: smooth slide/drill transitions, `Esc` / back arrow navigates back properly.
+- [ ] In a saved person's info, **Delete contact**: it asks, then their number (or the name they gave themselves) is in the info, the list and the chat's header, on the phone too, and the chat is still there. The button isn't there for somebody not saved. The same deleted on the phone shows here.
 
 ## 3. Messaging, Typing & Media
 - [ ] Link from scratch (or open a chat with undownloaded media): the progress card sits under the chat list's search box until the history is stored, its short first part filling with the recent messages and the long one with the older ones, each with its own percentage, while photos, videos, GIFs, album tiles, stickers and documents download promptly with visible circular progress rings (and live percent in documents and the media viewer).

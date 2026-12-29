@@ -212,6 +212,11 @@ public sealed partial class MainWindow
                 _contactsArrived?.Invoke();
                 NumberNamesChanged();
                 CallsPeopleChanged();
+                // An open info says who they are, and what can be done with them.
+                if (_detailsFor is string about)
+                {
+                    Engine.GetChatDetails(about);
+                }
                 if (SearchQuery.Length > 0)
                 {
                     RunSearch();

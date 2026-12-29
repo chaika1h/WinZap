@@ -181,6 +181,24 @@ public sealed partial class MainWindow
         }
     }
 
+    private async Task DeleteContactAsync(ChatItem chat)
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = Content.XamlRoot,
+            RequestedTheme = Theme.Current,
+            Title = Strings.F($"Delete {chat.Name} from your contacts?"),
+            Content = Strings.T("They'll be deleted on your phone too. The chat stays."),
+            PrimaryButtonText = Strings.T("Delete contact"),
+            CloseButtonText = Strings.T("Cancel"),
+            DefaultButton = ContentDialogButton.Close,
+        };
+        if (await HeadedDialog.AskAsync(dialog) == ContentDialogResult.Primary)
+        {
+            Engine.DeleteContact(chat.Id);
+        }
+    }
+
     private async Task DeleteChatAsync(ChatItem chat)
     {
         var dialog = new ContentDialog

@@ -520,7 +520,7 @@ public sealed partial class MainWindow
             Kind = group ? "group" : "person",
             IsGroup = group,
             Blocked = _blocked.Any(person => person.Id == chat),
-        }, item is not null, json.GetProperty("archived").GetBoolean()));
+        }, item is not null, json.GetProperty("archived").GetBoolean(), Flag(json, "saved")));
         _detailsBody.Children.Add(InfoFoot(Strings.T("Messages are end-to-end encrypted. No one outside this chat, not even WhatsApp, can read them."),
             group ? CreatedText(json) : null));
     }
@@ -873,7 +873,7 @@ public sealed partial class MainWindow
 
     /// <summary>What can be done with the chat: what it keeps, two in a row,
     /// then what ends it. With someone never messaged, only blocking them.</summary>
-    private FrameworkElement ActionsCard(ChatItem chat, bool hasChat, bool archived)
+    private FrameworkElement ActionsCard(ChatItem chat, bool hasChat, bool archived, bool saved)
     {
         Border card = InfoPieces.Card(new Thickness(4, 5, 4, 5));
         var rows = (StackPanel)card.Child;
@@ -898,6 +898,10 @@ public sealed partial class MainWindow
                 ? InfoPieces.Deed(FluentIcons.Exit, Strings.T("Exit group"), true, () => _ = LeaveGroupAsync(chat))
                 : InfoPieces.Deed(FluentIcons.Block, chat.Blocked ? Strings.T("Unblock") : Strings.T("Block"), false, () => _ = BlockAsync(chat)),
         };
+        if (saved)
+        {
+            last.Add(InfoPieces.Deed(FluentIcons.PersonDelete, Strings.T("Delete contact"), true, () => _ = DeleteContactAsync(chat)));
+        }
         if (hasChat)
         {
             last.Add(InfoPieces.Deed(FluentIcons.Delete, Strings.T("Delete chat"), true, () => _ = DeleteChatAsync(chat)));

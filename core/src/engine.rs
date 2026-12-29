@@ -161,6 +161,10 @@ pub enum Command {
         first_name: String,
         last_name: String,
     },
+    /// Deletes a contact from the phone's address book.
+    DeleteContact {
+        id: String,
+    },
     /// A message's thread (what it answers and what answers it): answered
     /// with a `thread` event.
     GetThread {
@@ -1993,6 +1997,8 @@ enum Input {
         id: String,
         name: String,
     },
+    /// Gone from the phone's address book.
+    ContactDeleted(String),
     /// A preview download ended.
     ThumbDone {
         chat: String,
@@ -2989,6 +2995,7 @@ impl Engine {
                     key_required,
                 } => self.username_found(&username, found, key_required),
                 Input::GroupCreated { id, name } => self.group_created(id, name),
+                Input::ContactDeleted(id) => self.contact_deleted(&id),
                 Input::AvatarDone { id, result } => self.avatar_done(id, result),
                 Input::FullPicture { id, path } => self.emit.emit(&Event::FullPicture {
                     id: &id,
@@ -3713,6 +3720,7 @@ impl Engine {
                 first_name,
                 last_name,
             } => self.save_contact(number, first_name, last_name),
+            Command::DeleteContact { id } => self.delete_contact(id),
             Command::GetStarred { chat, locked } => self.send_starred(&chat, locked),
             Command::GetThread { chat, id } => self.send_thread(&chat, &id),
             Command::PinMessage { chat, id, days } => self.pin_message(chat, id, days),
