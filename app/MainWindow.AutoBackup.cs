@@ -25,6 +25,9 @@ public sealed partial class MainWindow
     /// <summary>It is being made because something of it was just set: how it
     /// went is said.</summary>
     private bool _backupAwaited;
+    /// <summary>Its folder or password is being asked for. One begun meanwhile
+    /// would be made as it was before, and count as the one for what is set.</summary>
+    private bool _backupBeingSet;
     /// <summary>One that failed was told of, once for each time WinZap is open.</summary>
     private bool _backupFailTold;
 
@@ -79,7 +82,7 @@ public sealed partial class MainWindow
     /// <summary>Not while the history is still coming in, which it would be
     /// half of, nor in a call.</summary>
     private bool BackupCan() =>
-        _settings.AutoBackup && !_backupBusy && !_quitting && !_warming && _syncHigh < 0 && _callWindow is not { Ended: false };
+        _settings.AutoBackup && !_backupBusy && !_backupBeingSet && !_quitting && !_warming && _syncHigh < 0 && _callWindow is not { Ended: false };
 
     private async Task MakeAutoBackupAsync()
     {
@@ -160,7 +163,7 @@ public sealed partial class MainWindow
         {
             if (on)
             {
-                await TurnOnAutoBackupAsync();
+                await SetAutoBackupAsync(folder: true, password: true);
             }
             else
             {
@@ -168,22 +171,8 @@ public sealed partial class MainWindow
             }
             page.Ask();
         }
-        Button folder = SettingsPage.Word(Strings.T("Change…"), async () =>
-        {
-            if (await BackupOwnerAsync() && await PickBackupFolderAsync() is string chosen)
-            {
-                _settings.BackupFolder = chosen;
-                BackUpNow();
-            }
-        });
-        Button password = SettingsPage.Word(Strings.T("Change…"), async () =>
-        {
-            if (await BackupOwnerAsync() && await AskAutoBackupPasswordAsync() is { Length: > 0 } chosen)
-            {
-                _settings.BackupPassword = chosen;
-                BackUpNow();
-            }
-        });
+        Button folder = SettingsPage.Word(Strings.T("Change…"), () => _ = SetAutoBackupAsync(folder: true));
+        Button password = SettingsPage.Word(Strings.T("Change…"), () => _ = SetAutoBackupAsync(password: true));
         page.Follow(() => folder.IsEnabled = password.IsEnabled = !_backupBusy);
         return
         [
@@ -200,20 +189,44 @@ public sealed partial class MainWindow
     private string LastBackupDay() =>
         DateTimeOffset.FromUnixTimeSeconds(_settings.LastBackupAt).LocalDateTime.ToString(Strings.Dates("d MMMM yyyy"));
 
-    /// <summary>Whoever sits here with the app lock on isn't asked for the
-    /// archive's password: they are for the PIN.</summary>
-    private async Task<bool> BackupOwnerAsync() =>
-        !_backupBusy && (!AppLockOn || await CheckPasswordAsync(Strings.T("Back up every week")));
-
-    private async Task TurnOnAutoBackupAsync()
+    /// <summary>Asks where the backups go and for their password, or for one of
+    /// the two, and makes one so at once. With the app lock on it asks for the
+    /// PIN first: whoever has both can read every chat elsewhere.</summary>
+    private async Task SetAutoBackupAsync(bool folder = false, bool password = false)
     {
-        if (!await BackupOwnerAsync() || await PickBackupFolderAsync() is not string folder
-            || await AskAutoBackupPasswordAsync() is not { Length: > 0 } password)
+        if (_backupBusy || _backupBeingSet)
         {
             return;
         }
-        (_settings.AutoBackup, _settings.BackupFolder, _settings.BackupPassword) = (true, folder, password);
-        BackUpNow();
+        (string where, string under) = (_settings.BackupFolder, _settings.BackupPassword);
+        _backupBeingSet = true;
+        bool still;
+        try
+        {
+            if (AppLockOn && !await CheckPasswordAsync(Strings.T("Back up every week")))
+            {
+                return;
+            }
+            if (folder)
+            {
+                where = await PickBackupFolderAsync() ?? "";
+            }
+            if (where.Length > 0 && password)
+            {
+                under = await AskAutoBackupPasswordAsync() ?? "";
+            }
+            still = _backupBeingSet;
+        }
+        finally
+        {
+            _backupBeingSet = false;
+        }
+        // Not for one who was logged out meanwhile.
+        if (still && where.Length > 0 && under.Length > 0)
+        {
+            (_settings.AutoBackup, _settings.BackupFolder, _settings.BackupPassword) = (true, where, under);
+            BackUpNow();
+        }
     }
 
     /// <summary>One at once, so that what was just set is seen to work.</summary>
@@ -240,7 +253,8 @@ public sealed partial class MainWindow
         picker.FileTypeFilter.Add("*");
         WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
         StorageFolder? folder = await picker.PickSingleFolderAsync();
-        return folder?.Path is { Length: > 0 } path ? path : null;
+        // WinZap locked itself behind Windows' window, which stays open.
+        return folder?.Path is { Length: > 0 } path && !_locked ? path : null;
     }
 
     /// <summary>No more of them; those there are stay.</summary>
@@ -255,6 +269,7 @@ public sealed partial class MainWindow
     /// deleted for theirs, nor made under this password.</summary>
     private void ClearAutoBackupOnLogout()
     {
+        _backupBeingSet = false;
         _settings.BackupsMade.Clear();
         (_settings.BackupFolder, _settings.LastBackupAt) = ("", 0);
         StopAutoBackup();

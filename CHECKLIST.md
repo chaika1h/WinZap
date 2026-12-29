@@ -151,6 +151,7 @@ Run through this 2-minute check on Windows before installing or tagging a releas
 - [ ] **Back up every week** there: it asks for the PIN when the app lock is on, then for a folder and a password, and makes a backup at once and says so. Cancelled anywhere on the way, the switch goes back. Its line says when the last one was made. **Restore from a backup** opens it with that password.
 - [ ] The same with the folder's name changed, or its drive taken out, and **Change…** beside the password: it says in red that the folder wasn't found, and so does the switch's line. The folder back, the next one is made within the hour. While a backup is made, messages go on coming in.
 - [ ] Log out with it on: the switch is off afterwards, and the backups are still in the folder. Linked again and turned on again for the same folder, none of those is deleted.
+- [ ] With the app lock on, press **Change…** beside the backup folder and leave Windows' window open until WinZap locks behind it. Pick a folder then: nothing comes up over the lock's page, and the folder is still the one before.
 - [ ] Download a photo and a voice message, then delete one of them, clear a chat with others in it, and delete a chat: Storage counts less each time, and their files are gone from `%LOCALAPPDATA%\WinZap\media`. A photo that was sent from its own folder on this PC is still there.
 
 ## 7. Settings
