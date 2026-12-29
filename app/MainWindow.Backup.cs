@@ -39,7 +39,8 @@ public sealed partial class MainWindow
             return;
         }
 
-        string? password = await AskBackupPasswordAsync(confirm: true);
+        string? password = await AskBackupPasswordAsync(Strings.T("Export archive backup"), Strings.T("Export"),
+            Strings.T("You'll need this password to restore the backup."), confirm: true);
         if (string.IsNullOrEmpty(password))
         {
             return;
@@ -67,7 +68,8 @@ public sealed partial class MainWindow
             return;
         }
 
-        string? password = await AskBackupPasswordAsync(confirm: false);
+        string? password = await AskBackupPasswordAsync(Strings.T("Restore archive backup"), Strings.T("Restore"),
+            Strings.T("The messages in it are added to the chats you have."), confirm: false);
         if (string.IsNullOrEmpty(password))
         {
             return;
@@ -77,7 +79,8 @@ public sealed partial class MainWindow
         Engine.ImportBackup(file.Path, password);
     }
 
-    private async Task<string?> AskBackupPasswordAsync(bool confirm)
+    /// <param name="confirm">A new password, typed twice.</param>
+    private async Task<string?> AskBackupPasswordAsync(string title, string button, string says, bool confirm)
     {
         var pass = new PasswordBox
         {
@@ -100,9 +103,7 @@ public sealed partial class MainWindow
         var body = new StackPanel { Spacing = 10 };
         body.Children.Add(new TextBlock
         {
-            Text = confirm
-                ? Strings.T("You'll need this password to restore the backup.")
-                : Strings.T("The messages in it are added to the chats you have."),
+            Text = says,
             TextWrapping = TextWrapping.Wrap,
             Foreground = Res<Brush>("TextFillColorSecondaryBrush"),
         });
@@ -117,9 +118,9 @@ public sealed partial class MainWindow
         {
             XamlRoot = Content.XamlRoot,
             RequestedTheme = Theme.Current,
-            Title = confirm ? Strings.T("Export archive backup") : Strings.T("Restore archive backup"),
+            Title = title,
             Content = body,
-            PrimaryButtonText = confirm ? Strings.T("Export") : Strings.T("Restore"),
+            PrimaryButtonText = button,
             CloseButtonText = Strings.T("Cancel"),
             DefaultButton = ContentDialogButton.Primary,
             IsPrimaryButtonEnabled = false,
@@ -173,9 +174,15 @@ public sealed partial class MainWindow
 
     private void BackupResultArrived(JsonElement json)
     {
-        SetBackupBusy(false);
         string action = json.TryGetProperty("action", out JsonElement actEl) ? actEl.GetString() ?? "" : "";
         bool ok = json.TryGetProperty("ok", out JsonElement okEl) && okEl.GetBoolean();
+        if (action == "auto")
+        {
+            List<string>? kept = json.TryGetProperty("kept", out JsonElement keptEl) ? keptEl.EnumerateArray().Select(one => one.GetString() ?? "").ToList() : null;
+            AutoBackupMade(ok ? kept ?? new List<string>() : null, ok ? "" : Text(json, "error"));
+            return;
+        }
+        SetBackupBusy(false);
         long messages = json.TryGetProperty("messages", out JsonElement msgEl) ? msgEl.GetInt64() : 0;
         long chats = json.TryGetProperty("chats", out JsonElement chatEl) ? chatEl.GetInt64() : 0;
         string err = json.TryGetProperty("error", out JsonElement errEl) ? errEl.GetString() ?? "" : "";

@@ -256,66 +256,61 @@ impl Engine {
         self.send_storage_stats(before.saturating_sub(after), true, locked);
     }
 
-    pub(super) fn export_backup(&mut self, path: String, password: String) {
-        let snapshot = self
-            .store
-            .export_snapshot()
-            .map_err(|e| format!("Couldn't copy the message archive: {e}"));
-        let (mut plain, messages, chats) = match snapshot {
-            Ok(data) => data,
+    /// `made`: the backups WinZap made by itself for this link, the oldest
+    /// first, when it makes this one by itself as well.
+    pub(super) fn export_backup(
+        &mut self,
+        path: String,
+        password: String,
+        made: Option<Vec<String>>,
+    ) {
+        let archive = self.dir.join("archive.db");
+        let key = self.key.clone();
+        let inputs = self.inputs.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut to = std::path::PathBuf::from(path);
+            if let Some(made) = &made {
+                to = crate::backup::place_for(to, made);
+            }
+            let outcome =
+                crate::backup::write(&archive, &key, &to, &password).map(|(messages, chats)| {
+                    BackupMade {
+                        messages,
+                        chats,
+                        kept: made.clone().map(|made| crate::backup::retire(made, &to)),
+                    }
+                });
+            let _ = inputs.send(Input::BackupExported {
+                by_itself: made.is_some(),
+                outcome,
+            });
+        });
+    }
+
+    pub(super) fn backup_exported(&self, by_itself: bool, outcome: Result<BackupMade, String>) {
+        let action = if by_itself { "auto" } else { "export" };
+        match outcome {
+            Ok(made) => self.emit.emit(&Event::BackupResult {
+                action,
+                ok: true,
+                messages: made.messages,
+                chats: made.chats,
+                error: "",
+                kept: made.kept.as_deref(),
+            }),
             Err(error) => {
+                if by_itself {
+                    log::warn!("the automatic backup was not made: {error}");
+                }
                 self.emit.emit(&Event::BackupResult {
-                    action: "export",
+                    action,
                     ok: false,
                     messages: 0,
                     chats: 0,
                     error: &error,
+                    kept: None,
                 });
-                return;
             }
-        };
-        let inputs = self.inputs.clone();
-        tokio::task::spawn_blocking(move || {
-            let outcome = (|| -> Result<(u64, u64), String> {
-                let sealed = crate::backup::seal(&plain, &password);
-                crate::backup::zeroize_vec(&mut plain);
-                let sealed = sealed?;
-                let dest = std::path::Path::new(&path);
-                if let Some(parent) = dest.parent()
-                    && !parent.as_os_str().is_empty()
-                {
-                    std::fs::create_dir_all(parent)
-                        .map_err(|e| format!("Couldn't create the backup folder: {e}"))?;
-                }
-                let partial = dest.with_extension("wzbak.new");
-                std::fs::write(&partial, &sealed)
-                    .map_err(|e| format!("Couldn't write the backup file: {e}"))?;
-                if let Err(err) = std::fs::rename(&partial, dest) {
-                    let _ = std::fs::remove_file(&partial);
-                    return Err(format!("Couldn't save the backup file: {err}"));
-                }
-                Ok((messages, chats))
-            })();
-            let _ = inputs.send(Input::BackupExported(outcome));
-        });
-    }
-
-    pub(super) fn backup_exported(&self, outcome: Result<(u64, u64), String>) {
-        match outcome {
-            Ok((messages, chats)) => self.emit.emit(&Event::BackupResult {
-                action: "export",
-                ok: true,
-                messages,
-                chats,
-                error: "",
-            }),
-            Err(error) => self.emit.emit(&Event::BackupResult {
-                action: "export",
-                ok: false,
-                messages: 0,
-                chats: 0,
-                error: &error,
-            }),
         }
     }
 
@@ -352,6 +347,7 @@ impl Engine {
                     messages,
                     chats,
                     error: "",
+                    kept: None,
                 });
             }
             Err(error) => self.emit.emit(&Event::BackupResult {
@@ -360,15 +356,29 @@ impl Engine {
                 messages: 0,
                 chats: 0,
                 error: &error,
+                kept: None,
             }),
         }
     }
 }
 
-/// Removes any plaintext temporary backup files that an older build could have
-/// left behind on disk after a crash.
-pub(super) fn sweep_legacy_backup_temps(dir: &std::path::Path) {
-    for base in ["backup-export.tmp.db", "backup-import.tmp.db"] {
+/// A backup that was written.
+#[derive(Debug)]
+pub(crate) struct BackupMade {
+    messages: u64,
+    chats: u64,
+    /// Those WinZap made by itself that are still there.
+    kept: Option<Vec<String>>,
+}
+
+/// Removes what a backup cut short left behind: the copy it is written from,
+/// and the plain ones older builds had.
+pub(super) fn sweep_backup_temps(dir: &std::path::Path) {
+    for base in [
+        "backup-export.tmp.db",
+        "backup-import.tmp.db",
+        crate::backup::COPY,
+    ] {
         for suffix in ["", "-wal", "-shm"] {
             let path = dir.join(format!("{base}{suffix}"));
             if path.exists() {

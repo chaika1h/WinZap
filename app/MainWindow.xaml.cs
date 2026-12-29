@@ -695,6 +695,7 @@ public sealed partial class MainWindow : Window
                 ClearWordsOnLogout();
                 ClearScheduledOnLogout();
                 ClearSentPlacesOnLogout();
+                ClearAutoBackupOnLogout();
                 ClearPendingLinksOnLogout();
                 _sendFilesWaiting = null;
                 ClearThreadOnLogout();

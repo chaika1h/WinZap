@@ -615,11 +615,14 @@ internal static unsafe class Engine
     public static void VacuumDatabase(bool locked = false) => Send(new JsonObject { ["cmd"] = "vacuum_database", ["locked"] = locked });
 
     /// <summary>Exports a password-protected portable `.wzbak` archive backup: emits "backup_result".</summary>
-    public static void ExportBackup(string path, string password) => Send(new JsonObject
+    /// <param name="made">Those WinZap made by itself before this one, when it
+    /// does so again: all but the last few are deleted for it.</param>
+    public static void ExportBackup(string path, string password, List<string>? made = null) => Send(new JsonObject
     {
         ["cmd"] = "export_backup",
         ["path"] = path,
         ["password"] = password,
+        ["made"] = made is null ? null : new JsonArray(made.Select(one => (JsonNode)one).ToArray()),
     });
 
     /// <summary>Decrypts and merges a password-protected `.wzbak` archive backup: emits "backup_result".</summary>

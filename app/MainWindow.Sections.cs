@@ -109,6 +109,7 @@ public sealed partial class MainWindow
         }
         StartReminders();
         StartScheduledMessages();
+        SyncAutoBackup();
         StartUpdates();
         AppWindow.Closing += (_, args) =>
         {
@@ -153,6 +154,7 @@ public sealed partial class MainWindow
             if (_windowActive)
             {
                 LookForLanguages();
+                TellBackupProblem();
                 SettingsChanged();
                 if (!_locked)
                 {

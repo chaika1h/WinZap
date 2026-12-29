@@ -5767,32 +5767,6 @@ impl Store {
         Ok(())
     }
 
-    /// Exports a clean plaintext SQLite snapshot of the archive strictly in
-    /// memory (even when the live archive is SQLCipher-encrypted) and returns
-    /// `(bytes, messages, chats)`. Zero plaintext bytes are written to disk.
-    pub fn export_snapshot(&mut self) -> Result<(Vec<u8>, u64, u64)> {
-        let _ = self.db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
-        self.db
-            .execute_batch("ATTACH DATABASE ':memory:' AS backup KEY '';")?;
-        let bytes = (|| -> Result<Vec<u8>> {
-            self.db
-                .query_row("SELECT sqlcipher_export('backup')", [], |_| Ok(()))?;
-            let data = self.db.serialize(c"backup")?;
-            Ok(data.to_vec())
-        })();
-        let _ = self.db.execute_batch("DETACH DATABASE backup;");
-        let bytes = bytes?;
-        let messages: i64 = self
-            .db
-            .query_row("SELECT COUNT(*) FROM messages", [], |row| row.get(0))
-            .unwrap_or(0);
-        let chats: i64 = self
-            .db
-            .query_row("SELECT COUNT(*) FROM chats", [], |row| row.get(0))
-            .unwrap_or(0);
-        Ok((bytes, messages.max(0) as u64, chats.max(0) as u64))
-    }
-
     /// Merges a plaintext SQLite archive snapshot from memory into the live
     /// archive without writing any plaintext temp file to disk, rebuilds the
     /// FTS5 index, and returns `(messages_added, chats_added)`.
@@ -8965,6 +8939,29 @@ mod tests {
         assert_eq!(store.outbox().unwrap()[0].chat, pn);
     }
 
+    /// What a backup of an archive filled so holds.
+    pub(super) fn backed_up(name: &str, fill: impl FnOnce(&Store)) -> Vec<u8> {
+        let dir = std::env::temp_dir().join(format!("winzap_{name}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (archive, file) = (dir.join("archive.db"), dir.join("one.wzbak"));
+        let key = crate::vault::DbKey::for_tests(11);
+        let store = Store::open_encrypted(&archive, &key).unwrap();
+        fill(&store);
+        crate::backup::write_with_rounds(
+            &archive,
+            &key,
+            &file,
+            "correct-horse-battery",
+            crate::backup::MIN_ROUNDS,
+        )
+        .unwrap();
+        let sealed = std::fs::read(&file).unwrap();
+        drop(store);
+        let _ = std::fs::remove_dir_all(&dir);
+        crate::backup::open(&sealed, "correct-horse-battery").unwrap()
+    }
+
     #[test]
     fn a_backup_does_not_bring_back_what_was_deleted_for_everyone() {
         let chat = "905551112233@s.whatsapp.net";
@@ -8977,18 +8974,17 @@ mod tests {
             text: "hello".into(),
             ..Message::default()
         };
-        let mut source = Store::open(Path::new(":memory:")).unwrap();
-        for id in ["a", "b", "c"] {
-            source.add_message(&message(id)).unwrap();
-        }
-        let (mut plain, _, _) = source.export_snapshot().unwrap();
+        let plain = backed_up("deleted_for_everyone", |source| {
+            for id in ["a", "b", "c"] {
+                source.add_message(&message(id)).unwrap();
+            }
+        });
         let mut here = Store::open(Path::new(":memory:")).unwrap();
         let line = Some("This message was deleted");
         here.mark_gone(chat, "a", line, chat).unwrap();
         here.mark_gone(chat, "b", line, "905551112244@s.whatsapp.net")
             .unwrap();
         here.import_snapshot(&plain, &|_| false).unwrap();
-        crate::backup::zeroize_vec(&mut plain);
         let text = |id: &str| here.message(chat, id).unwrap().text;
         assert_eq!(text("a"), "This message was deleted");
         // Said by somebody whose message it isn't.
@@ -9009,7 +9005,7 @@ mod tests {
         let src_key = crate::vault::DbKey::for_tests(11);
         let dst_key = crate::vault::DbKey::for_tests(22);
 
-        let mut source = Store::open_encrypted(&src_db, &src_key).unwrap();
+        let source = Store::open_encrypted(&src_db, &src_key).unwrap();
         source
             .touch_chat("alice@s.whatsapp.net", Some("Alice"), 1000, 0)
             .unwrap();
@@ -9024,12 +9020,12 @@ mod tests {
                 ..Message::default()
             })
             .unwrap();
-        let (mut plain, exp_msgs, exp_chats) = source.export_snapshot().unwrap();
-        assert_eq!(exp_msgs, 1);
-        assert_eq!(exp_chats, 1);
-
-        let sealed = crate::backup::seal(&plain, "correct-horse-battery").unwrap();
-        crate::backup::zeroize_vec(&mut plain);
+        // Written while the archive is open, as it is in WinZap.
+        let file = dir.join("one.wzbak");
+        let counted =
+            crate::backup::write(&src_db, &src_key, &file, "correct-horse-battery").unwrap();
+        assert_eq!(counted, (1, 1));
+        let sealed = std::fs::read(&file).unwrap();
 
         // Decrypt with password in memory and merge into a fresh encrypted store
         // that already has a newer message.
@@ -9947,10 +9943,10 @@ mod timing {
         };
 
         // Backup contains m1 and m2.
-        let mut source = Store::open(Path::new(":memory:")).unwrap();
-        source.add_message(&msg("m1", alice, 10)).unwrap();
-        source.add_message(&msg("m2", alice, 20)).unwrap();
-        let (mut plain, _, _) = source.export_snapshot().unwrap();
+        let plain = super::tests::backed_up("deleted_for_me", |source| {
+            source.add_message(&msg("m1", alice, 10)).unwrap();
+            source.add_message(&msg("m2", alice, 20)).unwrap();
+        });
 
         // Live archive deleted m2 for me, and received Alice's genuine early revoke for m3
         // followed by Bob's forged early revoke for m3.
@@ -9965,7 +9961,6 @@ mod timing {
             .unwrap();
 
         let (added_msgs, _) = here.import_snapshot(&plain, &|_| false).unwrap();
-        crate::backup::zeroize_vec(&mut plain);
         assert_eq!(added_msgs, 1);
         assert!(here.message(chat, "m1").is_some());
         assert!(here.message(chat, "m2").is_none());

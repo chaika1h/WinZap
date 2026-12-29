@@ -116,6 +116,7 @@ internal static partial class Strings
         "That sticker can't be sent again",
         "That sticker can't be sent",
         "That sticker isn't on this computer anymore",
+        "The backup folder isn't there.",
         "The backup password can't be empty.",
         "The WhatsApp engine stopped after a bug. Restart WinZap; details are in engine-crash.log.",
         "There is nothing in this chat to report",

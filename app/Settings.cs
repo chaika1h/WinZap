@@ -245,8 +245,20 @@ public sealed class Settings
     /// <summary>Messages scheduled to send automatically at a future time while WinZap is open.</summary>
     public List<ScheduledMessage> ScheduledMessages { get; set; } = new();
 
-    /// <summary>The settings, sealed for this Windows user (they hold drafts
-    /// and the GIPHY key); settings.json is the plain file from before.</summary>
+    /// <summary>A backup by itself every week, where to, and its password.</summary>
+    public bool AutoBackup { get; set; }
+    public string BackupFolder { get; set; } = "";
+    public string BackupPassword { get; set; } = "";
+    /// <summary>The backups made by itself since WhatsApp was linked, the
+    /// oldest first: these alone are deleted for newer ones.</summary>
+    public List<string> BackupsMade { get; set; } = new();
+    public long LastBackupAt { get; set; }
+    /// <summary>Why the last one wasn't made; empty when it was.</summary>
+    public string BackupProblem { get; set; } = "";
+
+    /// <summary>The settings, sealed for this Windows user (they hold drafts,
+    /// the backups' password and the GIPHY key); settings.json is the plain
+    /// file from before.</summary>
     private static string FilePath => Path.Combine(App.DataDir, "settings.dat");
     private static string PlainPath => Path.Combine(App.DataDir, "settings.json");
 

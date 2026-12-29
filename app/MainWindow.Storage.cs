@@ -76,7 +76,7 @@ public sealed partial class MainWindow
         Button keep = SettingsPage.Word(Strings.T("Back up…"), () => _ = ExportArchiveBackupAsync());
         Button restore = SettingsPage.Word(Strings.T("Choose a file…"), () => _ = ImportArchiveBackupAsync());
         page.Follow(() => keep.IsEnabled = restore.IsEnabled = !_backupBusy);
-        page.Card("backup", page.Act("backup", keep), page.Act("restore", restore));
+        page.Card("backup", [page.Act("backup", keep), .. AutoBackupRows(page), page.Act("restore", restore)]);
     }
 
     /// <summary>A card of rows that may be many; not there with none.</summary>

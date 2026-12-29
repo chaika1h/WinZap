@@ -33,6 +33,22 @@ impl DbKey {
         format!("PRAGMA key = \"x'{}'\";", self.hex())
     }
 
+    /// Attaches a database under this key as `name`, made if it isn't there.
+    pub fn attach(&self, path: &Path, name: &str) -> String {
+        let path = path.to_string_lossy().replace('\'', "''");
+        format!(
+            "ATTACH DATABASE '{path}' AS {name} KEY \"x'{}'\";",
+            self.hex()
+        )
+    }
+
+    pub fn random() -> Result<Self, String> {
+        let mut bytes = [0u8; 32];
+        getrandom::fill(&mut bytes)
+            .map_err(|error| format!("no random bytes for the key: {error}"))?;
+        Ok(Self(bytes))
+    }
+
     fn hex(&self) -> String {
         self.0.iter().map(|byte| format!("{byte:02X}")).collect()
     }
@@ -141,16 +157,15 @@ pub fn open(dir: &Path) -> Result<(DbKey, bool), String> {
 }
 
 fn make_key(file: &Path) -> Result<DbKey, String> {
-    let mut bytes = [0u8; 32];
-    getrandom::fill(&mut bytes).map_err(|error| format!("no random bytes for the key: {error}"))?;
-    let sealed = seal(&bytes)?;
+    let key = DbKey::random()?;
+    let sealed = seal(&key.0)?;
     // Written whole, then moved into place: never a half-written key.
     let partial = file.with_extension("key.new");
     std::fs::write(&partial, sealed)
         .map_err(|error| format!("the database key can't be saved: {error}"))?;
     std::fs::rename(&partial, file)
         .map_err(|error| format!("the database key can't be saved: {error}"))?;
-    Ok(DbKey(bytes))
+    Ok(key)
 }
 
 /// The key that can't be unsealed, and the databases it was for, moved aside.
@@ -220,11 +235,10 @@ pub fn encrypt_in_place(path: &Path, key: &DbKey) -> Result<(), String> {
         let vacuum: i64 = db
             .query_row("PRAGMA auto_vacuum", [], |row| row.get(0))
             .map_err(|error| error.to_string())?;
-        let target = encrypted.to_string_lossy().replace('\'', "''");
         db.execute_batch(&format!(
-            "ATTACH DATABASE '{target}' AS encrypted KEY \"x'{}'\";
+            "{}
              PRAGMA encrypted.auto_vacuum = {vacuum};",
-            key.hex()
+            key.attach(&encrypted, "encrypted")
         ))
         .map_err(|error| error.to_string())?;
         db.query_row("SELECT sqlcipher_export('encrypted')", [], |_| Ok(()))

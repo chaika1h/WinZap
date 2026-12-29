@@ -1,7 +1,7 @@
 # libsqlite3-sys, vendored for WinZap
 
 libsqlite3-sys 0.40.0 from crates.io, used through `[patch.crates-io]` in
-`core/Cargo.toml`, with two changes:
+`core/Cargo.toml`, with three changes:
 
 - `build.rs`: with `bundled-sqlcipher`, SQLCipher's crypto is WinZap's own
   (`-DSQLCIPHER_CRYPTO_CUSTOM=winzap_sqlcipher_setup`, implemented in Rust in
@@ -13,12 +13,15 @@ libsqlite3-sys 0.40.0 from crates.io, used through `[patch.crates-io]` in
   crate (`=420.0.0`: SQLCipher 4.20.0 on SQLite 3.54.1, with its BSD-style
   licence in `sqlcipher/LICENSE-sqlcipher` there). `sqlcipher/` here holds
   only the bindings made from its header.
+- `build.rs`: `sqlite_dbpage` is built in (`-DSQLITE_ENABLE_DBPAGE_VTAB`). A
+  backup (`core/src/backup.rs`) reads its copy of the archive through it, a
+  page at a time, instead of holding all of it in memory.
 
 SQLite before 3.54.0 has RUSTSEC-2026-0459 and memory bugs in FTS5, which
 chat search uses; the WhatsApp library asks for 3.54.0 or newer.
 
 To update: copy the new crate version here, remove `sqlite3/`, and make the
-same change to the OpenSSL part of `build.rs`. When SQLCipher changes,
+same changes to `build.rs`: its OpenSSL part, and `sqlite_dbpage`. When SQLCipher changes,
 compare its `struct sqlcipher_provider` (in sqlcipher-src's `sqlcipher.c`)
 with `core/src/cipher.rs`, which fills it in field for field: a difference
 there is not a build error. The test

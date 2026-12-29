@@ -928,6 +928,10 @@ pub enum Command {
     ExportBackup {
         path: String,
         password: String,
+        /// WinZap makes it by itself: the ones it made so before, the oldest
+        /// first. All but the last few of them are deleted after this one.
+        #[serde(default)]
+        made: Option<Vec<String>>,
     },
     /// Decrypts and merges a password-protected `.wzbak` archive backup from `path`: emits `backup_result`.
     ImportBackup {
@@ -1666,6 +1670,9 @@ enum Event<'a> {
         messages: u64,
         chats: u64,
         error: &'a str,
+        /// The backups WinZap made by itself that are still there.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        kept: Option<&'a [String]>,
     },
 }
 
@@ -2046,7 +2053,10 @@ enum Input {
     StickerOnceMore(String),
     ShowStickersAgain,
     /// Background backup encryption & write completed.
-    BackupExported(Result<(u64, u64), String>),
+    BackupExported {
+        by_itself: bool,
+        outcome: Result<settings::BackupMade, String>,
+    },
     /// Background backup read & decryption completed.
     BackupOpened(Result<Vec<u8>, String>),
     /// Background Opus-to-WAV decode completed.
@@ -2095,7 +2105,7 @@ pub fn run(dir: PathBuf, commands: mpsc::UnboundedReceiver<Command>, emit: Emitt
             });
             return;
         }
-        settings::sweep_legacy_backup_temps(&dir);
+        settings::sweep_backup_temps(&dir);
         // The archive and the session are encrypted at rest (vault.rs):
         // the key first, and plain ones from before encrypted with it.
         let (key, started_afresh) = match crate::vault::open(&dir) {
@@ -3167,7 +3177,9 @@ impl Engine {
                         self.pump_read_receipts();
                     }
                 }
-                Input::BackupExported(outcome) => self.backup_exported(outcome),
+                Input::BackupExported { by_itself, outcome } => {
+                    self.backup_exported(by_itself, outcome)
+                }
                 Input::BackupOpened(outcome) => self.backup_opened(outcome),
                 Input::VoiceAudioReady { path, wav } => {
                     self.emit.emit(&Event::VoiceAudio {
@@ -3438,7 +3450,11 @@ impl Engine {
                 locked,
             } => self.clear_media_cache(chat, older_than_days, id, locked),
             Command::VacuumDatabase { locked } => self.vacuum_database(locked),
-            Command::ExportBackup { path, password } => self.export_backup(path, password),
+            Command::ExportBackup {
+                path,
+                password,
+                made,
+            } => self.export_backup(path, password, made),
             Command::ImportBackup { path, password } => self.import_backup(path, password),
             Command::SetPrivacyExcept {
                 category,

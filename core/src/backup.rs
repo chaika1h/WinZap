@@ -15,17 +15,22 @@
 //! authentication keys via domain-separated HMAC-SHA256. All key buffers are
 //! zeroized on drop.
 
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+
 use aes::Aes256;
 use aes::cipher::BlockCipherEncrypt;
 use hmac::{Hmac, KeyInit, Mac};
+use rusqlite::Connection;
 
 use crate::cipher::pbkdf2;
+use crate::vault::DbKey;
 
 const MAGIC: &[u8; 4] = b"WZBK";
 const VERSION_V1: u32 = 1;
 const VERSION_V2: u32 = 2;
 const DEFAULT_ROUNDS: u32 = 600_000;
-const MIN_ROUNDS: u32 = 10_000;
+pub(crate) const MIN_ROUNDS: u32 = 10_000;
 const MAX_ROUNDS: u32 = 5_000_000;
 pub const MIN_PASSWORD_CHARS: usize = 10;
 const SALT_LEN: usize = 16;
@@ -79,39 +84,254 @@ fn derive_keys_v1(
     Ok((enc, mac))
 }
 
-/// Encrypts a plaintext SQLite snapshot into a portable v2 `.wzbak` blob.
-pub fn seal(plaintext: &[u8], password: &str) -> Result<Vec<u8>, String> {
+/// Writes what it is given as a v2 backup without holding it: a page comes
+/// in, goes out encrypted and is forgotten.
+struct Sealer<W> {
+    out: W,
+    stream: Stream,
+    /// Of nothing yet, to go over what was written with.
+    blank: Hmac<sha2::Sha256>,
+    mac: Hmac<sha2::Sha256>,
+    page: Vec<u8>,
+}
+
+impl<W: Write> Sealer<W> {
+    fn new(mut out: W, password: &str, rounds: u32) -> Result<Self, String> {
+        let mut salt = [0u8; SALT_LEN];
+        let mut nonce = [0u8; NONCE_LEN];
+        getrandom::fill(&mut salt).map_err(|e| format!("Random generator failed: {e}"))?;
+        getrandom::fill(&mut nonce).map_err(|e| format!("Random generator failed: {e}"))?;
+        let (enc_key, mac_key) = derive_keys_v2(password, &salt, rounds)?;
+
+        let mut header = Vec::with_capacity(HEADER_LEN);
+        header.extend_from_slice(MAGIC);
+        header.extend_from_slice(&VERSION_V2.to_le_bytes());
+        header.extend_from_slice(&rounds.to_le_bytes());
+        header.extend_from_slice(&salt);
+        header.extend_from_slice(&nonce);
+        out.write_all(&header).map_err(unwritten)?;
+        let blank = mac_with(&mac_key.0)?;
+        let mut mac = blank.clone();
+        mac.update(&header);
+        Ok(Self {
+            out,
+            stream: Stream::new(&enc_key.0, nonce)?,
+            blank,
+            mac,
+            page: Vec::new(),
+        })
+    }
+
+    /// The next of it: whole blocks of the cipher, as a database's pages are.
+    fn add(&mut self, plain: &[u8]) -> Result<(), String> {
+        debug_assert!(plain.len().is_multiple_of(16));
+        self.page.clear();
+        self.page.extend_from_slice(plain);
+        self.stream.apply(&mut self.page)?;
+        self.mac.update(&self.page);
+        self.out.write_all(&self.page).map_err(unwritten)
+    }
+
+    fn finish(mut self) -> Result<(W, Hmac<sha2::Sha256>), String> {
+        let tag = self.mac.finalize().into_bytes();
+        self.out.write_all(&tag).map_err(unwritten)?;
+        self.out.flush().map_err(unwritten)?;
+        Ok((self.out, self.blank))
+    }
+}
+
+fn unwritten(error: impl std::fmt::Display) -> String {
+    format!("Couldn't write the backup file: {error}")
+}
+
+fn uncopied(error: impl std::fmt::Display) -> String {
+    format!("Couldn't copy the message archive: {error}")
+}
+
+/// The copy of the archive a backup is written from, beside it. It is
+/// encrypted under a key that is known nowhere else, so what a crash leaves of
+/// it can't be read; it goes when WinZap starts again.
+pub const COPY: &str = "backup.copy";
+
+struct Copy(PathBuf);
+
+impl Drop for Copy {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// Writes the archive to `to` as a backup, and says how many messages and
+/// chats are in it. It has a connection of its own and sees the archive as it
+/// is now, so messages go on coming in meanwhile. Nothing of it is in memory
+/// but a few pages, nor on the disk unencrypted, and `to` is there only once
+/// all of it is.
+pub fn write(archive: &Path, key: &DbKey, to: &Path, password: &str) -> Result<(u64, u64), String> {
+    write_with_rounds(archive, key, to, password, DEFAULT_ROUNDS)
+}
+
+pub(crate) fn write_with_rounds(
+    archive: &Path,
+    key: &DbKey,
+    to: &Path,
+    password: &str,
+    rounds: u32,
+) -> Result<(u64, u64), String> {
     if password.chars().count() < MIN_PASSWORD_CHARS {
         return Err(format!("Use at least {MIN_PASSWORD_CHARS} characters."));
     }
-    seal_with_rounds(plaintext, password, DEFAULT_ROUNDS)
+    if let Some(folder) = to.parent()
+        && !folder.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(folder)
+            .map_err(|e| format!("Couldn't create the backup folder: {e}"))?;
+    }
+    let partial = to.with_extension("wzbak.new");
+    let written = std::fs::File::create(&partial)
+        .map_err(unwritten)
+        .and_then(|file| write_to(archive, key, file, &partial, password, rounds))
+        .and_then(|counted| {
+            std::fs::rename(&partial, to)
+                .map_err(|e| format!("Couldn't save the backup file: {e}"))?;
+            Ok(counted)
+        });
+    if written.is_err() {
+        let _ = std::fs::remove_file(&partial);
+    }
+    written
 }
 
-fn seal_with_rounds(plaintext: &[u8], password: &str, rounds: u32) -> Result<Vec<u8>, String> {
-    if plaintext.len() < SQLITE_MAGIC.len() || &plaintext[..16] != SQLITE_MAGIC {
+fn write_to(
+    archive: &Path,
+    key: &DbKey,
+    file: std::fs::File,
+    path: &Path,
+    password: &str,
+    rounds: u32,
+) -> Result<(u64, u64), String> {
+    // Let go of after the connection: Windows deletes no file that is open.
+    let copy = Copy(archive.with_file_name(COPY));
+    let _ = std::fs::remove_file(&copy.0);
+    let db = crate::vault::connect(archive, key).map_err(uncopied)?;
+    db.execute_batch(&DbKey::random()?.attach(&copy.0, "copy"))
+        .map_err(uncopied)?;
+    // What is copied is as good as thrown away: it needs no journal.
+    db.execute_batch(
+        "PRAGMA copy.journal_mode = OFF;
+         PRAGMA copy.synchronous = OFF;
+         BEGIN;",
+    )
+    .map_err(uncopied)?;
+    // Copied row by row, not page by page: what was deleted may still lie in
+    // the archive's empty pages.
+    db.query_row("SELECT sqlcipher_export('copy')", [], |_| Ok(()))
+        .map_err(uncopied)?;
+    let count = |table: &str| {
+        db.query_row(&format!("SELECT count(*) FROM copy.{table}"), [], |row| {
+            row.get::<_, i64>(0)
+        })
+        .map(|many| many.max(0) as u64)
+        .map_err(uncopied)
+    };
+    let (messages, chats) = (count("messages")?, count("chats")?);
+    db.execute_batch("COMMIT;").map_err(uncopied)?;
+
+    write_pages(&db, file, path, password, rounds)?;
+    Ok((messages, chats))
+}
+
+/// The copy's pages into a backup file, which is then read again: older
+/// backups are deleted for this one.
+fn write_pages(
+    db: &Connection,
+    file: std::fs::File,
+    path: &Path,
+    password: &str,
+    rounds: u32,
+) -> Result<(), String> {
+    let mut sealer = Sealer::new(std::io::BufWriter::new(file), password, rounds)?;
+    let mut pages = db
+        .prepare("SELECT data FROM sqlite_dbpage('copy')")
+        .map_err(uncopied)?;
+    let mut rows = pages.query([]).map_err(uncopied)?;
+    let mut first = true;
+    while let Some(row) = rows.next().map_err(uncopied)? {
+        let page = row
+            .get_ref(0)
+            .and_then(|data| data.as_blob().map_err(Into::into))
+            .map_err(uncopied)?;
+        if std::mem::take(&mut first) && !page.starts_with(SQLITE_MAGIC) {
+            return Err("Invalid archive snapshot.".to_owned());
+        }
+        sealer.add(page)?;
+    }
+    if first {
         return Err("Invalid archive snapshot.".to_owned());
     }
-    let mut salt = [0u8; SALT_LEN];
-    let mut nonce = [0u8; NONCE_LEN];
-    getrandom::fill(&mut salt).map_err(|e| format!("Random generator failed: {e}"))?;
-    getrandom::fill(&mut nonce).map_err(|e| format!("Random generator failed: {e}"))?;
+    let (file, mac) = sealer.finish()?;
+    let file = file.into_inner().map_err(unwritten)?;
+    file.sync_all().map_err(unwritten)?;
+    drop(file);
+    match reads_back(path, mac) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(unwritten("it doesn't read back as it was written")),
+        Err(error) => Err(unwritten(error)),
+    }
+}
 
-    let (enc_key, mac_key) = derive_keys_v2(password, &salt, rounds)?;
+/// Whether a backup on the disk is whole. `mac` has its key, and nothing else.
+fn reads_back(path: &Path, mut mac: Hmac<sha2::Sha256>) -> std::io::Result<bool> {
+    let mut file = std::fs::File::open(path)?;
+    let mut left = file.metadata()?.len().saturating_sub(TAG_LEN as u64);
+    let mut part = vec![0u8; 256 * 1024];
+    while left > 0 {
+        let size = part.len().min(usize::try_from(left).unwrap_or(usize::MAX));
+        file.read_exact(&mut part[..size])?;
+        mac.update(&part[..size]);
+        left -= size as u64;
+    }
+    let mut tag = [0u8; TAG_LEN];
+    file.read_exact(&mut tag)?;
+    Ok(constant_time_eq(&mac.finalize().into_bytes(), &tag))
+}
 
-    let mut out = Vec::with_capacity(HEADER_LEN + plaintext.len() + TAG_LEN);
-    out.extend_from_slice(MAGIC);
-    out.extend_from_slice(&VERSION_V2.to_le_bytes());
-    out.extend_from_slice(&rounds.to_le_bytes());
-    out.extend_from_slice(&salt);
-    out.extend_from_slice(&nonce);
+/// How many of the backups it made by itself WinZap keeps.
+const KEPT: usize = 3;
 
-    let cipher_start = out.len();
-    out.extend_from_slice(plaintext);
-    ctr_xor(&enc_key.0, &nonce, &mut out[cipher_start..])?;
+/// Where a backup WinZap makes by itself goes: `wanted`, or beside it when
+/// something it didn't make itself has that name.
+pub fn place_for(wanted: PathBuf, made: &[String]) -> PathBuf {
+    let ours = |path: &Path| made.iter().any(|one| Path::new(one) == path);
+    if !wanted.exists() || ours(&wanted) {
+        return wanted;
+    }
+    let name = wanted
+        .file_stem()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    (2..)
+        .map(|number| wanted.with_file_name(format!("{name} ({number}).wzbak")))
+        .find(|path| !path.exists() || ours(path))
+        .unwrap_or(wanted)
+}
 
-    let tag = compute_tag(&mac_key.0, &out)?;
-    out.extend_from_slice(&tag);
-    Ok(out)
+/// A new one is there: of those WinZap `made` by itself before it the oldest
+/// are deleted, and the ones that stay are told, the oldest first. Nothing
+/// else in the folder is touched. After WhatsApp was linked again the list
+/// starts anew: that archive may hold less, and must not push out the backups
+/// of the fuller one.
+pub fn retire(mut made: Vec<String>, new: &Path) -> Vec<String> {
+    // One that isn't there (deleted, or on a drive that is away) is not
+    // counted, nor looked for again.
+    made.retain(|one| Path::new(one) != new && Path::new(one).exists());
+    made.push(new.to_string_lossy().into_owned());
+    let over = made.len().saturating_sub(KEPT);
+    for old in made.drain(..over) {
+        if let Err(error) = std::fs::remove_file(&old) {
+            log::warn!("an old backup was not deleted: {error}");
+        }
+    }
+    made
 }
 
 /// Verifies HMAC and decrypts a v1 or v2 `.wzbak` blob back into plaintext SQLite bytes.
@@ -147,7 +367,7 @@ pub fn open(blob: &[u8], password: &str) -> Result<Vec<u8>, String> {
     }
 
     let mut plain = blob[HEADER_LEN..payload_end].to_vec();
-    ctr_xor(&enc_key.0, &nonce, &mut plain)?;
+    Stream::new(&enc_key.0, nonce)?.apply(&mut plain)?;
     if plain.len() < SQLITE_MAGIC.len() || &plain[..16] != SQLITE_MAGIC {
         return Err("Decrypted backup is not a valid archive database.".to_owned());
     }
@@ -164,9 +384,13 @@ pub fn zeroize_vec(buf: &mut Vec<u8>) {
     buf.clear();
 }
 
+fn mac_with(key: &[u8]) -> Result<Hmac<sha2::Sha256>, String> {
+    <Hmac<sha2::Sha256> as KeyInit>::new_from_slice(key)
+        .map_err(|_| "MAC initialization failed.".to_owned())
+}
+
 fn compute_tag(mac_key: &[u8], data: &[u8]) -> Result<[u8; TAG_LEN], String> {
-    let mut mac = <Hmac<sha2::Sha256> as KeyInit>::new_from_slice(mac_key)
-        .map_err(|_| "MAC initialization failed.".to_owned())?;
+    let mut mac = mac_with(mac_key)?;
     mac.update(data);
     let bytes = mac.finalize().into_bytes();
     let mut out = [0u8; TAG_LEN];
@@ -185,56 +409,198 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     diff == 0
 }
 
-fn ctr_xor(key: &[u8], nonce: &[u8; NONCE_LEN], data: &mut [u8]) -> Result<(), String> {
-    let cipher = <Aes256 as aes::cipher::KeyInit>::new_from_slice(key)
-        .map_err(|_| "Cipher initialization failed.".to_owned())?;
-    let mut counter: u32 = 1;
-    for chunk in data.chunks_mut(16) {
-        let mut block = [0u8; 16];
-        block[..NONCE_LEN].copy_from_slice(nonce);
-        block[NONCE_LEN..].copy_from_slice(&counter.to_be_bytes());
-        cipher.encrypt_block((&mut block).into());
-        for (dst, &ks) in chunk.iter_mut().zip(block.iter()) {
-            *dst ^= ks;
-        }
-        counter = counter
-            .checked_add(1)
-            .ok_or_else(|| "Backup exceeds maximum supported size.".to_owned())?;
+/// AES-256-CTR, from its first block on.
+struct Stream {
+    cipher: Aes256,
+    nonce: [u8; NONCE_LEN],
+    counter: u32,
+}
+
+impl Stream {
+    fn new(key: &[u8], nonce: [u8; NONCE_LEN]) -> Result<Self, String> {
+        let cipher = <Aes256 as aes::cipher::KeyInit>::new_from_slice(key)
+            .map_err(|_| "Cipher initialization failed.".to_owned())?;
+        Ok(Self {
+            cipher,
+            nonce,
+            counter: 1,
+        })
     }
-    Ok(())
+
+    /// The next of it encrypted or decrypted. Only the last may end within a
+    /// block.
+    fn apply(&mut self, data: &mut [u8]) -> Result<(), String> {
+        for chunk in data.chunks_mut(16) {
+            let mut block = [0u8; 16];
+            block[..NONCE_LEN].copy_from_slice(&self.nonce);
+            block[NONCE_LEN..].copy_from_slice(&self.counter.to_be_bytes());
+            self.cipher.encrypt_block((&mut block).into());
+            for (dst, &ks) in chunk.iter_mut().zip(block.iter()) {
+                *dst ^= ks;
+            }
+            self.counter = self
+                .counter
+                .checked_add(1)
+                .ok_or_else(|| "Backup exceeds maximum supported size.".to_owned())?;
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// An archive with one message in a folder of its own, and its key.
+    fn archive(name: &str) -> (PathBuf, DbKey, crate::store::Store) {
+        let dir = std::env::temp_dir().join(format!("winzap_{name}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let key = DbKey::for_tests(11);
+        let store = crate::store::Store::open_encrypted(&dir.join("archive.db"), &key).unwrap();
+        store
+            .add_message(&crate::store::Message {
+                id: "one".into(),
+                chat: "905551112233@s.whatsapp.net".into(),
+                ts: 10,
+                kind: "text".into(),
+                text: "words to look for".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        (dir, key, store)
+    }
+
     #[test]
-    fn seal_and_open_roundtrip_and_rejects_wrong_password_or_tampering() {
-        let mut sample = Vec::from(&SQLITE_MAGIC[..]);
-        sample.extend_from_slice(b"mock sqlite payload with arbitrary length 1234567890");
+    fn a_backup_opens_with_its_password_alone_and_whole_alone() {
+        let (dir, key, _store) = archive("backup_opens");
+        let to = dir.join("folder").join("one.wzbak");
+        let write = |password: &str| {
+            write_with_rounds(&dir.join("archive.db"), &key, &to, password, MIN_ROUNDS)
+        };
+        assert!(write("short9999").is_err());
+        assert!(!to.exists());
+        assert_eq!(write("correct-horse-battery").unwrap(), (1, 0));
 
-        // Passwords under 10 characters are refused on seal.
-        assert!(seal(&sample, "short9999").is_err());
-
-        // Fast round count for unit testing; production `seal` uses DEFAULT_ROUNDS (600,000).
-        let sealed = seal_with_rounds(&sample, "correct-horse-battery", MIN_ROUNDS).unwrap();
+        let sealed = std::fs::read(&to).unwrap();
         assert_eq!(&sealed[..4], MAGIC);
         assert_eq!(
             u32::from_le_bytes(sealed[4..8].try_into().unwrap()),
             VERSION_V2
         );
-        assert_ne!(&sealed[HEADER_LEN..HEADER_LEN + 16], SQLITE_MAGIC);
-
         let opened = open(&sealed, "correct-horse-battery").unwrap();
-        assert_eq!(opened, sample);
-
-        // Wrong password fails cleanly before decrypting.
+        assert_eq!(&opened[..16], SQLITE_MAGIC);
         assert!(open(&sealed, "wrong-password").is_err());
-
-        // Flipping any ciphertext byte fails MAC verification.
         let mut tampered = sealed.clone();
         tampered[HEADER_LEN + 5] ^= 0x01;
         assert!(open(&tampered, "correct-horse-battery").is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn nothing_readable_is_left_of_making_a_backup() {
+        let (dir, key, store) = archive("backup_leaves");
+        store
+            .add_message(&crate::store::Message {
+                id: "gone".into(),
+                chat: "905551112233@s.whatsapp.net".into(),
+                ts: 20,
+                kind: "text".into(),
+                text: "deleted before the backup".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        store
+            .delete_message("905551112233@s.whatsapp.net", "gone")
+            .unwrap();
+        let to = dir.join("one.wzbak");
+        write_with_rounds(
+            &dir.join("archive.db"),
+            &key,
+            &to,
+            "correct-horse-battery",
+            MIN_ROUNDS,
+        )
+        .unwrap();
+
+        let has = |data: &[u8], words: &[u8]| data.windows(words.len()).any(|part| part == words);
+        for file in std::fs::read_dir(&dir).unwrap() {
+            let path = file.unwrap().path();
+            assert_ne!(path.file_name().unwrap(), COPY);
+            assert_ne!(path.extension().unwrap(), "new");
+            assert!(!has(&std::fs::read(&path).unwrap(), b"words to look for"));
+        }
+        // Nor is what was deleted in the backup, for who has its password.
+        let opened = open(&std::fs::read(&to).unwrap(), "correct-horse-battery").unwrap();
+        assert!(has(&opened, b"words to look for"));
+        assert!(!has(&opened, b"deleted before the backup"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_the_oldest_of_its_own_backups_go() {
+        let dir = std::env::temp_dir().join(format!("winzap_backup_old_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let at = |name: &str| dir.join(name).to_string_lossy().into_owned();
+        let make = |name: &str| std::fs::write(dir.join(name), name).unwrap();
+        // By hand, and by itself before WhatsApp was linked anew.
+        make("by hand.wzbak");
+        make("WinZap 2026-12-01.wzbak");
+
+        let mut made = Vec::new();
+        for day in ["2027-01-01", "2027-01-08", "2027-01-15", "2027-01-22"] {
+            let name = format!("WinZap {day}.wzbak");
+            make(&name);
+            made = retire(made, &dir.join(name));
+        }
+        assert_eq!(
+            made,
+            [
+                at("WinZap 2027-01-08.wzbak"),
+                at("WinZap 2027-01-15.wzbak"),
+                at("WinZap 2027-01-22.wzbak"),
+            ]
+        );
+        assert!(!dir.join("WinZap 2027-01-01.wzbak").exists());
+        assert!(dir.join("by hand.wzbak").exists());
+        assert!(dir.join("WinZap 2026-12-01.wzbak").exists());
+
+        // Two were taken elsewhere: the one left is not one too many.
+        std::fs::remove_file(&made[1]).unwrap();
+        std::fs::remove_file(&made[2]).unwrap();
+        make("WinZap 2027-01-29.wzbak");
+        made = retire(made, &dir.join("WinZap 2027-01-29.wzbak"));
+        assert_eq!(
+            made,
+            [at("WinZap 2027-01-08.wzbak"), at("WinZap 2027-01-29.wzbak")]
+        );
+
+        // Its own of that day is written anew, another's is not.
+        let own = dir.join("WinZap 2027-01-29.wzbak");
+        assert_eq!(place_for(own.clone(), &made), own);
+        assert_eq!(
+            place_for(dir.join("WinZap 2026-12-01.wzbak"), &made),
+            dir.join("WinZap 2026-12-01 (2).wzbak")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_damaged_backup_does_not_read_back() {
+        let (dir, key, _store) = archive("backup_damaged");
+        let to = dir.join("one.wzbak");
+        let archive = dir.join("archive.db");
+        write_with_rounds(&archive, &key, &to, "correct-horse-battery", MIN_ROUNDS).unwrap();
+        let mut sealed = std::fs::read(&to).unwrap();
+        let (_, mac_key) =
+            derive_keys_v2("correct-horse-battery", &sealed[12..28], MIN_ROUNDS).unwrap();
+        assert!(reads_back(&to, mac_with(&mac_key.0).unwrap()).unwrap());
+        let middle = sealed.len() / 2;
+        sealed[middle] ^= 0x10;
+        std::fs::write(&to, &sealed).unwrap();
+        assert!(!reads_back(&to, mac_with(&mac_key.0).unwrap()).unwrap());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -253,7 +619,10 @@ mod tests {
         v1.extend_from_slice(&nonce);
         let cipher_start = v1.len();
         v1.extend_from_slice(&sample);
-        ctr_xor(&enc_key.0, &nonce, &mut v1[cipher_start..]).unwrap();
+        Stream::new(&enc_key.0, nonce)
+            .unwrap()
+            .apply(&mut v1[cipher_start..])
+            .unwrap();
         let tag = compute_tag(&mac_key.0, &v1).unwrap();
         v1.extend_from_slice(&tag);
 

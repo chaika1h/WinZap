@@ -162,6 +162,9 @@ internal static class SettingsIndex
             new("backup", Strings.T("Backup"),
             [
                 new("backup", Strings.T("Back up with a password"), Strings.T("Messages only, without photos and files."), Strings.T("export")),
+                new("backupauto", Strings.T("Back up every week"), "", Strings.T("automatic backup schedule")),
+                new("backupfolder", Strings.T("Backup folder")),
+                new("backuppassword", Strings.T("Backup password")),
                 new("restore", Strings.T("Restore from a backup"), "", Strings.T("import")),
             ]),
         ]),
