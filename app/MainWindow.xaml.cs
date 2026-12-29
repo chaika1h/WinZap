@@ -1919,7 +1919,9 @@ public sealed partial class MainWindow : Window
     /// <summary>An "avatar" event for someone whose messages are on screen.</summary>
     private void SenderAvatarArrived(string id, string path, bool changed)
     {
-        if (!_senderAvatars.ContainsKey(id))
+        // Told again each time anyone asks for it: the same one read anew
+        // left the circle beside each of their bubbles empty for a moment.
+        if (!_senderAvatars.TryGetValue(id, out ImageSource? shown) || (shown is not null && path.Length > 0 && !changed))
         {
             return;
         }

@@ -311,9 +311,17 @@ public sealed partial class MainWindow
 
     /// <summary>Our own picture arrived: the settings list's, the profile
     /// page's and the sidebar button's follow it, upgrading both large
-    /// avatars to full resolution.</summary>
-    private void SettingsAvatar(string path)
+    /// avatars to full resolution. Settings asks for it each time it is
+    /// opened: one that is as it was stays as it is drawn.</summary>
+    private async void SettingsAvatar(string path, bool changed)
     {
+        int turn = ++_myPictureTurn;
+        bool same = path == _myPicture && !changed && _meAvatar.ProfilePicture is not null;
+        _myPicture = path;
+        if (!same)
+        {
+            _ = NavAvatarAsync(path);
+        }
         if (path.Length == 0)
         {
             _meAvatar.ProfilePicture = null;
@@ -326,22 +334,41 @@ public sealed partial class MainWindow
         }
         else
         {
-            if (_meAvatar.Tag as string != "hires")
+            if (changed)
             {
-                _meAvatar.ProfilePicture = Pictures.Load(path, 192);
+                DropPicture(_me);
+                _meAvatar.Tag = null;
+                if (_profilePicture is not null)
+                {
+                    _profilePicture.Tag = null;
+                }
             }
-            WantHiRes(_me, _meAvatar);
+            ImageSource? small = same ? null : await Pictures.LoadReadyAsync(path, 320);
+            if (turn != _myPictureTurn)
+            {
+                return;
+            }
+            Follow(_meAvatar);
             if (_profilePicture is not null)
             {
-                if (_profilePicture.Tag as string != "hires")
+                Follow(_profilePicture);
+            }
+
+            void Follow(PersonPicture face)
+            {
+                if (small is not null && face.Tag is not "hires")
                 {
-                    _profilePicture.ProfilePicture = Pictures.Load(path, 320);
+                    CrossfadePicture(face, small, path, () => face.Tag is not "hires", anySize: true);
                 }
-                WantHiRes(_me, _profilePicture);
+                WantHiRes(_me, face);
             }
         }
-        _ = NavAvatarAsync(path);
     }
+
+    /// <summary>The file of our own picture, as last told; and how often it
+    /// was.</summary>
+    private string _myPicture = "";
+    private int _myPictureTurn;
 
     /// <summary>The "Profile and settings" button shows our picture, cut
     /// round as WhatsApp's; its gear stays when there is none.</summary>

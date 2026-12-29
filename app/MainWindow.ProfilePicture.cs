@@ -228,7 +228,7 @@ public sealed partial class MainWindow
 
     private void WantHiRes(string id, PersonPicture picture)
     {
-        if (id.Length == 0)
+        if (id.Length == 0 || picture.Tag is "hires")
         {
             return;
         }
@@ -259,12 +259,13 @@ public sealed partial class MainWindow
     /// frame or two while the new one was made ready for the screen: a
     /// flash in the picture as the info opened.</summary>
     /// <param name="still">Asked as the new one lands: whether it is still wanted.</param>
-    private static void CrossfadePicture(PersonPicture picture, ImageSource next, string path, Func<bool>? still = null)
+    /// <param name="anySize">Also a small one: it is the only one.</param>
+    private static void CrossfadePicture(PersonPicture picture, ImageSource next, string path, Func<bool>? still = null, bool anySize = false)
     {
         // A small one (a member's in a list) goes straight in: the flash
         // there is too small to see, and a list of them decoded twice is not.
         float size = (float)Math.Min(picture.ActualWidth, picture.ActualHeight);
-        if (picture.Opacity < 0.99 || picture.XamlRoot is null || size < 80 || !File.Exists(path))
+        if (picture.Opacity < 0.99 || picture.XamlRoot is null || size < (anySize ? 1 : 80) || !File.Exists(path))
         {
             Faces.Fill(picture, next);
             return;
@@ -291,13 +292,17 @@ public sealed partial class MainWindow
         cover.Brush = brush;
         cover.Clip = compositor.CreateGeometricClip(circle);
         cover.Opacity = 0;
-        Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.SetElementChildVisual(picture, cover);
+        // Over one that is still coming, not in its place: that gone halfway,
+        // what was there before both would show again.
+        if (Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementChildVisual(picture) is not Microsoft.UI.Composition.ContainerVisual covers)
+        {
+            covers = compositor.CreateContainerVisual();
+            Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.SetElementChildVisual(picture, covers);
+        }
+        covers.Children.InsertAtTop(cover);
         void Done()
         {
-            if (ReferenceEquals(Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementChildVisual(picture), cover))
-            {
-                Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.SetElementChildVisual(picture, null);
-            }
+            covers.Children.Remove(cover);
             surface.Dispose();
         }
         surface.LoadCompleted += (_, args) =>
@@ -318,42 +323,71 @@ public sealed partial class MainWindow
             Microsoft.UI.Composition.CompositionScopedBatch batch = compositor.CreateScopedBatch(Microsoft.UI.Composition.CompositionBatchTypes.Animation);
             cover.StartAnimation("Opacity", fade);
             batch.End();
-            batch.Completed += (_, _) =>
+            bool landed = false;
+            batch.Completed += (_, _) => Land();
+            // Told or not: out of sight, nobody may say that it is over.
+            Later(Motion.Slow * 2, Land);
+            void Land()
             {
+                if (landed)
+                {
+                    return;
+                }
+                landed = true;
                 // Under the cover now, and drawn there before the cover goes.
                 if (still?.Invoke() == false)
                 {
-                    Done();
+                    // Till the one that came over it is there.
+                    Later(1200, Done);
                     return;
                 }
                 Faces.Fill(picture, next);
                 Later(Motion.Slow, Done);
-            };
+            }
         };
     }
 
     /// <summary>The "full_picture" event.</summary>
     private async void FullPictureArrived(string id, string path)
     {
-        if (_hiResWaiting.Remove(id, out List<PersonPicture>? waiting) && path.Length > 0
-            && await Pictures.LoadReadyAsync(path, 448) is ImageSource sharp)
+        if (_hiResWaiting.Remove(id, out List<PersonPicture>? waiting))
         {
             // Decoded once (at twice the largest size it shows, for high-DPI
             // screens) and kept, so the next time it is there at once.
-            KeepHiRes(id, sharp);
-            foreach (PersonPicture picture in waiting)
+            ImageSource? sharp = await Pictures.LoadReadyAsync(path, 448);
+            string from = path;
+            if (sharp is not null)
             {
-                // The preview, if it comes later, mustn't replace it.
-                picture.Tag = "hires";
-                if (picture.Opacity < 1)
+                KeepHiRes(id, sharp);
+            }
+            else
+            {
+                // Not to be had now: the preview, larger than the list has it.
+                from = PictureFile(id);
+            }
+            if ((sharp ?? await Pictures.LoadReadyAsync(from, 224)) is ImageSource better)
+            {
+                foreach (PersonPicture picture in waiting)
                 {
-                    Faces.Fill(picture, sharp);
-                    picture.Opacity = 1;
-                    FadeIn(picture);
-                }
-                else
-                {
-                    CrossfadePicture(picture, sharp, path);
+                    if (sharp is not null)
+                    {
+                        // The preview, if it comes later, mustn't replace it.
+                        picture.Tag = "hires";
+                    }
+                    if (_appearing.Contains(picture))
+                    {
+                        // Once it is all there, not from nothing again.
+                        Later(Motion.Normal, () => CrossfadePicture(picture, better, from, anySize: true));
+                    }
+                    else if (picture.Opacity < 1)
+                    {
+                        Faces.Fill(picture, better);
+                        Appear(picture);
+                    }
+                    else
+                    {
+                        CrossfadePicture(picture, better, from, anySize: true);
+                    }
                 }
             }
         }

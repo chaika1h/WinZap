@@ -1480,11 +1480,15 @@ public sealed partial class MainWindow
         // Decoded already this session: shown at once, no letters first.
         // (The chat list's own may not be decoded yet, if its row is off
         // screen: the file is decoded here instead, before it shows.)
-        string known = chat?.AvatarPath ?? "";
+        string known = PictureFile(id);
+        // One the list has on screen is there at once, like the open chat's.
+        ImageSource? listed = chat?.Avatar is Microsoft.UI.Xaml.Media.Imaging.BitmapImage { PixelWidth: > 0 } drawn
+            && ChatList.ContainerFromItem(chat) is not null ? drawn : null;
         ImageSource? source = (size >= 80 ? _hiResCache.GetValueOrDefault(id) : null)
             ?? _pictureCache.GetValueOrDefault(id)
             ?? (own ? _meAvatar.ProfilePicture : null)
             ?? (id == _open?.Id && _open?.Avatar is ImageSource openAvatar ? openAvatar : null)
+            ?? listed
             ?? (known.Length > 0 && File.Exists(known) ? null : chat?.Avatar);
         bool hasDisk = source is null && known.Length > 0 && File.Exists(known);
         bool knownEmpty = source is null && !hasDisk && _noPicture.Contains(id);
@@ -1561,18 +1565,34 @@ public sealed partial class MainWindow
         if (ready is not null)
         {
             CachePicture(id, ready);
-            // The sharp one may have come first: it stays.
-            if (picture.Tag is not "hires")
-            {
-                Faces.Fill(picture, ready);
-            }
+        }
+        // The sharp one may have come first: it stays, and is seen already.
+        if (picture.Tag is "hires")
+        {
+            return;
+        }
+        if (ready is not null)
+        {
+            Faces.Fill(picture, ready);
         }
         else if (Faces.Waits(picture))
         {
             Faces.ShowNone(picture, group);
         }
+        Appear(picture);
+    }
+
+    /// <summary>Those fading in just now: a sharper one that comes meanwhile
+    /// waits for that, or they would begin again.</summary>
+    private readonly HashSet<PersonPicture> _appearing = [];
+
+    /// <summary>One that was unseen until its picture was read.</summary>
+    private void Appear(PersonPicture picture)
+    {
         picture.Opacity = 1;
+        _appearing.Add(picture);
         FadeIn(picture);
+        Later(Motion.Fast + 40, () => _appearing.Remove(picture));
     }
 
     /// <summary>Shows somebody's initials (or a group's icon) once a photo had

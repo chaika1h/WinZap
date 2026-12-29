@@ -1158,7 +1158,7 @@ public sealed partial class MainWindow
         }
         if (id == _me)
         {
-            SettingsAvatar(path);
+            SettingsAvatar(path, changed);
         }
         if (_open?.Id == id)
         {
