@@ -471,6 +471,13 @@ pub enum Command {
         chat: String,
         ids: Vec<String>,
     },
+    /// The page on a map that came with a message's place, clicked now: a
+    /// `place` event, with `at`, where it is, as it was given.
+    GetPlace {
+        chat: String,
+        id: String,
+        at: String,
+    },
     /// How many messages a chat has between each two of these times (a
     /// month's days, as the computer's clock has them): a `day_counts` event.
     GetDayCounts {
@@ -1114,6 +1121,12 @@ enum Event<'a> {
     FoundMedia {
         chat: &'a str,
         items: Vec<Message>,
+    },
+    /// The page of a message's place, whatever its sender wrote there; empty
+    /// without one.
+    Place {
+        url: &'a str,
+        at: &'a str,
     },
     /// How many messages a chat has on each day asked about, from the one
     /// that starts at `from`.
@@ -3678,6 +3691,14 @@ impl Engine {
                 },
             ),
             Command::GetFoundMedia { chat, ids } => self.send_found_media(&chat, &ids),
+            Command::GetPlace { chat, id, at } => {
+                let original = self.store.original(&chat, &id).ok().flatten();
+                let url = original.as_ref().map(content::place_page);
+                self.emit.emit(&Event::Place {
+                    url: &url.unwrap_or_default(),
+                    at: &at,
+                });
+            }
             Command::GetDayCounts { chat, times } => self.send_day_counts(&chat, &times),
             Command::MessageAt { chat, ts } => self.message_at(&chat, ts),
             Command::VoiceAudio { path } => {

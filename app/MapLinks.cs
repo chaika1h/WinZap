@@ -5,7 +5,8 @@ using System.Text.RegularExpressions;
 namespace WinZap;
 
 /// <summary>A place on the map, and its name when that came with it.</summary>
-internal sealed record MapSpot(double Latitude, double Longitude, string Name = "")
+/// <param name="Page">Its own page there (its photos, when it is open), when it has one.</param>
+internal sealed record MapSpot(double Latitude, double Longitude, string Name = "", string Page = "")
 {
     /// <summary>"41.0082,28.9784", as maps read it.</summary>
     public string Pair => string.Create(CultureInfo.InvariantCulture, $"{Latitude:0.######},{Longitude:0.######}");
@@ -72,6 +73,19 @@ internal static partial class MapLinks
     [GeneratedRegex("/maps/place/([^/@?]+)")]
     private static partial Regex PlaceName();
 
+    /// <summary>The number Google's map knows a place by: the second of two.</summary>
+    [GeneratedRegex(@"(?:!1s|[?&]ftid=)0x[0-9a-f]+:0x([0-9a-f]{1,16})(?![0-9a-f])", RegexOptions.IgnoreCase)]
+    private static partial Regex Numbered();
+
+    [GeneratedRegex(@"[?&]cid=(\d{1,20})(?!\d)")]
+    private static partial Regex Numeral();
+
+    [GeneratedRegex(@"^(?:www\.|maps\.)?google\.(?:com|[a-z]{2}|com?\.[a-z]{2})$")]
+    private static partial Regex GoogleMaps();
+
+    [GeneratedRegex(@"^(?:www\.)?yandex\.(?:com|[a-z]{2}|com?\.[a-z]{2})$")]
+    private static partial Regex YandexMaps();
+
     [GeneratedRegex(@"^(?:[a-z0-9-]+\.)*(?:goo\.gl|g\.co|google\.[a-z]{2,3}(?:\.[a-z]{2})?)$")]
     private static partial Regex Googles();
 
@@ -107,6 +121,7 @@ internal static partial class MapLinks
     public static async Task<MapSpot?> FollowAsync(string text, CancellationToken stop)
     {
         Uri? at = LeadsTo(text);
+        string page = "";
         for (int step = 0; step < MostSteps && at is not null; step++)
         {
             using var asked = new HttpRequestMessage(HttpMethod.Get, new UriBuilder(at) { Scheme = Uri.UriSchemeHttps, Port = -1 }.Uri);
@@ -116,9 +131,11 @@ internal static partial class MapLinks
                 return null;
             }
             at = Beyond(next.IsAbsoluteUri ? next : new Uri(at, next));
+            // It may be said on the way, and not where the coordinates are.
+            page = PageOf(at.AbsoluteUri) is { Length: > 0 } own ? own : page;
             if (InLink(at.AbsoluteUri) is { } spot)
             {
-                return spot;
+                return spot with { Page = page };
             }
             if (!Known(at))
             {
@@ -156,10 +173,58 @@ internal static partial class MapLinks
         {
             if (where.Match(plain) is { Success: true } match && Spot(match.Groups[1].Value, match.Groups[2].Value) is { } spot)
             {
-                return spot with { Name = Named(link) };
+                return spot with { Name = Named(link), Page = PageOf(link) };
             }
         }
         return null;
+    }
+
+    /// <summary>A place's own page, by its number on Google's map. Made anew:
+    /// nothing else of the link goes to whoever gets it, such as who shared it.
+    /// None for a route, which has the address it starts from in it.</summary>
+    private static string PageOf(string link)
+    {
+        if (!Uri.TryCreate(link, UriKind.Absolute, out Uri? uri) || !Known(uri) || uri.AbsolutePath.Contains("/dir/", StringComparison.Ordinal))
+        {
+            return "";
+        }
+        string plain = Uri.UnescapeDataString(link);
+        ulong number = 0;
+        bool there = Numbered().Match(plain) is { Success: true } two
+            ? ulong.TryParse(two.Groups[1].Value, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out number)
+            : Numeral().Match(plain) is { Success: true } one
+                && ulong.TryParse(one.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out number);
+        return there && number > 0 ? string.Create(CultureInfo.InvariantCulture, $"https://maps.google.com/?cid={number}") : "";
+    }
+
+    /// <summary>A link that came with somebody's place, if it is a map's page
+    /// of one; null for any other, since it is whatever they wrote there, and
+    /// Google's own sites lead to others' too.</summary>
+    public static Uri? Page(string link)
+    {
+        if (!Uri.TryCreate(link, UriKind.Absolute, out Uri? page) || page.Scheme != Uri.UriSchemeHttps || !page.IsDefaultPort || page.UserInfo.Length > 0)
+        {
+            return null;
+        }
+        string host = page.IdnHost.ToLowerInvariant(), path = page.AbsolutePath;
+        // No way back out of where it says it is.
+        if (path.Contains("..", StringComparison.Ordinal) || path.Contains("%2e", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+        bool In(params string[] places) => places.Any(place => path.StartsWith(place + "/", StringComparison.Ordinal));
+        bool maps = host switch
+        {
+            "maps.app.goo.gl" => path.Length > 1,
+            "goo.gl" => In("/maps"),
+            "maps.apple.com" => true,
+            "openstreetmap.org" or "www.openstreetmap.org" => path == "/" || In("/node", "/way", "/relation"),
+            _ when GoogleMaps().IsMatch(host) => path is "/maps" or "/maps/" || In("/maps/place", "/maps/search")
+                || path.StartsWith("/maps/@", StringComparison.Ordinal) || (path == "/" && host.StartsWith("maps.", StringComparison.Ordinal)),
+            _ when YandexMaps().IsMatch(host) => path is "/maps" or "/harita" || In("/maps", "/harita"),
+            _ => false,
+        };
+        return maps ? page : null;
     }
 
     /// <summary>What Google calls it, when it is a place of its and not a

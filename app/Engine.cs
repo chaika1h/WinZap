@@ -109,7 +109,7 @@ internal static unsafe class Engine
 
     public static void SendEvent(JsonObject request) => Send(request);
 
-    public static void SendLocation(string chat, double latitude, double longitude, string name, string address, string? replyTo = null) =>
+    public static void SendLocation(string chat, double latitude, double longitude, string name, string address, string page, string? replyTo = null) =>
         Send(new JsonObject
         {
             ["cmd"] = "send_location",
@@ -118,8 +118,14 @@ internal static unsafe class Engine
             ["longitude"] = longitude,
             ["name"] = name,
             ["address"] = address,
+            ["url"] = page,
             ["reply_to"] = replyTo,
         });
+
+    /// <summary>The page on a map that came with a message's place: a "place"
+    /// event, with <paramref name="where"/> it is again.</summary>
+    public static void GetPlace(string chat, string id, string where) =>
+        Send(new JsonObject { ["cmd"] = "get_place", ["chat"] = chat, ["id"] = id, ["at"] = where });
 
     /// <summary>A sticker's hash and whether it is a favourite: a "sticker_info" event.</summary>
     public static void GetStickerInfo(string chat, string id) => Send(new JsonObject { ["cmd"] = "get_sticker_info", ["chat"] = chat, ["id"] = id });

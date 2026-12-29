@@ -135,7 +135,7 @@ internal sealed class PlaceMaker : IDisposable
         {
             if (Spot is { } spot)
             {
-                Cards.OpenMaps(spot.Pair);
+                Cards.OpenPlace(spot.Page, spot.Pair);
             }
         };
         var other = new Button { Content = Strings.T("Change"), Height = 32 };
@@ -344,7 +344,7 @@ internal sealed class PlaceMaker : IDisposable
         _beforeRows.Children.Clear();
         foreach (SentPlace place in _settings.SentPlaces)
         {
-            var spot = new MapSpot(place.Latitude, place.Longitude);
+            var spot = new MapSpot(place.Latitude, place.Longitude, Page: place.Page);
             string name = place.Name.Length > 0 ? place.Name : Shown(spot), under = place.Address.Length > 0 ? place.Address : place.Name.Length > 0 ? Shown(spot) : "";
             var words = new StackPanel { Spacing = 1, Margin = new Thickness(0, 0, 28, 0), Children = { InfoPieces.Words(name, 14) } };
             if (under.Length > 0)
@@ -381,7 +381,7 @@ internal sealed class PlaceMaker : IDisposable
             return;
         }
         _settings.SentPlaces.RemoveAll(place => new MapSpot(place.Latitude, place.Longitude).Pair == spot.Pair);
-        _settings.SentPlaces.Insert(0, new SentPlace { Name = Name, Address = Address, Latitude = spot.Latitude, Longitude = spot.Longitude });
+        _settings.SentPlaces.Insert(0, new SentPlace { Name = Name, Address = Address, Page = spot.Page, Latitude = spot.Latitude, Longitude = spot.Longitude });
         if (_settings.SentPlaces.Count > Kept)
         {
             _settings.SentPlaces.RemoveRange(Kept, _settings.SentPlaces.Count - Kept);

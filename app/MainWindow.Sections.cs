@@ -1067,6 +1067,9 @@ public sealed partial class MainWindow
             case "message_at":
                 MessageAtArrived(json);
                 break;
+            case "place" when !_locked:
+                Cards.OpenPlace(json.GetProperty("url").GetString() ?? "", json.GetProperty("at").GetString() ?? "");
+                break;
             case "mention_members":
                 MentionMembersArrived(json);
                 break;

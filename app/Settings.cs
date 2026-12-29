@@ -421,6 +421,8 @@ public sealed class SentPlace
 {
     public string Name { get; set; } = "";
     public string Address { get; set; } = "";
+    /// <summary>Its page on the map, when it has one.</summary>
+    public string Page { get; set; } = "";
     public double Latitude { get; set; }
     public double Longitude { get; set; }
 }

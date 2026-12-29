@@ -230,6 +230,24 @@ pub(super) fn quoted_length_from_proto(proto: &[u8]) -> u32 {
         .map_or(0, quoted_length)
 }
 
+/// The page on a map that came with a place, or with an event's: what its
+/// sender's phone wrote there, and empty for most.
+pub(super) fn place_page(original: &Original) -> String {
+    const LONGEST: usize = 2_000;
+    let Some(message) = original_message(original) else {
+        return String::new();
+    };
+    let base = message.get_base_message();
+    let place = base.location_message.as_option().or_else(|| {
+        let event = base.event_message.as_option()?;
+        event.location.as_option()
+    });
+    place
+        .and_then(|place| place.url.clone())
+        .filter(|url| url.len() <= LONGEST)
+        .unwrap_or_default()
+}
+
 /// The message to quote or forward: as WhatsApp sent it when the archive
 /// has that, else rebuilt from a text or a picture archived before it was
 /// kept. `None` for anything else.

@@ -1064,6 +1064,7 @@ impl Engine {
             request.longitude,
             &request.name,
             &request.address,
+            &request.url,
             context,
         );
         let expiration = self.store.ephemeral(&request.chat);
@@ -1083,6 +1084,9 @@ pub struct LocationRequest {
     pub name: String,
     #[serde(default)]
     pub address: String,
+    /// Its page on the map, when it has one.
+    #[serde(default)]
+    pub url: String,
     #[serde(default)]
     pub reply_to: Option<String>,
 }
@@ -1092,6 +1096,7 @@ pub(super) fn build_location_message(
     longitude: f64,
     name: &str,
     address: &str,
+    url: &str,
     context: Option<wa::ContextInfo>,
 ) -> wa::Message {
     use whatsapp_rust::waproto::protobuf::MessageField;
@@ -1100,6 +1105,7 @@ pub(super) fn build_location_message(
     loc.degrees_longitude = Some(longitude);
     loc.name = Some(name.trim().to_owned()).filter(|s| !s.is_empty());
     loc.address = Some(address.trim().to_owned()).filter(|s| !s.is_empty());
+    loc.url = Some(url.to_owned()).filter(|url| url.starts_with("https://"));
     if let Some(ctx) = context {
         loc.context_info = MessageField::some(ctx);
     }
@@ -1362,10 +1368,26 @@ pub(super) mod tests {
 
     #[test]
     fn a_location_message_round_trips_through_content() {
-        let msg = build_location_message(41.0082, 28.9784, "Istanbul", "Sultanahmet", None);
-        let shown = content(&msg).unwrap();
-        assert_eq!(shown.kind, "location");
-        assert_eq!(shown.file_name, "41.008200,28.978400");
-        assert_eq!(shown.caption, "Istanbul\nSultanahmet");
+        const PAGE: &str = "https://maps.google.com/?cid=12345";
+        let page = |url: &str| {
+            let sent =
+                build_location_message(41.0082, 28.9784, "Istanbul", "Sultanahmet", url, None);
+            let shown = content(&sent).unwrap();
+            assert_eq!(shown.kind, "location");
+            assert_eq!(shown.file_name, "41.008200,28.978400");
+            assert_eq!(shown.caption, "Istanbul\nSultanahmet");
+            // Its page is only in the message as it was sent.
+            crate::engine::content::place_page(&crate::store::Original {
+                proto: shown.proto,
+                kind: shown.kind,
+                text: shown.text,
+                media: Vec::new(),
+                from_me: true,
+                sender: String::new(),
+            })
+        };
+        assert_eq!(page(PAGE), PAGE);
+        assert_eq!(page(""), "");
+        assert_eq!(page("file:///c:/"), "");
     }
 }

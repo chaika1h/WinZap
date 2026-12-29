@@ -160,7 +160,7 @@ public sealed partial class Cards : DependencyObject
 
     /// <summary>The map (its preview, or a pin when it came without one), then
     /// the place's name and address; "Live location" when it is one. A
-    /// click opens it in Maps, as WhatsApp's.</summary>
+    /// click opens it on the map, on its own page there when it has one.</summary>
     private static FrameworkElement LocationCard(MessageItem message)
     {
         var card = new StackPanel { Width = 280, Spacing = 2 };
@@ -200,14 +200,19 @@ public sealed partial class Cards : DependencyObject
             map.Tapped += (_, args) =>
             {
                 args.Handled = true;
-                OpenMaps(where);
+                Engine.GetPlace(message.Chat, message.Id, where);
             };
         }
         return card;
     }
 
-    internal static void OpenMaps(string where) =>
-        _ = Windows.System.Launcher.LaunchUriAsync(new Uri("https://www.google.com/maps/search/?api=1&query=" + Uri.EscapeDataString(where)));
+    /// <summary>A place on the map: its page, or the point where it is when it
+    /// has none. Not looked for by its name, which may be anything ("Home").</summary>
+    /// <param name="page">Opened only when it is a map's (<see cref="MapLinks.Page"/>).</param>
+    /// <param name="where">"lat,long".</param>
+    internal static void OpenPlace(string page, string where) =>
+        _ = Windows.System.Launcher.LaunchUriAsync(MapLinks.Page(page)
+            ?? new Uri("https://www.google.com/maps/search/?api=1&query=" + Uri.EscapeDataString(where)));
 
     /// <summary>"lat,long", when the location has them.</summary>
     private static string? Coordinates(string text) =>
@@ -568,7 +573,7 @@ public sealed partial class Cards : DependencyObject
                 line.Tapped += (_, args) =>
                 {
                     args.Handled = true;
-                    OpenMaps(where);
+                    Engine.GetPlace(message.Chat, message.Id, where);
                 };
             }
             card.Children.Add(line);

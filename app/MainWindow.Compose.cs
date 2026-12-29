@@ -259,7 +259,7 @@ public sealed partial class MainWindow
             if (await dialog.AskAsync() && place.Spot is { } spot)
             {
                 place.Keep();
-                Engine.SendLocation(chat.Id, spot.Latitude, spot.Longitude, place.Name, place.Address, ReplyId());
+                Engine.SendLocation(chat.Id, spot.Latitude, spot.Longitude, place.Name, place.Address, spot.Page, ReplyId());
                 CancelReply();
             }
         }
