@@ -356,6 +356,19 @@ public sealed partial class MainWindow
         };
         void CallAgain()
         {
+            if (HiddenChat(peer))
+            {
+                // The new window says who it is. Their list comes with it:
+                // leaving that is what shuts Locked chats again.
+                ShowFromBackground();
+                _ = OpenLockedAsync(() =>
+                {
+                    Select("locked");
+                    ShowPage("locked");
+                    CallAgain();
+                });
+                return;
+            }
             if (peer.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
                 JoinCallLink(peer, video ? "video" : "audio", approval: false);
