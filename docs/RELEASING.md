@@ -44,7 +44,7 @@ The key that signs is made once by `build.ps1 -NewSigningKey` and lives outside 
 - `signing-private.txt` signs. It is never in WinZap, nor in git. **Keep a copy of that folder**: without it, the WinZaps already installed can't take another update.
 - `signing-public.txt` checks. `app/WinZap.csproj` builds it in, and a build without it (anyone else's) has no updater, so its own changes aren't replaced by a release.
 
-What is new is written in `docs/releases/<version>.md`, in English: the release's page shows it, and so does WinZap when it offers the update. `<version>.tr.md` beside it says the same in Turkish, for a WinZap in Turkish. Headings (`### New`) and lists (`- …`) only: WinZap shows no other formatting.
+What is new is written in `docs/releases/<version>.md`, in English: the release's page shows it, and so does WinZap when it offers the update. Beside it the same is said in every other language WinZap speaks, by its code in `app/Strings.cs`: `<version>.tr.md`, `<version>.pt-PT.md`. Headings (`### New`) and lists (`- …`) only: WinZap shows no other formatting. The notes of the version before are deleted in the same commit: its release keeps them.
 
 To release: raise the version (above), write what is new, bring everything to `main` on GitHub, and from there
 
