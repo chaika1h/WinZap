@@ -59,22 +59,15 @@ enum By {
     Photo,
 }
 
-/// The messages found by what is said, by what is written and by what is in a
-/// photo together, newest first; one found in more ways once, in the first of
-/// these.
+/// The messages found in all these ways together, newest first; one found in
+/// more than one of them once, in the first.
 fn newest_of(
-    written: Vec<crate::store::Found>,
-    spoken: Vec<crate::store::Found>,
-    photos: Vec<crate::store::Found>,
+    ways: impl IntoIterator<Item = (Vec<crate::store::Found>, By)>,
     limit: usize,
 ) -> Vec<(crate::store::Found, By)> {
     let mut known: HashSet<(String, String)> = HashSet::new();
     let mut all = Vec::new();
-    for (found, by) in [
-        (spoken, By::Voice),
-        (written, By::Words),
-        (photos, By::Photo),
-    ] {
+    for (found, by) in ways {
         let new = |hit: &crate::store::Found| known.insert((hit.0.clone(), hit.1.clone()));
         all.extend(found.into_iter().filter(new).map(|hit| (hit, by)));
     }
@@ -113,8 +106,19 @@ impl Engine {
             .and_then(|found| {
                 let limit = limit as usize;
                 let spoken = self.store.voice_messages(spoken, chat, filter)?;
+                let ibans = if crate::iban::is_asked_for(query) {
+                    self.store.messages_with_ibans(chat, filter, limit)?
+                } else {
+                    Vec::new()
+                };
                 let photos = self.store.pictures_saying(query, chat, filter, limit)?;
-                Ok(newest_of(found, spoken, photos, limit))
+                let ways = [
+                    (spoken, By::Voice),
+                    (ibans, By::Words),
+                    (found, By::Words),
+                    (photos, By::Photo),
+                ];
+                Ok(newest_of(ways, limit))
             }) {
             Ok(found) => found,
             Err(error) => {
@@ -258,9 +262,11 @@ mod tests {
             )
         };
         let found = newest_of(
-            vec![hit("d", 40), hit("b", 20), hit("a", 10)],
-            vec![hit("b", 20), hit("c", 30)],
-            vec![hit("d", 40), hit("e", 25), hit("c", 30)],
+            [
+                (vec![hit("b", 20), hit("c", 30)], By::Voice),
+                (vec![hit("d", 40), hit("b", 20), hit("a", 10)], By::Words),
+                (vec![hit("d", 40), hit("e", 25), hit("c", 30)], By::Photo),
+            ],
             4,
         );
         let ids: Vec<_> = found

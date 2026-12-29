@@ -857,7 +857,7 @@ fn index_anew() -> String {
 /// is NULL until then, and empty for one that says nothing. A photo is in here
 /// once its file is, and goes with its message, or as that becomes another
 /// kind (deleted for everyone, say). `run` has the numbers written in groups
-/// (an IBAN) without what is between them.
+/// without what is between them, and each IBAN by that name ([`run_of`]).
 ///
 /// The triggers don't say OR IGNORE or OR REPLACE: a trigger does as the
 /// statement that set it off says, and one that replaces would leave the
@@ -934,7 +934,36 @@ fn picture_words(read: &str) -> String {
     words.chars().take(PICTURE_TEXT).collect()
 }
 
-/// The long numbers in a text that are written in groups, as an IBAN is on a
+/// The line of a message its first IBAN is in, with that word before it where
+/// it isn't there; the number alone, when it goes over lines.
+fn iban_line(text: &str) -> Option<String> {
+    let first = crate::iban::ibans_in(text).into_iter().next()?;
+    let has = |line: &&str| crate::iban::ibans_in(line).contains(&first);
+    let line = text.lines().find(has).map_or(&*first, str::trim);
+    Some(if searchable(line).contains("iban") {
+        line.to_owned()
+    } else {
+        format!("IBAN {line}")
+    })
+}
+
+/// What of a photo's text is found in another way than it is written: its
+/// IBANs, by that word too, and its other long numbers.
+fn run_of(text: &str) -> String {
+    let ibans = crate::iban::ibans_in(text);
+    let numbers = grouped_numbers(text);
+    let others = numbers.lines().filter(|run| {
+        let run = run.to_ascii_uppercase();
+        !ibans.iter().any(|iban| iban.contains(&run))
+    });
+    let ibans = ibans.iter().map(|iban| format!("IBAN {iban}"));
+    ibans
+        .chain(others.map(str::to_owned))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The long numbers in a text that are written in groups, as one is on a
 /// receipt, each in one piece and on a line of its own.
 fn grouped_numbers(text: &str) -> String {
     const DIGITS: usize = 8;
@@ -5658,6 +5687,78 @@ impl Store {
         Ok(found)
     }
 
+    /// The messages with an IBAN in them, newest first, each with the line it
+    /// is in, for a search for that word: most are sent without it. While the
+    /// index is behind there are none, but those with the word are found.
+    pub fn messages_with_ibans(
+        &self,
+        chat: Option<&str>,
+        filter: SearchFilter<'_>,
+        limit: usize,
+    ) -> Result<Vec<Found>> {
+        if self.index_behind() {
+            return Ok(Vec::new());
+        }
+        // Few messages have three letters any of them begins with: those are
+        // looked at.
+        let begins: Vec<String> = crate::iban::beginnings()
+            .map(|three| format!("\"{three}\""))
+            .collect();
+        let mut statement = self.db.prepare(
+            "SELECT m.chat, m.id, m.ts, m.from_me, m.sender, m.kind, m.text, m.caption, m.rowid
+             FROM messages m
+             WHERE m.rowid IN (SELECT rowid FROM messages_fts WHERE messages_fts MATCH ?1)
+               AND m.kind NOT IN ('system', 'revoked', 'waiting', 'view_once', 'missing',
+                                  'contact', 'poll', 'location')
+               AND m.chat <> 'status@broadcast'
+               AND (?2 IS NULL OR m.chat = ?2)
+               AND m.ts BETWEEN ?3 AND ?4
+               AND (?5 OR ?2 IS NOT NULL OR m.chat NOT IN (SELECT id FROM chats WHERE locked = 1))
+             ORDER BY m.ts DESC, m.rowid DESC",
+        )?;
+        let mut status = self
+            .db
+            .prepare("SELECT status FROM messages WHERE rowid = ?1")?;
+        let mut rows = statement.query(params![
+            format!("{{text caption}} : ({})", begins.join(" OR ")),
+            chat,
+            filter.from_ts.unwrap_or(i64::MIN),
+            filter.to_ts.unwrap_or(i64::MAX),
+            filter.locked,
+        ])?;
+        let mut found = Vec::new();
+        while found.len() < limit
+            && let Some(row) = rows.next()?
+        {
+            let (from_me, sender): (bool, String) = (row.get(3)?, row.get(4)?);
+            let theirs = match filter.sender {
+                None => true,
+                Some("me") => from_me,
+                Some(who) => !from_me && sender_matches(&sender, who),
+            };
+            let kind: String = row.get(5)?;
+            let of_kind = filter
+                .kind
+                .is_none_or(|asked| kinds_of(asked).is_some_and(|kinds| kinds.contains(&&*kind)));
+            if !theirs || !of_kind {
+                continue;
+            }
+            let (text, caption): (String, String) = (row.get(6)?, row.get(7)?);
+            if let Some(line) = [text, caption].iter().find_map(|text| iban_line(text)) {
+                found.push((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    from_me,
+                    sender,
+                    line,
+                    status.query_row([row.get::<_, i64>(8)?], |row| row.get(0))?,
+                ));
+            }
+        }
+        Ok(found)
+    }
+
     /// The newest photos that weren't read yet: chat, id and file.
     pub fn pictures_to_read(&self, most: u32) -> Result<Vec<(String, String, String)>> {
         let mut statement = self.db.prepare(
@@ -5681,7 +5782,7 @@ impl Store {
              SELECT chat, id, ts, ?3, ?4 FROM messages
              WHERE chat = ?1 AND id = ?2 AND kind = 'image'
              ON CONFLICT (chat, id) DO UPDATE SET text = excluded.text, run = excluded.run",
-            params![chat, id, text, grouped_numbers(&text)],
+            params![chat, id, text, run_of(&text)],
         )?;
         Ok(())
     }
@@ -5701,6 +5802,7 @@ impl Store {
         }
         // A number asked for in groups is found in one piece, too.
         let query = query.trim();
+        let ibans = crate::iban::is_asked_for(query);
         let wanted: Vec<Wanted> = [query, &grouped_numbers(query)]
             .into_iter()
             .map(Wanted::new)
@@ -5744,10 +5846,13 @@ impl Store {
                 continue;
             }
             let (text, run): (String, String) = (row.get(6)?, row.get(7)?);
-            let line = text
-                .lines()
-                .chain(run.lines())
-                .find(|line| wanted.iter().any(|wanted| wanted.is_in(line)));
+            let has = |line: &&str| wanted.iter().any(|wanted| wanted.is_in(line));
+            // The number itself, rather than the word somewhere before it.
+            let line = if ibans {
+                run.lines().chain(text.lines()).find(has)
+            } else {
+                text.lines().chain(run.lines()).find(has)
+            };
             if let Some(line) = line {
                 found.push((
                     row.get(0)?,
@@ -6507,6 +6612,69 @@ mod tests {
             ..all
         };
         assert_eq!(found("dekont", None, open).len(), 1);
+    }
+
+    #[test]
+    fn iban_finds_the_numbers_themselves() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let (one, other) = ("905551112233@s.whatsapp.net", "1@g.us");
+        for chat in [one, other] {
+            store.touch_chat(chat, Some("Chat"), 10, 0).unwrap();
+        }
+        let long = "Ada Deniz\nTR33 0006 1005 1978 6457 8413 26 Ziraat\nsağ ol";
+        for (chat, id, ts, text) in [
+            (one, "word", 10, "iban atar mısın"),
+            (one, "number", 20, long),
+            (other, "german", 30, "DE89370400440532013000"),
+            (one, "wrong", 40, "TR33 0006 1005 1978 6457 8413 27"),
+            (one, "talk", 50, "de no tr 5 at 10"),
+        ] {
+            store.add_message(&message(chat, id, ts, text)).unwrap();
+        }
+        let caption = Message {
+            caption: "tr330006100519786457841326".into(),
+            ..photo(other, "under", 60, "")
+        };
+        store.add_message(&caption).unwrap();
+        store
+            .add_message(&photo(one, "slip", 70, "/m/a.jpg"))
+            .unwrap();
+        let slip = "ALICI IBAN\nTR33 OOO6 1005 1978\n6457 8413 26\nRef 1234 5678 90";
+        store.set_picture_text(one, "slip", slip).unwrap();
+
+        let found = |chat: Option<&str>, filter: SearchFilter<'_>| {
+            let all = store.messages_with_ibans(chat, filter, 10).unwrap();
+            let each = all.into_iter().map(|hit| (hit.1, hit.5));
+            each.collect::<Vec<_>>()
+        };
+        let is = |id: &str, line: &str| (id.to_owned(), line.to_owned());
+        let all = SearchFilter::default();
+        assert_eq!(
+            found(None, all),
+            [
+                is("under", "IBAN tr330006100519786457841326"),
+                is("german", "IBAN DE89370400440532013000"),
+                is("number", "IBAN TR33 0006 1005 1978 6457 8413 26 Ziraat"),
+            ]
+        );
+        assert_eq!(found(Some(one), all).len(), 1);
+        let photos = SearchFilter {
+            kind: Some("photo"),
+            ..all
+        };
+        assert_eq!(found(None, photos).len(), 1);
+        let lock = "UPDATE chats SET locked = 1 WHERE id = ?1";
+        store.db.execute(lock, [other]).unwrap();
+        assert_eq!(found(None, all).len(), 1);
+
+        // In a photo, by its own digits, though some were taken for letters.
+        let slips = |words: &str| {
+            let all = store.pictures_saying(words, None, all, 10).unwrap();
+            all.into_iter().map(|hit| hit.5).collect::<Vec<_>>()
+        };
+        assert_eq!(slips("iban"), ["IBAN TR330006100519786457841326"]);
+        assert_eq!(slips("TR330006").len(), 1);
+        assert_eq!(slips("1234567890"), ["1234567890"]);
     }
 
     #[test]

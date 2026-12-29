@@ -16,6 +16,7 @@ mod chain;
 mod cipher;
 mod engine;
 mod h264;
+mod iban;
 mod picture;
 mod shape;
 mod store;
