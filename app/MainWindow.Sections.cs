@@ -1070,6 +1070,9 @@ public sealed partial class MainWindow
             case "map":
                 _placing?.MapArrived(json);
                 break;
+            case "place_address":
+                _placing?.AddressArrived(json);
+                break;
             case "place" when !_locked:
                 Cards.OpenPlace(json.GetProperty("url").GetString() ?? "", json.GetProperty("at").GetString() ?? "");
                 break;

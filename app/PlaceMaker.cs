@@ -31,6 +31,7 @@ internal sealed class PlaceMaker : IDisposable
     private readonly Settings _settings;
     private readonly Action _changed;
     private readonly TextBox _link, _name, _address;
+    private readonly Border _addressField;
     private readonly TextBlock _note, _hereUnder, _where, _near;
     private readonly HyperlinkButton _allow;
     private readonly ProgressRing _hereRing, _linkRing;
@@ -178,7 +179,8 @@ internal sealed class PlaceMaker : IDisposable
         card.Background = Theme.Brush("CardBackgroundFillColorDefaultBrush");
         _name = new TextBox { PlaceholderText = Strings.T("Name of the place (optional)"), MaxLength = LongestName };
         _address = new TextBox { PlaceholderText = Strings.T("Address or directions (optional)"), MaxLength = LongestAddress };
-        _chosen = new StackPanel { Spacing = 10, Visibility = Visibility.Collapsed, Children = { _map, card, Plain(_name), Plain(_address) } };
+        _addressField = Plain(_address);
+        _chosen = new StackPanel { Spacing = 10, Visibility = Visibility.Collapsed, Children = { _map, card, Plain(_name), _addressField } };
 
         View = new Grid { Children = { _asking, _chosen } };
         Finding(false);
@@ -250,6 +252,7 @@ internal sealed class PlaceMaker : IDisposable
         if (MapLinks.Read(text) is { } spot)
         {
             Take(spot, spot.Name);
+            AskAddress(spot, text);
         }
         else if (MapLinks.Leads(text))
         {
@@ -285,6 +288,7 @@ internal sealed class PlaceMaker : IDisposable
         if (spot is not null)
         {
             Take(spot, spot.Name);
+            AskAddress(spot, text);
         }
         else
         {
@@ -420,8 +424,10 @@ internal sealed class PlaceMaker : IDisposable
 
     // --- its map ------------------------------------------------------------------------
 
-    private static int _maps;
-    private int _asked;
+    /// <summary>Which place this is, of all that were picked: what is asked
+    /// about one can come after another was.</summary>
+    private int _turn;
+    private static int _turns;
     /// <summary>The map asked for last, once it is drawn; null in it when there is none.</summary>
     private TaskCompletionSource<byte[]?>? _drawn;
 
@@ -433,22 +439,22 @@ internal sealed class PlaceMaker : IDisposable
         if (_settings.MapPictures)
         {
             _drawn = new TaskCompletionSource<byte[]?>();
-            Engine.GetMap(_asked = ++_maps, spot, MapPicture.Zoom(near));
+            Engine.GetMap(_turn, spot, MapPicture.Zoom(near));
         }
     }
 
     /// <summary>The "map" event.</summary>
     public async void MapArrived(System.Text.Json.JsonElement json)
     {
-        if (_drawn is not { } drawn || json.GetProperty("id").GetInt32() != _asked)
+        if (_drawn is not { } drawn || json.GetProperty("id").GetInt32() != _turn)
         {
             return;
         }
-        int mine = _asked;
+        int mine = _turn;
         MapPicture.Piece[] pieces = MapPicture.Read(json.GetProperty("pieces"));
         byte[]? jpeg = pieces.Length > 0 ? await MapPicture.DrawAsync(pieces) : null;
         drawn.TrySetResult(jpeg);
-        if (jpeg is null || mine != _asked)
+        if (jpeg is null || mine != _turn)
         {
             return;
         }
@@ -459,7 +465,7 @@ internal sealed class PlaceMaker : IDisposable
             stream.Seek(0);
             var picture = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage();
             await picture.SetSourceAsync(stream);
-            if (mine == _asked)
+            if (mine == _turn)
             {
                 _picture.Source = picture;
                 _picture.Visibility = _whose.Visibility = Visibility.Visible;
@@ -484,6 +490,37 @@ internal sealed class PlaceMaker : IDisposable
         return drawn.IsCompletedSuccessfully && drawn.Result is { } jpeg ? Convert.ToBase64String(jpeg) : "";
     }
 
+    // --- its address --------------------------------------------------------------------
+
+    /// <summary>A business's is on its page, which the link pasted is of.</summary>
+    private void AskAddress(MapSpot spot, string text)
+    {
+        if (spot.Page.Length > 0)
+        {
+            Engine.GetPlaceAddress(_turn, MapLinks.LinkIn(text), spot.Name);
+        }
+    }
+
+    /// <summary>The "place_address" event: into the boxes nothing was written in.</summary>
+    public void AddressArrived(System.Text.Json.JsonElement json)
+    {
+        if (Spot is null || json.GetProperty("id").GetInt32() != _turn)
+        {
+            return;
+        }
+        static string Cut(string text, int longest) => text.Length > longest ? text[..longest] : text;
+        if (_name.Text.Length == 0)
+        {
+            _name.Text = Cut(json.GetProperty("name").GetString() ?? "", LongestName);
+            _name.SelectionStart = _name.Text.Length;
+        }
+        if (_address.Text.Length == 0)
+        {
+            _address.Text = Cut(json.GetProperty("address").GetString() ?? "", LongestAddress);
+            Motion.FadeIn(_addressField, 0.4);
+        }
+    }
+
     // --- the one picked ---------------------------------------------------------------
 
     /// <summary>"41.0082, 28.9784".</summary>
@@ -494,6 +531,7 @@ internal sealed class PlaceMaker : IDisposable
     {
         Quiet();
         Spot = spot;
+        _turn = ++_turns;
         _where.Text = Shown(spot);
         _near.Text = near <= 0 ? "" : near < 1000 ? Strings.F($"May be off by {Math.Ceiling(near / 10) * 10:0} m")
             : Strings.F($"May be off by {(near / 1000).ToString("0.#", CultureInfo.CurrentCulture)} km");
@@ -514,6 +552,7 @@ internal sealed class PlaceMaker : IDisposable
     private void LetGo()
     {
         Spot = null;
+        _turn = ++_turns;
         _seen = "";
         _link.Text = "";
         Say("");

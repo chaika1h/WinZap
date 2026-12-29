@@ -118,6 +118,9 @@ internal static partial class MapLinks
         return At(text);
     }
 
+    /// <summary>The link in a text; "" without one.</summary>
+    public static string LinkIn(string text) => Link().Match(text).Value;
+
     /// <summary>Whether there is a link in it that only says where it is once
     /// it is followed.</summary>
     public static bool Leads(string text) => LeadsTo(text) is not null;

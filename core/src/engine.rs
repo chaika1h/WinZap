@@ -474,6 +474,13 @@ pub enum Command {
     },
     /// The map round a place that is about to be sent: a `map` event.
     GetMap(maps::MapRequest),
+    /// The address of one whose link was pasted, called `name` there: a
+    /// `place_address` event, with `id` again.
+    GetPlaceAddress {
+        id: u32,
+        url: String,
+        name: String,
+    },
     /// The page on a map that came with a message's place, clicked now: a
     /// `place` event, with `at`, where it is, as it was given.
     GetPlace {
@@ -1129,6 +1136,12 @@ enum Event<'a> {
     Map {
         id: u32,
         pieces: Vec<maps::MapPiece>,
+    },
+    /// What a place's page calls it, and its address.
+    PlaceAddress {
+        id: u32,
+        name: &'a str,
+        address: &'a str,
     },
     /// The page of a message's place, whatever its sender wrote there; empty
     /// without one.
@@ -3700,6 +3713,7 @@ impl Engine {
             ),
             Command::GetFoundMedia { chat, ids } => self.send_found_media(&chat, &ids),
             Command::GetMap(request) => self.draw_map(request),
+            Command::GetPlaceAddress { id, url, name } => self.find_address(id, url, name),
             Command::GetPlace { chat, id, at } => {
                 let original = self.store.original(&chat, &id).ok().flatten();
                 let url = original.as_ref().map(content::place_page);

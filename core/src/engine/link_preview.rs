@@ -69,23 +69,27 @@ impl Engine {
         let client = self.connected.then(|| self.client.clone()).flatten();
         let inputs = self.inputs.clone();
         tokio::spawn(async move {
-            let local_url = url.clone();
-            let (mut found, inside) = tokio::task::spawn_blocking(move || {
-                let found = fetch(&local_url);
-                let inside = found.is_none() && leads_inside(&local_url);
-                (found, inside)
-            })
-            .await
-            .unwrap_or((None, true));
-            // What isn't fetched here for where it leads isn't the phone's to
-            // fetch either: it may be at home in the same network.
-            if found.is_none()
-                && !inside
-                && let Some(client) = client
-            {
-                found = fetch_via_phone(&client, &url).await;
-            }
+            let found = find(&url, client, true).await;
             let _ = inputs.send(Input::LinkPreview { url, found });
+        });
+    }
+
+    /// The name and address of a place whose link was pasted to send it, from
+    /// that link's preview: a `place_address` event, once there is one. The
+    /// page is a site's all the same, so not with previews turned off.
+    pub(super) fn find_address(&self, id: u32, url: String, name: String) {
+        if self.store.meta(privacy::LINK_PREVIEWS_OFF).as_deref() == Some("1") {
+            return;
+        }
+        let client = self.connected.then(|| self.client.clone()).flatten();
+        let emit = self.emit.clone();
+        tokio::spawn(async move {
+            let Some((page, _)) = find(&url, client, false).await else {
+                return;
+            };
+            if let Some((name, address)) = name_and_address(&page.title, &name) {
+                emit.emit(&Event::PlaceAddress { id, name, address });
+            }
         });
     }
 
@@ -106,6 +110,44 @@ impl Engine {
             video: page.video,
             image: &base64::engine::general_purpose::STANDARD.encode(image),
         });
+    }
+}
+
+/// A map's page of a place is called by its name and its address: "Name ·
+/// Street 5, City". `known` is its name when the link says that. None when it
+/// has no address.
+fn name_and_address<'a>(title: &'a str, known: &str) -> Option<(&'a str, &'a str)> {
+    const APART: &str = " · ";
+    let (name, address) = title
+        .strip_prefix(known)
+        .filter(|_| !known.is_empty())
+        .and_then(|rest| rest.strip_prefix(APART))
+        .map(|address| (&title[..known.len()], address))
+        .or_else(|| title.split_once(APART))?;
+    let (name, address) = (name.trim(), address.trim());
+    (!name.is_empty() && !address.is_empty()).then_some((name, address))
+}
+
+/// A link's page read, here or else by the phone; with its picture when that
+/// is wanted.
+async fn find(
+    url: &str,
+    client: Option<Arc<Client>>,
+    pictured: bool,
+) -> Option<(PagePreview, Vec<u8>)> {
+    let local = url.to_owned();
+    let (found, inside) = tokio::task::spawn_blocking(move || {
+        let found = fetch(&local, pictured);
+        let inside = found.is_none() && leads_inside(&local);
+        (found, inside)
+    })
+    .await
+    .unwrap_or((None, true));
+    // What isn't fetched here for where it leads isn't the phone's to fetch
+    // either: it may be at home in the same network.
+    match client {
+        Some(client) if found.is_none() && !inside => fetch_via_phone(&client, url).await,
+        _ => found,
     }
 }
 
@@ -175,8 +217,9 @@ pub(super) async fn upload_full(client: &Client, message: &mut wa::Message, full
 }
 
 /// The page's preview and its picture's bytes (none when it has no
-/// picture or it couldn't be fetched); `None` when the page gave nothing.
-fn fetch(url: &str) -> Option<(PagePreview, Vec<u8>)> {
+/// picture, it couldn't be fetched or isn't wanted); `None` when the page gave
+/// nothing.
+fn fetch(url: &str, pictured: bool) -> Option<(PagePreview, Vec<u8>)> {
     let address = if url.contains("://") {
         url.to_owned()
     } else {
@@ -197,7 +240,7 @@ fn fetch(url: &str) -> Option<(PagePreview, Vec<u8>)> {
         }
     }
     let page = page?;
-    let image = if page.image.is_empty() || !is_public_url(&page.image) {
+    let image = if !pictured || page.image.is_empty() || !is_public_url(&page.image) {
         Vec::new()
     } else {
         get_bytes(&page.image, FETCHERS[0]).unwrap_or_default()
@@ -731,6 +774,39 @@ mod tests {
         assert_eq!(page.image, "https://pbs.twimg.com/media/a.jpg");
         assert_eq!(page.canonical, "https://x.com/example/status/1");
         assert!(page.video);
+    }
+
+    #[test]
+    fn a_places_page_says_its_address() {
+        let says = name_and_address;
+        for (title, known, name, address) in [
+            (
+                "Köşe Fırın · Mevlana, Gül Cd. No:5, 34000 Örnekköy/İstanbul",
+                "Köşe Fırın",
+                "Köşe Fırın",
+                "Mevlana, Gül Cd. No:5, 34000 Örnekköy/İstanbul",
+            ),
+            ("Köşe Fırın · Gül Cd. 5", "", "Köşe Fırın", "Gül Cd. 5"),
+            ("Köşe Fırın · Gül Cd. 5", "Kose", "Köşe Fırın", "Gül Cd. 5"),
+            // A name with the same dot in it.
+            (
+                "Ali · Usta · Gül Cd. 5",
+                "Ali · Usta",
+                "Ali · Usta",
+                "Gül Cd. 5",
+            ),
+        ] {
+            assert_eq!(says(title, known), Some((name, address)));
+        }
+        for title in [
+            "Google Maps",
+            "",
+            "Köşe Fırın",
+            "Köşe Fırın · ",
+            " · Gül Cd. 5",
+        ] {
+            assert_eq!(says(title, "Köşe Fırın"), None, "{title}");
+        }
     }
 
     #[test]

@@ -137,6 +137,12 @@ internal static unsafe class Engine
             ["height"] = MapPicture.High,
         });
 
+    /// <summary>The address a place's page says, <paramref name="link"/> being
+    /// what was pasted: a "place_address" event, when it says one.</summary>
+    /// <param name="name">What the link calls it, or "".</param>
+    public static void GetPlaceAddress(int id, string link, string name) =>
+        Send(new JsonObject { ["cmd"] = "get_place_address", ["id"] = id, ["url"] = link, ["name"] = name });
+
     /// <summary>The page on a map that came with a message's place: a "place"
     /// event, with <paramref name="where"/> it is again.</summary>
     public static void GetPlace(string chat, string id, string where) =>
