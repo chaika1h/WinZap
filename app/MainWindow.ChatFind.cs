@@ -679,7 +679,7 @@ public sealed partial class MainWindow
         var words = new StackPanel { Spacing = 1, Children = { InfoPieces.TwoEnds(8, name, time) } };
         if (hit.Things.Length > 0)
         {
-            words.Children.Add(FoundThings(hit));
+            words.Children.Add(FoundThings(hit, query));
         }
         else
         {
@@ -733,7 +733,7 @@ public sealed partial class MainWindow
 
     /// <summary>The numbers or addresses in it, each with a button that copies
     /// it, and what else it says under them.</summary>
-    private static Grid FoundThings(FindHit hit)
+    private static Grid FoundThings(FindHit hit, string query)
     {
         var lines = new Grid { ColumnSpacing = 4 };
         lines.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -754,6 +754,8 @@ public sealed partial class MainWindow
             shown.LineHeight = 19;
             shown.TextWrapping = TextWrapping.Wrap;
             Typography.SetNumeralAlignment(shown, FontNumeralAlignment.Tabular);
+            // Bold as it is: only the ground is behind what was searched for.
+            MarkFound(shown, TextMatches(shown.Text, query));
             Put(shown, 0, alone ? 2 : 1);
             if (!alone)
             {
@@ -768,7 +770,8 @@ public sealed partial class MainWindow
             {
                 rest.Inlines.Add(new Run { Text = KindGlyphs.Photo, FontFamily = Res<FontFamily>("WinZapIcons") });
             }
-            rest.Inlines.Add(new Run { Text = hit.Rest.Length > 0 ? hit.Rest : Strings.T("Photo") });
+            AddHighlighted(rest, hit.Rest.Length > 0 ? Snippet(hit.Rest, query) : Strings.T("Photo"), query);
+            MarkFound(rest);
             Put(rest, 0, alone ? 1 : 2);
             if (alone)
             {
@@ -882,7 +885,7 @@ public sealed partial class MainWindow
     /// <summary>The matches, in bold already, get the accent behind them.</summary>
     private static void MarkFound(TextBlock block)
     {
-        var marker = new TextHighlighter { Background = AccentTint.Found, Foreground = Theme.Brush("AccentTextFillColorPrimaryBrush") };
+        var bold = new List<(int Start, int Length)>();
         int at = 0;
         foreach (Inline inline in block.Inlines)
         {
@@ -892,14 +895,25 @@ public sealed partial class MainWindow
             }
             if (run.FontWeight.Weight == Microsoft.UI.Text.FontWeights.SemiBold.Weight)
             {
-                marker.Ranges.Add(new TextRange { StartIndex = at, Length = run.Text.Length });
+                bold.Add((at, run.Text.Length));
             }
             at += run.Text.Length;
         }
-        if (marker.Ranges.Count > 0)
+        MarkFound(block, bold);
+    }
+
+    private static void MarkFound(TextBlock block, List<(int Start, int Length)> matches)
+    {
+        if (matches.Count == 0)
         {
-            block.TextHighlighters.Add(marker);
+            return;
         }
+        var marker = new TextHighlighter { Background = AccentTint.Found, Foreground = Theme.Brush("AccentTextFillColorPrimaryBrush") };
+        foreach ((int start, int length) in matches)
+        {
+            marker.Ranges.Add(new TextRange { StartIndex = start, Length = length });
+        }
+        block.TextHighlighters.Add(marker);
     }
 
     // --- its picture ------------------------------------------------------------------------

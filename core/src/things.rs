@@ -5,8 +5,9 @@ use std::ops::Range;
 
 use crate::store::Only;
 
-/// How much of what else a message says is shown beside them.
-const REST: usize = 160;
+/// How much of what else a message says goes with them: more than is seen, for
+/// a word that is searched for to be in it.
+const REST: usize = 600;
 
 /// Words that only say what comes after them.
 const SAYS_WHAT: [&str; 6] = ["iban", "mail", "e-mail", "email", "e-posta", "eposta"];
@@ -227,7 +228,7 @@ mod tests {
             "Dekontu … adresine de yollayın"
         );
         assert_eq!(rest("E-posta: ali@ornek.example"), "");
-        let long = rest(&"uzun ".repeat(100));
+        let long = rest(&"uzun ".repeat(REST));
         assert!(long.chars().count() <= REST);
         assert!(long.ends_with("uzun…"), "{long}");
     }
