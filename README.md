@@ -132,6 +132,7 @@ Besides WhatsApp itself, it speaks only to:
 | Cisco | Once, soon after the first start | OpenH264, which video calls need. Can be turned off in **Settings › Video and audio** |
 | Hugging Face, NuGet | Once, when you turn transcription on | The speech models and what runs them |
 | GIPHY | When you look for GIFs with a key of your own | The search |
+| Google | When you paste a short Google Maps link to send a place | Where the link leads |
 | A site you link to | When you type its address | The link's preview. Can be turned off in **Settings › Privacy** |
 | GitHub | Soon after the start and every four hours, in the WinZap from the releases | A newer version |
 
