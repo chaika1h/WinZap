@@ -5661,16 +5661,15 @@ impl Store {
         Ok(())
     }
 
-    /// Lists messages that have a downloaded local media file path, excluding
-    /// locked chats unless `locked` is true.
-    pub fn downloaded_media_entries(&self, locked: bool) -> Result<Vec<StoredMediaEntry>> {
+    /// Lists all messages that have a downloaded local media file path.
+    pub fn downloaded_media_entries(&self) -> Result<Vec<StoredMediaEntry>> {
         let mut stmt = self.db.prepare(
-            "SELECT chat, id, kind, file_name, media_path, ts
+            "SELECT chat, id, kind, file_name, media_path, ts,
+                    chat IN (SELECT id FROM chats WHERE locked = 1)
              FROM messages
-             WHERE media_path <> ''
-               AND (?1 OR chat NOT IN (SELECT id FROM chats WHERE locked = 1))",
+             WHERE media_path <> ''",
         )?;
-        let rows = stmt.query_map([locked], |row| {
+        let rows = stmt.query_map([], |row| {
             Ok(StoredMediaEntry {
                 chat: row.get(0)?,
                 id: row.get(1)?,
@@ -5678,6 +5677,7 @@ impl Store {
                 file_name: row.get(3)?,
                 media_path: row.get(4)?,
                 ts: row.get(5)?,
+                locked: row.get(6)?,
             })
         })?;
         Ok(rows.filter_map(|r| r.ok()).collect())
@@ -5687,12 +5687,10 @@ impl Store {
     /// and `should_clear` predicate (keeping message records intact so media can be
     /// re-downloaded, while leaving paths outside WinZap's data folder untouched) and
     /// returns the paths that are no longer referenced by any remaining message.
-    /// Global clears (`chat` is `None`) leave locked chats alone unless `locked` is true.
     pub fn clear_media_paths<F>(
         &self,
         chat: Option<&str>,
         before_ts: Option<i64>,
-        locked: bool,
         mut should_clear: F,
     ) -> Result<Vec<String>>
     where
@@ -5703,8 +5701,6 @@ impl Store {
         if let Some(c) = chat {
             conds.push(format!("chat = ?{}", values.len() + 1));
             values.push(rusqlite::types::Value::Text(c.to_owned()));
-        } else if !locked {
-            conds.push("chat NOT IN (SELECT id FROM chats WHERE locked = 1)".to_owned());
         }
         if let Some(ts) = before_ts {
             conds.push(format!("ts < ?{}", values.len() + 1));
@@ -5960,6 +5956,8 @@ pub struct StoredMediaEntry {
     pub file_name: String,
     pub media_path: String,
     pub ts: i64,
+    /// Of a locked chat.
+    pub locked: bool,
 }
 
 /// When a message disappears: when WhatsApp said, else its time plus its
@@ -8829,7 +8827,7 @@ mod tests {
         store.add_message(&m3).unwrap();
         store.add_message(&m4).unwrap();
 
-        let entries = store.downloaded_media_entries(false).unwrap();
+        let entries = store.downloaded_media_entries().unwrap();
         assert_eq!(entries.len(), 4);
 
         let managed = |path: &str| path.starts_with("/tmp/");
@@ -8837,24 +8835,24 @@ mod tests {
         // Clear chatA older than ts 2000: a1 cleared in DB, /tmp/a1.jpg still referenced by chatB,
         // and /external/report.pdf is untouched because it is outside the managed cache folder.
         let removed_old = store
-            .clear_media_paths(Some("chatA@s.whatsapp.net"), Some(2000), false, managed)
+            .clear_media_paths(Some("chatA@s.whatsapp.net"), Some(2000), managed)
             .unwrap();
         assert!(removed_old.is_empty());
 
         // Clear chatA all: a2 is unreferenced so /tmp/a2.mp4 is returned for deletion.
         let removed_a = store
-            .clear_media_paths(Some("chatA@s.whatsapp.net"), None, false, managed)
+            .clear_media_paths(Some("chatA@s.whatsapp.net"), None, managed)
             .unwrap();
         assert_eq!(removed_a, vec!["/tmp/a2.mp4".to_owned()]);
 
         // Clear chatB: now /tmp/a1.jpg is unreferenced and returned!
         let removed_b = store
-            .clear_media_paths(Some("chatB@s.whatsapp.net"), None, false, managed)
+            .clear_media_paths(Some("chatB@s.whatsapp.net"), None, managed)
             .unwrap();
         assert_eq!(removed_b, vec!["/tmp/a1.jpg".to_owned()]);
 
         // The external file's saved media_path was never forgotten.
-        let remaining = store.downloaded_media_entries(false).unwrap();
+        let remaining = store.downloaded_media_entries().unwrap();
         assert_eq!(remaining.len(), 1);
         assert_eq!(remaining[0].id, "ext1");
         assert_eq!(remaining[0].media_path, "/external/report.pdf");
@@ -9966,7 +9964,7 @@ mod timing {
     }
 
     #[test]
-    fn locked_chats_are_excluded_from_global_search_starred_picker_and_storage_unless_unlocked() {
+    fn locked_chats_are_excluded_from_global_search_starred_and_picker_unless_unlocked() {
         let store = Store::open(Path::new(":memory:")).unwrap();
         let open_chat = "905551112233@s.whatsapp.net";
         let locked_chat = "905551112244@s.whatsapp.net";
@@ -10096,18 +10094,15 @@ mod timing {
             2
         );
 
-        // Storage stats and global media cache clear exclude locked chat when locked=false.
-        let entries_closed = store.downloaded_media_entries(false).unwrap();
-        assert!(entries_closed.iter().all(|e| e.chat == open_chat));
-        let entries_open = store.downloaded_media_entries(true).unwrap();
-        assert_eq!(entries_open.len(), 6);
-
+        // What takes room is all of it, the locked chat's told apart, and
+        // deleting all of it leaves nothing of that either.
+        let entries = store.downloaded_media_entries().unwrap();
+        assert_eq!(entries.len(), 6);
+        assert!(entries.iter().all(|e| e.locked == (e.chat == locked_chat)));
         let cleared = store
-            .clear_media_paths(None, None, false, |p| p.starts_with("/tmp/"))
+            .clear_media_paths(None, None, |p| p.starts_with("/tmp/"))
             .unwrap();
-        assert!(cleared.iter().all(|p| !p.contains("/l.")));
-        let remaining_locked = store.downloaded_media_entries(true).unwrap();
-        assert!(remaining_locked.iter().all(|e| e.chat == locked_chat));
-        assert_eq!(remaining_locked.len(), 3);
+        assert_eq!(cleared.len(), 6);
+        assert!(store.downloaded_media_entries().unwrap().is_empty());
     }
 }

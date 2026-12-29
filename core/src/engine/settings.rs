@@ -136,11 +136,10 @@ impl Engine {
         self.emit.emit(&Event::BlockedPeople { people });
     }
 
+    /// `locked`: Locked chats is open. Shut, what is in them is counted with
+    /// the rest, but neither they nor their files are listed.
     pub(super) fn send_storage_stats(&self, freed_bytes: u64, vacuumed: bool, locked: bool) {
-        let entries = self
-            .store
-            .downloaded_media_entries(locked)
-            .unwrap_or_default();
+        let entries = self.store.downloaded_media_entries().unwrap_or_default();
         let mut chat_names: HashMap<String, String> = HashMap::new();
         for entry in &entries {
             chat_names.entry(entry.chat.clone()).or_insert_with(|| {
@@ -156,7 +155,7 @@ impl Engine {
         let scan_gen = self.storage_scan_gen.clone();
         let turn = scan_gen.fetch_add(1, std::sync::atomic::Ordering::AcqRel) + 1;
         tokio::task::spawn_blocking(move || {
-            let stats = compute_storage_stats(&dir, entries, &chat_names);
+            let stats = compute_storage_stats(&dir, entries, &chat_names, locked);
             if scan_gen.load(std::sync::atomic::Ordering::Acquire) != turn {
                 return;
             }
@@ -183,7 +182,7 @@ impl Engine {
         // One message's file alone (none, if it has none any more).
         let only = id.map(|id| {
             self.store
-                .downloaded_media_entries(locked || chat.is_some())
+                .downloaded_media_entries()
                 .unwrap_or_default()
                 .into_iter()
                 .find(|entry| entry.id == id && Some(&entry.chat) == chat.as_ref())
@@ -217,7 +216,7 @@ impl Engine {
         };
         let paths = match self
             .store
-            .clear_media_paths(chat.as_deref(), before_ts, locked, |raw| {
+            .clear_media_paths(chat.as_deref(), before_ts, |raw| {
                 only.as_deref().is_none_or(|path| path == raw)
                     && is_managed(std::path::Path::new(raw))
             }) {
@@ -495,6 +494,7 @@ fn compute_storage_stats(
     dir: &std::path::Path,
     entries: Vec<crate::store::StoredMediaEntry>,
     chat_names: &HashMap<String, String>,
+    locked: bool,
 ) -> ComputedStorageStats {
     let db_bytes = db_files_size(dir);
     let other_bytes = other_cache_size(dir);
@@ -540,6 +540,9 @@ fn compute_storage_stats(
         if seen_paths.insert(entry.media_path.clone()) {
             media_bytes = media_bytes.saturating_add(size);
             total_files = total_files.saturating_add(1);
+        }
+        if entry.locked && !locked {
+            continue;
         }
         let stat = per_chat.entry(entry.chat.clone()).or_insert((0, 0));
         stat.0 = stat.0.saturating_add(size);
@@ -638,9 +641,12 @@ mod tests {
         std::fs::write(&voice, vec![0u8; 200]).unwrap();
         std::fs::write(&wav, vec![0u8; 300]).unwrap();
         std::fs::write(&sticker, vec![0u8; 400]).unwrap();
+        let hidden = media.join("p1.jpg");
+        std::fs::write(&hidden, vec![0u8; 600]).unwrap();
 
         let chat_a = "905551112233@s.whatsapp.net".to_owned();
         let chat_b = "905551112244@s.whatsapp.net".to_owned();
+        let chat_c = "905551112255@s.whatsapp.net".to_owned();
         let names = HashMap::from([
             (chat_a.clone(), "Ada".to_owned()),
             (chat_b.clone(), "Bora".to_owned()),
@@ -653,6 +659,7 @@ mod tests {
                 file_name: String::new(),
                 media_path: voice.to_string_lossy().into_owned(),
                 ts: 10,
+                locked: false,
             },
             // Same file referenced by another chat should be counted once globally.
             crate::store::StoredMediaEntry {
@@ -662,6 +669,7 @@ mod tests {
                 file_name: String::new(),
                 media_path: voice.to_string_lossy().into_owned(),
                 ts: 20,
+                locked: false,
             },
             crate::store::StoredMediaEntry {
                 chat: chat_a.clone(),
@@ -670,18 +678,35 @@ mod tests {
                 file_name: String::new(),
                 media_path: sticker.to_string_lossy().into_owned(),
                 ts: 30,
+                locked: false,
+            },
+            crate::store::StoredMediaEntry {
+                chat: chat_c.clone(),
+                id: "m4".to_owned(),
+                kind: "image".to_owned(),
+                file_name: String::new(),
+                media_path: hidden.to_string_lossy().into_owned(),
+                ts: 40,
+                locked: true,
             },
         ];
 
-        let stats = compute_storage_stats(&dir, entries, &names);
+        let stats = compute_storage_stats(&dir, entries.clone(), &names, false);
+        let opened = compute_storage_stats(&dir, entries, &names, true);
         let _ = std::fs::remove_dir_all(&dir);
 
         assert_eq!(stats.db_bytes, 100);
         assert_eq!(stats.other_bytes, 400);
-        assert_eq!(stats.media_bytes, 500);
-        assert_eq!(stats.total_files, 1);
+        assert_eq!(stats.media_bytes, 1100);
+        assert_eq!(stats.total_files, 2);
         assert_eq!(stats.chats.len(), 2);
         assert_eq!(stats.largest.len(), 2);
         assert_eq!(stats.largest[0].bytes, 500);
+        // A locked chat's: in the sum always, listed once they are open.
+        assert!(stats.chats.iter().all(|chat| chat.chat != chat_c));
+        assert!(stats.largest.iter().all(|file| file.chat != chat_c));
+        assert_eq!(opened.media_bytes, stats.media_bytes);
+        assert_eq!(opened.chats[0].chat, chat_c);
+        assert_eq!(opened.largest[0].bytes, 600);
     }
 }
