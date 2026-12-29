@@ -246,16 +246,27 @@ public sealed partial class MainWindow
     /// <summary>"Add", or how many.</summary>
     private static string AddWords(int count) => count > 1 ? Strings.F($"Add {count} people") : Strings.T("Add");
 
+    /// <summary>What a call's button does in WinZap's own window waits while
+    /// that is locked: the lock's page comes, and it is done once it is
+    /// open. False when it isn't locked.</summary>
+    private bool OnceUnlocked(Action then)
+    {
+        if (!_locked)
+        {
+            return false;
+        }
+        _whenUnlocked = then;
+        ShowFromBackground();
+        return true;
+    }
+
     /// <summary>Add people, from a group call's window: the people picked ring.</summary>
     private async Task AddToCallAsync()
     {
-        if (_locked)
-        {
-            return;
-        }
         ShowFromBackground();
         await HeadedDialog.NoneOpenAsync();
-        if (_locked)
+        // Over, or locked, meanwhile.
+        if (_locked || _callWindow is not { Ended: false })
         {
             return;
         }
@@ -327,15 +338,24 @@ public sealed partial class MainWindow
         window.AdmitPressed += Engine.CallAdmit;
         window.DenyPressed += Engine.CallDeny;
         window.ApprovalChanged += Engine.CallApproval;
-        window.AddPeoplePressed += () => _ = AddToCallAsync();
+        window.AddPeoplePressed += () =>
+        {
+            if (!OnceUnlocked(() => _ = AddToCallAsync()))
+            {
+                _ = AddToCallAsync();
+            }
+        };
         window.RingPressed += Engine.RingAgain;
         window.CallAgainPressed += () =>
         {
-            if (_locked)
-            {
-                return;
-            }
             window.Close();
+            if (!OnceUnlocked(CallAgain))
+            {
+                CallAgain();
+            }
+        };
+        void CallAgain()
+        {
             if (peer.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
                 JoinCallLink(peer, video ? "video" : "audio", approval: false);
@@ -348,13 +368,16 @@ public sealed partial class MainWindow
             {
                 Call(peer);
             }
-        };
+        }
         window.ChatPressed += () =>
         {
-            if (_locked)
+            if (!OnceUnlocked(OpenItsChat))
             {
-                return;
+                OpenItsChat();
             }
+        };
+        void OpenItsChat()
+        {
             ShowFromBackground();
             // A call link's call has no chat of its own.
             if (peer.Contains('@'))
@@ -362,7 +385,7 @@ public sealed partial class MainWindow
                 Select("chats");
                 OpenChatById(peer, name);
             }
-        };
+        }
         window.DevicePicked += (kind, device) =>
         {
             // As if picked in Settings: kept for the next call too.
@@ -408,8 +431,10 @@ public sealed partial class MainWindow
     /// <summary>The "call_incoming" event: a call rings here.</summary>
     private void CallIncomingArrived(JsonElement json)
     {
-        // Busy, locked, or not to be disturbed: the phone rings on, and it shows as missed.
-        if (_locked || _callWindow is { Ended: false } || _settings.DndMode)
+        // Busy, or not to be disturbed: the phone rings on, and it shows as
+        // missed. Locked, it rings here too, as WhatsApp's does: its window
+        // has nothing of the chats in it.
+        if (_callWindow is { Ended: false } || _settings.DndMode)
         {
             return;
         }

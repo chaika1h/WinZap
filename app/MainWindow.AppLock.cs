@@ -120,11 +120,6 @@ public sealed partial class MainWindow
         {
             endedCall.Dismiss();
         }
-        else if (_callWindow is { Ended: false, Ringing: true } ringingCall)
-        {
-            StopTone();
-            ringingCall.Dismiss();
-        }
         CloseWhatIsOver();
         DropStickerCard();
         _pdfReader?.Hide(true);
