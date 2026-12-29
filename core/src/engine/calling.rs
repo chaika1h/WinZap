@@ -15,7 +15,6 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tokio::sync::mpsc;
-use whatsapp_rust::Jid;
 use whatsapp_rust::types::call::{
     CallAction, CallEndedElsewhere, ElsewhereOutcome, IncomingCall, VideoState,
 };
@@ -25,6 +24,7 @@ use whatsapp_rust::voip::{
 use whatsapp_rust::wacore::proto_helpers::MessageExt;
 use whatsapp_rust::wacore::voip_control::{CallPhase, MediaSilenceReason};
 use whatsapp_rust::waproto::whatsapp as wa;
+use whatsapp_rust::{Client, Jid, Server};
 
 use super::call_audio::{self, Devices, FineTimer, Wanted};
 use super::call_health::Why;
@@ -580,6 +580,7 @@ impl Engine {
                 self.goes_by(&self.chat_id(from), name);
             }
         }
+        self.note_signal(call);
         match &call.action {
             CallAction::Offer {
                 call_id,
@@ -705,6 +706,48 @@ impl Engine {
                 {
                     current.hung_up = true;
                 }
+            }
+            _ => {}
+        }
+    }
+
+    /// What WhatsApp says of a call that rings here or did, in the log: how
+    /// one device hears that another answered or declined shows nowhere else.
+    fn note_signal(&self, call: &IncomingCall) {
+        let id = call.action.call_id();
+        let here = if self.calls.ringing.contains_key(id) {
+            "ringing here"
+        } else if self.calls.was_ended(id) {
+            "over here"
+        } else {
+            return;
+        };
+        let from = call.participant.as_ref().unwrap_or(&call.from);
+        let from = if from.server == Server::Call {
+            "its own address"
+        } else if self.is_me(&self.chat_id(from)) {
+            "a device of ours"
+        } else {
+            "somebody"
+        };
+        let why = |reason: &Option<String>| -> String {
+            reason.as_deref().unwrap_or("-").chars().take(40).collect()
+        };
+        match &call.action {
+            CallAction::Accept { .. } => log::info!("a call {here}: answered, says {from}"),
+            CallAction::Reject { reason, .. } => {
+                log::info!("a call {here}: declined ({}), says {from}", why(reason));
+            }
+            CallAction::Terminate { reason, .. } => {
+                log::info!("a call {here}: ended ({}), says {from}", why(reason));
+            }
+            CallAction::GroupUpdate { update } => {
+                let us = update
+                    .participants
+                    .iter()
+                    .find(|one| self.is_me(&self.chat_id(&one.jid)))
+                    .map_or_else(|| "not in it".to_owned(), |one| why(&one.state));
+                log::info!("a group's call {here}: we are {us}, says {from}");
             }
             _ => {}
         }
@@ -1445,7 +1488,7 @@ impl Engine {
                 }
                 Err(error) => {
                     // No microphone or speaker: the caller isn't left ringing.
-                    let _ = client.voip().reject(&call).await;
+                    decline(&client, &call).await;
                     Err(error)
                 }
             };
@@ -1465,9 +1508,7 @@ impl Engine {
         };
         if let Some(client) = self.client.clone() {
             let call = ringing.call;
-            tokio::spawn(async move {
-                let _ = client.voip().reject(&call).await;
-            });
+            tokio::spawn(async move { decline(&client, &call).await });
         }
         let declined = Call {
             id: id.to_owned(),
@@ -2352,6 +2393,41 @@ fn link_token(url: &str) -> &str {
         .rsplit('/')
         .next()
         .unwrap_or(path)
+}
+
+/// Where a call is declined. A group's is with WhatsApp's call service, under
+/// the call's own address, as answering it is: whoever it was offered by has
+/// no say in who else rings.
+fn declined_to(call: &IncomingCall) -> Jid {
+    if call.group.is_some() {
+        Jid::new(call.action.call_id(), Server::Call)
+    } else {
+        call.from.clone()
+    }
+}
+
+/// Says no to a call, for all of our devices.
+async fn decline(client: &Client, call: &IncomingCall) {
+    let what = if call.group.is_some() {
+        "a group's call"
+    } else {
+        "a call"
+    };
+    let to = declined_to(call);
+    let told = if to == call.from {
+        client.voip().reject(call).await
+    } else {
+        log::info!("{what} was offered by somebody, not by the call's own address");
+        client
+            .voip()
+            .reject_call(call.action.call_id(), &to, call.action.call_creator())
+            .await
+    };
+    match told {
+        Ok(()) => log::info!("{what} declined"),
+        // The phone rings on.
+        Err(error) => log::warn!("{what} not declined: {error}"),
+    }
 }
 
 /// A call link's kind, as the app names it.
@@ -3448,6 +3524,18 @@ mod tests {
         assert_eq!(rang(), 3);
         engine.call_signal(&offer_at(1_090));
         assert_eq!(rang(), 4);
+    }
+
+    #[test]
+    fn a_groups_call_is_declined_where_it_is_answered() {
+        let mut call = offer_at(1_000);
+        assert_eq!(declined_to(&call).to_string(), "AB@call");
+        // Whoever it was offered by.
+        call.from = CALLER.parse().unwrap();
+        assert_eq!(declined_to(&call).to_string(), "AB@call");
+        // A person's goes to who calls, whose phone tells our others.
+        call.group = None;
+        assert_eq!(declined_to(&call).to_string(), CALLER);
     }
 
     #[tokio::test]
