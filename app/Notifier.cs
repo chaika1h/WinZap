@@ -466,7 +466,7 @@ internal static class Notifier
         BitmapDecoder decoder = await BitmapDecoder.CreateAsync(stream);
         uint srcW = decoder.OrientedPixelWidth;
         uint srcH = decoder.OrientedPixelHeight;
-        if (srcW == 0 || srcH == 0)
+        if (srcW == 0 || srcH == 0 || (ulong)srcW * srcH > MostPixels)
         {
             return null;
         }
@@ -526,7 +526,7 @@ internal static class Notifier
 
         uint srcW = decoder.OrientedPixelWidth;
         uint srcH = decoder.OrientedPixelHeight;
-        if (srcW == 0 || srcH == 0)
+        if (srcW == 0 || srcH == 0 || (ulong)srcW * srcH > MostPixels)
         {
             return null;
         }
@@ -534,8 +534,14 @@ internal static class Notifier
         // Trim 4% per side so WhatsApp's baked black corners/rim never bleed through.
         uint cropSide = (uint)Math.Max(1, Math.Round(Math.Min(srcW, srcH) * 0.92));
         double scale = (double)CircleDia / cropSide;
-        uint scaledW = Math.Max(CircleDia, (uint)Math.Round(srcW * scale));
-        uint scaledH = Math.Max(CircleDia, (uint)Math.Round(srcH * scale));
+        double rawScaledW = Math.Round(srcW * scale);
+        double rawScaledH = Math.Round(srcH * scale);
+        if (rawScaledW > 16384 || rawScaledH > 16384 || rawScaledW * rawScaledH > MostPixels)
+        {
+            return null;
+        }
+        uint scaledW = Math.Max(CircleDia, (uint)rawScaledW);
+        uint scaledH = Math.Max(CircleDia, (uint)rawScaledH);
         uint bx = Math.Min((scaledW - CircleDia) / 2, scaledW - CircleDia);
         uint by = Math.Min((scaledH - CircleDia) / 2, scaledH - CircleDia);
 

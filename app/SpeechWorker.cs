@@ -93,8 +93,28 @@ internal static unsafe class SpeechWorker
         return 0;
     }
 
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetDefaultDllDirectories(uint directoryFlags);
+
+    private const uint LoadLibrarySearchSystem32 = 0x00000800;
+
+    /// <summary>Maximum decoded WAV samples kept for one transcription (1 hour at 48 kHz mono).</summary>
+    private const int MaxWavSamples = 48_000 * 3600;
+    private const int MinWavRate = 8_000;
+    private const int MaxWavRate = 192_000;
+    private const int MaxWavChannels = 8;
+
     private static Language[] Load(string[] args, ConcurrentBag<string> broken, out LanguageRecogniser? recogniser)
     {
+        try
+        {
+            // Keep secondary/delay-loaded DLL resolution out of the user-writable engine folder.
+            SetDefaultDllDirectories(LoadLibrarySearchSystem32);
+        }
+        catch (Exception)
+        {
+        }
         string? telling = args.FirstOrDefault(arg => Path.GetFileName(arg) == Recogniser);
         string[] packs = args.Where(arg => arg != telling).ToArray();
         // By its whole path, before the one that needs it: Windows then takes
@@ -170,20 +190,32 @@ internal static unsafe class SpeechWorker
     /// words is the one that was spoken.</summary>
     private static string Transcribe(Language[] languages, LanguageRecogniser? recogniser, string path, ConcurrentBag<string> broken)
     {
-        (float[] samples, int rate) = ReadWav(File.ReadAllBytes(path));
+        (float[] samples, int rate) = ReadWavFile(path);
         var sound = new Sound(samples, rate);
         if (sound.Features.Count == 0)
         {
             return "";
         }
         var likely = new double[languages.Length];
-        if (languages.Length > 1 && recogniser?.Tell(sound.AtModelsRate) is { } told)
+        if (languages.Length > 1 && recogniser is not null)
         {
-            (Language Language, double Likely)[] nearest = languages.Select(language => (language, told.Of(language.Code)))
-                .OrderByDescending(one => one.Item2).Take(MostHeard).ToArray();
-            nearest = nearest.Where(one => one.Likely >= nearest[0].Likely - FurthestHeard).ToArray();
-            languages = nearest.Select(one => one.Language).ToArray();
-            likely = nearest.Select(one => RecogniserWeight * one.Likely).ToArray();
+            LanguageRecogniser.Spoken? told = null;
+            try
+            {
+                told = recogniser.Tell(sound.AtModelsRate);
+            }
+            catch (Exception)
+            {
+                // Fall back to listening with every installed language.
+            }
+            if (told is not null)
+            {
+                (Language Language, double Likely)[] nearest = languages.Select(language => (language, told.Of(language.Code)))
+                    .OrderByDescending(one => one.Item2).Take(MostHeard).ToArray();
+                nearest = nearest.Where(one => one.Likely >= nearest[0].Likely - FurthestHeard).ToArray();
+                languages = nearest.Select(one => one.Language).ToArray();
+                likely = nearest.Select(one => RecogniserWeight * one.Likely).ToArray();
+            }
         }
         var heard = new (string Text, double Sureness)[languages.Length];
         var failed = new ConcurrentBag<Exception>();
@@ -238,51 +270,139 @@ internal static unsafe class SpeechWorker
         public List<float[]> Features => _features.Value;
     }
 
+    /// <summary>Streams a 16-bit PCM WAV file into mono float samples with strict
+    /// header and size limits so malformed or huge files cannot exhaust memory.</summary>
+    internal static (float[] Samples, int Rate) ReadWavFile(string path)
+    {
+        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16);
+        return ReadWav(file);
+    }
+
     /// <summary>A 16-bit PCM WAV file's sound, its channels mixed into one.</summary>
     internal static (float[] Samples, int Rate) ReadWav(byte[] wav)
     {
-        if (wav.Length < 12 || !wav.AsSpan(0, 4).SequenceEqual("RIFF"u8) || !wav.AsSpan(8, 4).SequenceEqual("WAVE"u8))
+        using var stream = new MemoryStream(wav, writable: false);
+        return ReadWav(stream);
+    }
+
+    private static (float[] Samples, int Rate) ReadWav(Stream stream)
+    {
+        long fileLength = stream.Length;
+        if (fileLength < 12)
         {
             throw new InvalidDataException("Not a WAV file.");
         }
+        Span<byte> head = stackalloc byte[12];
+        if (!ReadExact(stream, head) || !head[..4].SequenceEqual("RIFF"u8) || !head[8..12].SequenceEqual("WAVE"u8))
+        {
+            throw new InvalidDataException("Not a WAV file.");
+        }
+        int format = 0;
         int channels = 0;
         int rate = 0;
         int bits = 0;
-        int at = 12;
-        while (at + 8 <= wav.Length)
+        Span<byte> chunkHeader = stackalloc byte[8];
+        Span<byte> fmtBuf = stackalloc byte[16];
+        while (stream.Position + 8 <= fileLength)
         {
-            ReadOnlySpan<byte> id = wav.AsSpan(at, 4);
-            // A recording cut short says more than there is.
-            int size = (int)Math.Min(BitConverter.ToUInt32(wav, at + 4), (uint)(wav.Length - at - 8));
-            at += 8;
-            if (id.SequenceEqual("fmt "u8) && size >= 16)
+            if (!ReadExact(stream, chunkHeader))
             {
-                channels = BitConverter.ToInt16(wav, at + 2);
-                rate = BitConverter.ToInt32(wav, at + 4);
-                bits = BitConverter.ToInt16(wav, at + 14);
+                break;
             }
-            else if (id.SequenceEqual("data"u8))
+            long remaining = fileLength - stream.Position;
+            // A recording cut short says more than there is.
+            long size = Math.Min((long)BitConverter.ToUInt32(chunkHeader[4..8]), remaining);
+            long dataStart = stream.Position;
+            if (chunkHeader[..4].SequenceEqual("fmt "u8) && size >= 16)
             {
-                if (bits != 16 || channels <= 0 || rate <= 0)
+                if (!ReadExact(stream, fmtBuf))
                 {
                     break;
                 }
-                ReadOnlySpan<short> pcm = MemoryMarshal.Cast<byte, short>(wav.AsSpan(at, size));
-                var samples = new float[pcm.Length / channels];
-                for (int i = 0; i < samples.Length; i++)
+                format = BitConverter.ToUInt16(fmtBuf[..2]);
+                channels = BitConverter.ToUInt16(fmtBuf[2..4]);
+                rate = BitConverter.ToInt32(fmtBuf[4..8]);
+                bits = BitConverter.ToUInt16(fmtBuf[14..16]);
+            }
+            else if (chunkHeader[..4].SequenceEqual("data"u8))
+            {
+                if (format != 1 || bits != 16 || channels < 1 || channels > MaxWavChannels
+                    || rate < MinWavRate || rate > MaxWavRate)
                 {
-                    int sum = 0;
-                    for (int channel = 0; channel < channels; channel++)
+                    break;
+                }
+                int frameBytes = channels * 2;
+                long frameCount = Math.Min(size / frameBytes, MaxWavSamples);
+                var samples = new float[(int)frameCount];
+                int chunkFrames = Math.Max(1, (1 << 16) / frameBytes);
+                byte[] buffer = new byte[chunkFrames * frameBytes];
+                int written = 0;
+                float scale = 1f / (32768f * channels);
+                while (written < samples.Length)
+                {
+                    int wantBytes = (int)Math.Min((long)(samples.Length - written) * frameBytes, buffer.Length);
+                    int got = ReadUpTo(stream, buffer, wantBytes);
+                    int gotFrames = got / frameBytes;
+                    if (gotFrames == 0)
                     {
-                        sum += pcm[i * channels + channel];
+                        break;
                     }
-                    samples[i] = sum / (32768f * channels);
+                    ReadOnlySpan<short> pcm = MemoryMarshal.Cast<byte, short>(buffer.AsSpan(0, gotFrames * frameBytes));
+                    for (int i = 0; i < gotFrames; i++)
+                    {
+                        int sum = 0;
+                        int baseIdx = i * channels;
+                        for (int ch = 0; ch < channels; ch++)
+                        {
+                            sum += pcm[baseIdx + ch];
+                        }
+                        samples[written++] = sum * scale;
+                    }
+                }
+                if (written < samples.Length)
+                {
+                    Array.Resize(ref samples, written);
                 }
                 return (samples, rate);
             }
-            at += size + (size & 1);
+            long next = dataStart + size + (size & 1);
+            if (next <= dataStart || next > fileLength)
+            {
+                break;
+            }
+            stream.Position = next;
         }
         throw new InvalidDataException("Not a 16-bit PCM WAV file.");
+    }
+
+    private static bool ReadExact(Stream stream, Span<byte> buffer)
+    {
+        int total = 0;
+        while (total < buffer.Length)
+        {
+            int got = stream.Read(buffer[total..]);
+            if (got == 0)
+            {
+                return false;
+            }
+            total += got;
+        }
+        return true;
+    }
+
+    private static int ReadUpTo(Stream stream, byte[] buffer, int count)
+    {
+        int total = 0;
+        while (total < count)
+        {
+            int got = stream.Read(buffer, total, count - total);
+            if (got == 0)
+            {
+                break;
+            }
+            total += got;
+        }
+        return total;
     }
 
     /// <summary>A language there is, whose model is loaded the first time it
@@ -361,6 +481,10 @@ internal static unsafe class SpeechWorker
             float[] samples = recording.Samples;
             int rate = recording.Rate;
             nint stream = _api.CreateStream(_recognizer);
+            if (stream == 0)
+            {
+                throw new InvalidOperationException("Couldn't create speech stream.");
+            }
             try
             {
                 var tail = new float[(int)(rate * Tail)];

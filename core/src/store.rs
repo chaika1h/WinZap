@@ -716,7 +716,9 @@ pub struct QuotePhoto {
 /// huge once decoded.
 fn base64_bytes<S: serde::Serializer>(bytes: &[u8], serializer: S) -> Result<S::Ok, S::Error> {
     use base64::Engine as _;
-    if !crate::shape::bearable(bytes, crate::shape::MOST_PREVIEW_PIXELS) {
+    if bytes.is_empty()
+        || !crate::shape::known_and_bearable(bytes, crate::shape::MOST_PREVIEW_PIXELS)
+    {
         return serializer.serialize_str("");
     }
     serializer.serialize_str(&base64::engine::general_purpose::STANDARD.encode(bytes))

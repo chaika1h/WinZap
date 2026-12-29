@@ -141,7 +141,14 @@ impl Engine {
                 bytes = client.download(&thumb, limits).await;
             }
             let (thumb, gone) = match bytes {
-                Ok(bytes) if !bytes.is_empty() && (bytes.len() as u64) < THUMB_MAX_BYTES => {
+                Ok(bytes)
+                    if !bytes.is_empty()
+                        && (bytes.len() as u64) < THUMB_MAX_BYTES
+                        && crate::shape::known_and_bearable(
+                            &bytes,
+                            crate::shape::MOST_PREVIEW_PIXELS,
+                        ) =>
+                {
                     (Some(bytes), false)
                 }
                 Ok(_) => (None, true),

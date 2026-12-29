@@ -440,10 +440,29 @@ public sealed partial class MainWindow : Window
                 break;
             }
             case "emptied":
+            {
                 // A chat deleted or cleared, here or on the phone.
-                VoiceTranscriber.ForgetChat(json.GetProperty("chat").GetString() ?? "",
-                    json.GetProperty("left").EnumerateArray().Select(id => id.GetString() ?? "").ToHashSet());
+                string chat = json.GetProperty("chat").GetString() ?? "";
+                HashSet<string> left = json.GetProperty("left").EnumerateArray().Select(id => id.GetString() ?? "").ToHashSet();
+                foreach ((string Chat, string Id) key in _transcribing.Keys.Where(k => k.Chat == chat && !left.Contains(k.Id)).ToList())
+                {
+                    _transcribing.Remove(key);
+                }
+                foreach ((string Chat, string Id) key in _autoKnown.Where(k => k.Chat == chat && !left.Contains(k.Id)).ToList())
+                {
+                    _autoKnown.Remove(key);
+                }
+                foreach ((string Chat, string Id) key in _transcribeWaitingMedia.Keys.Where(k => k.Chat == chat && !left.Contains(k.Id)).ToList())
+                {
+                    _transcribeWaitingMedia.Remove(key);
+                }
+                foreach (KeyValuePair<string, MessageItem> pair in _transcribeWaitingWav.Where(p => p.Value.Chat == chat && !left.Contains(p.Value.Id)).ToList())
+                {
+                    _transcribeWaitingWav.Remove(pair.Key);
+                }
+                VoiceTranscriber.ForgetChat(chat, left);
                 break;
+            }
             case "order":
             case "order_picture":
             case "order_failed":

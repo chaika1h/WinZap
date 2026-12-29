@@ -50,15 +50,17 @@ fn log_panics(dir: PathBuf, emit: engine::Emitter) {
             .or_else(|| info.payload().downcast_ref::<String>().cloned())
             .unwrap_or_else(|| "unknown".to_owned());
         let backtrace = std::backtrace::Backtrace::force_capture();
-        let entry = format!(
-            "{:?} panic at {place}: {message}\n{backtrace}\n\n",
+        let clean_message = without_ids(&message);
+        let raw_entry = format!(
+            "{:?} panic at {place}: {clean_message}\n{backtrace}\n\n",
             std::time::SystemTime::now()
         );
+        let entry = without_ids(&raw_entry);
         if let Ok(mut log) = BoundedLog::open(&dir, "engine-crash", LOG_LIMIT) {
             log.write(&entry);
         }
         emit.error(&format!(
-            "WinZap hit a bug ({message} at {place}). Details are in engine-crash.log."
+            "WinZap hit a bug ({clean_message} at {place}). Details are in engine-crash.log."
         ));
     }));
 }
@@ -346,28 +348,33 @@ impl BoundedLog {
 
     fn write(&mut self, text: &str) {
         use std::io::Write as _;
-        if self.size > self.limit {
-            self.begin_anew();
+        if self.size > self.limit && !self.begin_anew() {
+            return;
         }
         if self.file.write_all(text.as_bytes()).is_ok() {
             self.size += text.len() as u64;
         }
     }
 
-    fn begin_anew(&mut self) {
-        // Not tried again with every line, should none of it work.
-        self.size = 0;
-        if std::fs::rename(&self.path, &self.before).is_ok() {
-            if let Ok(file) = Self::at_end_of(&self.path) {
-                self.file = file;
-            }
-        } else {
-            // Something has it open and it can't be kept: emptied, then.
-            let _ = std::fs::OpenOptions::new()
-                .write(true)
-                .truncate(true)
-                .open(&self.path);
+    fn begin_anew(&mut self) -> bool {
+        if std::fs::rename(&self.path, &self.before).is_ok()
+            && let Ok(file) = Self::at_end_of(&self.path)
+        {
+            self.file = file;
+            self.size = 0;
+            return true;
         }
+        // Something has it open and it can't be kept: emptied, then.
+        if std::fs::OpenOptions::new()
+            .write(true)
+            .truncate(true)
+            .open(&self.path)
+            .is_ok()
+        {
+            self.size = 0;
+            return true;
+        }
+        false
     }
 }
 

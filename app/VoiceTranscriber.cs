@@ -192,11 +192,15 @@ internal static class VoiceTranscriber
     private const string EngineUrl = "https://api.nuget.org/v3-flatcontainer/org.k2fsa.sherpa.onnx.runtime.win-x64/2.0.4/org.k2fsa.sherpa.onnx.runtime.win-x64.2.0.4.nupkg";
     private const long EngineSize = 9_050_858;
     private const long LargestEngineFile = 128L * 1024 * 1024;
+    private const long LargestModelFile = 512L * 1024 * 1024;
 
     /// <summary>Written last into a finished folder: what it holds.</summary>
     private const string VersionFile = ".version";
 
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(15) };
+    private static readonly HttpClient Http = new(new SocketsHttpHandler { AllowAutoRedirect = false })
+    {
+        Timeout = TimeSpan.FromMinutes(15),
+    };
     private static readonly SemaphoreSlim SetupGate = new(1, 1);
     private static readonly SemaphoreSlim RunGate = new(1, 1);
     private static readonly object WorkerLock = new();
@@ -361,7 +365,7 @@ internal static class VoiceTranscriber
     private static async Task InstallEngineAsync(Action<long, double> report, CancellationToken ct)
     {
         string package = EngineDir + ".nupkg", staging = EngineDir + ".new";
-        await DownloadVerifiedFileAsync(EngineUrl, package, null, (done, _, speed) => report(done, speed), ct);
+        await DownloadVerifiedFileAsync(EngineUrl, package, null, LargestEngineFile, (done, _, speed) => report(done, speed), ct);
         try
         {
             TryDeleteDirectory(staging);
@@ -377,9 +381,7 @@ internal static class VoiceTranscriber
                         throw new InvalidDataException($"{name} of the speech engine is too large.");
                     }
                     string path = Path.Combine(staging, name);
-                    entry.ExtractToFile(path, overwrite: true);
-                    await using FileStream file = File.OpenRead(path);
-                    string actual = Convert.ToHexString(await SHA256.HashDataAsync(file, ct));
+                    string actual = await ExtractBoundedAsync(entry, path, LargestEngineFile, ct);
                     if (!actual.Equals(sha256, StringComparison.OrdinalIgnoreCase))
                     {
                         throw new InvalidDataException($"{name} of the speech engine failed SHA-256 verification.");
@@ -411,6 +413,29 @@ internal static class VoiceTranscriber
         }
     }
 
+    /// <summary>Extracts a ZIP entry while enforcing a hard decompressed byte limit
+    /// and computing its SHA-256 on the fly (never trusting ZIP entry headers).</summary>
+    private static async Task<string> ExtractBoundedAsync(ZipArchiveEntry entry, string destination, long maxBytes, CancellationToken ct)
+    {
+        using var sha256 = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        await using Stream input = entry.Open();
+        await using var output = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16, useAsync: true);
+        byte[] buffer = new byte[1 << 16];
+        long total = 0;
+        int read;
+        while ((read = await input.ReadAsync(buffer, ct)) > 0)
+        {
+            total += read;
+            if (total > maxBytes)
+            {
+                throw new InvalidDataException($"{entry.Name} exceeded the maximum extracted size.");
+            }
+            sha256.AppendData(buffer, 0, read);
+            await output.WriteAsync(buffer.AsMemory(0, read), ct);
+        }
+        return Convert.ToHexString(sha256.GetHashAndReset());
+    }
+
     /// <summary>A language's files, each put in place once it is checked; the
     /// version last. How many bytes they are.</summary>
     private static async Task<long> InstallPackAsync(Pack pack, Action<long, double> report, CancellationToken ct)
@@ -436,7 +461,7 @@ internal static class VoiceTranscriber
                 before += FileLength(path);
                 continue;
             }
-            await DownloadVerifiedFileAsync($"{pack.BaseUrl}{pack.Revision}/{name}", part, sha256, (done, _, speed) => report(before + done, speed), ct);
+            await DownloadVerifiedFileAsync($"{pack.BaseUrl}{pack.Revision}/{name}", part, sha256, LargestModelFile, (done, _, speed) => report(before + done, speed), ct);
             File.Move(part, path, overwrite: true);
             before += FileLength(path);
         }
@@ -610,7 +635,7 @@ internal static class VoiceTranscriber
         var start = new ProcessStartInfo
         {
             FileName = Environment.ProcessPath ?? throw new InvalidOperationException("WinZap's own path isn't known."),
-            WorkingDirectory = EngineDir,
+            WorkingDirectory = Environment.SystemDirectory,
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardInput = true,
@@ -873,18 +898,19 @@ internal static class VoiceTranscriber
         string url,
         string destination,
         string? expectedSha256,
+        long maxBytes,
         Action<long, long, double> onProgress,
         CancellationToken ct)
     {
         try
         {
-            long total = await ProbeLengthAsync(url, ct);
+            long total = await ProbeLengthAsync(url, maxBytes, ct);
             string actual;
             string[] partPaths = [];
             if (total <= 0)
             {
                 // The server can't do ranges (or won't say the size): one plain stream.
-                actual = await DownloadWholeAsync(url, destination, onProgress, ct);
+                actual = await DownloadWholeAsync(url, destination, maxBytes, onProgress, ct);
             }
             else
             {
@@ -979,19 +1005,56 @@ internal static class VoiceTranscriber
         }
     }
 
+    /// <summary>Sends a GET request following up to 10 redirects while refusing
+    /// any redirect that downgrades from HTTPS to HTTP.</summary>
+    private static async Task<HttpResponseMessage> SendHttpsAsync(string url, RangeHeaderValue? range, CancellationToken ct)
+    {
+        var current = new Uri(url);
+        for (int hops = 0; hops <= 10; hops++)
+        {
+            if (!string.Equals(current.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new HttpRequestException("Refused non-HTTPS download redirect.");
+            }
+            using var request = new HttpRequestMessage(HttpMethod.Get, current);
+            if (range is not null)
+            {
+                request.Headers.Range = range;
+            }
+            HttpResponseMessage response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            int code = (int)response.StatusCode;
+            if (code is 301 or 302 or 303 or 307 or 308 && response.Headers.Location is Uri next)
+            {
+                response.Dispose();
+                current = next.IsAbsoluteUri ? next : new Uri(current, next);
+                continue;
+            }
+            return response;
+        }
+        throw new HttpRequestException("Too many redirects.");
+    }
+
     /// <summary>The file's size if the server serves byte ranges, else -1.</summary>
-    private static async Task<long> ProbeLengthAsync(string url, CancellationToken ct)
+    private static async Task<long> ProbeLengthAsync(string url, long maxBytes, CancellationToken ct)
     {
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, url);
-            request.Headers.Range = new RangeHeaderValue(0, 0);
-            using HttpResponseMessage response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
-            return response.StatusCode == HttpStatusCode.PartialContent
+            using HttpResponseMessage response = await SendHttpsAsync(url, new RangeHeaderValue(0, 0), ct);
+            if (response.StatusCode == HttpStatusCode.PartialContent
                 && response.Content.Headers.ContentRange?.Length is long length
-                && length > 0
-                ? length
-                : -1;
+                && length > 0)
+            {
+                if (length > maxBytes)
+                {
+                    throw new InvalidDataException("Downloaded speech file exceeded the size limit.");
+                }
+                return length;
+            }
+            return -1;
+        }
+        catch (InvalidDataException)
+        {
+            throw;
         }
         catch (Exception) when (!ct.IsCancellationRequested)
         {
@@ -1022,12 +1085,16 @@ internal static class VoiceTranscriber
             {
                 using var stall = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 stall.CancelAfter(StallTimeout);
-                using var request = new HttpRequestMessage(HttpMethod.Get, url);
-                request.Headers.Range = new RangeHeaderValue(start + have, end);
-                using HttpResponseMessage response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, stall.Token);
+                long expectedFrom = start + have;
+                using HttpResponseMessage response = await SendHttpsAsync(url, new RangeHeaderValue(expectedFrom, end), stall.Token);
                 if (response.StatusCode != HttpStatusCode.PartialContent)
                 {
                     throw new HttpRequestException($"Range request answered {(int)response.StatusCode}.");
+                }
+                ContentRangeHeaderValue? range = response.Content.Headers.ContentRange;
+                if (range is not { HasRange: true } || range.From != expectedFrom || range.To != end)
+                {
+                    throw new HttpRequestException("Range response header did not match requested byte range.");
                 }
                 await using Stream input = await response.Content.ReadAsStreamAsync(stall.Token);
                 await using var output = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.None, 1 << 16, useAsync: true);
@@ -1086,12 +1153,17 @@ internal static class VoiceTranscriber
     private static async Task<string> DownloadWholeAsync(
         string url,
         string destination,
+        long maxBytes,
         Action<long, long, double> onProgress,
         CancellationToken ct)
     {
-        using HttpResponseMessage response = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
+        using HttpResponseMessage response = await SendHttpsAsync(url, range: null, ct);
         response.EnsureSuccessStatusCode();
         long total = response.Content.Headers.ContentLength ?? 0;
+        if (total > maxBytes)
+        {
+            throw new InvalidDataException("Downloaded speech file exceeded the size limit.");
+        }
         await using Stream input = await response.Content.ReadAsStreamAsync(ct);
         using var sha256 = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         await using (var output = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16, useAsync: true))
@@ -1103,9 +1175,13 @@ internal static class VoiceTranscriber
             int read;
             while ((read = await input.ReadAsync(buffer, ct)) > 0)
             {
+                downloaded += read;
+                if (downloaded > maxBytes)
+                {
+                    throw new InvalidDataException("Downloaded speech file exceeded the size limit.");
+                }
                 sha256.AppendData(buffer, 0, read);
                 await output.WriteAsync(buffer.AsMemory(0, read), ct);
-                downloaded += read;
                 if (clock.Elapsed - lastReport >= TimeSpan.FromMilliseconds(500))
                 {
                     lastReport = clock.Elapsed;

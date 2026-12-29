@@ -568,7 +568,10 @@ pub(super) fn deck(base: &wa::Message) -> Vec<Card> {
                     .filter(|thumb| {
                         !thumb.is_empty()
                             && thumb.len() <= MOST_THUMB
-                            && crate::shape::bearable(thumb, crate::shape::MOST_PREVIEW_PIXELS)
+                            && crate::shape::known_and_bearable(
+                                thumb,
+                                crate::shape::MOST_PREVIEW_PIXELS,
+                            )
                     })
                     .map(|thumb| {
                         use base64::Engine as _;
@@ -713,7 +716,7 @@ fn picture(url: &str) -> Option<Vec<u8>> {
         .limit(MOST_PICTURE)
         .read_to_vec()
         .ok()?;
-    crate::shape::bearable(&bytes, crate::shape::MOST_PREVIEW_PIXELS).then_some(bytes)
+    crate::shape::known_and_bearable(&bytes, crate::shape::MOST_PREVIEW_PIXELS).then_some(bytes)
 }
 
 /// The message a card's downloaded file is of, by the file's name: it is

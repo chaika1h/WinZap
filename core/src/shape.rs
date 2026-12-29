@@ -34,9 +34,17 @@ pub(crate) fn size(bytes: &[u8]) -> Option<(u32, u32)> {
         return gif(bytes);
     }
     if bytes.starts_with(b"BM") {
-        let wide = little32(bytes, 18)? as i32;
-        let high = little32(bytes, 22)? as i32;
-        return Some((wide.unsigned_abs(), high.unsigned_abs()));
+        let dib = little32(bytes, 14)?;
+        let (wide, high) = if dib == 12 {
+            (little16(bytes, 18)?, little16(bytes, 20)?)
+        } else if dib >= 40 {
+            let w = little32(bytes, 18)? as i32;
+            let h = little32(bytes, 22)? as i32;
+            (w.unsigned_abs(), h.unsigned_abs())
+        } else {
+            return None;
+        };
+        return (wide > 0 && high > 0).then_some((wide, high));
     }
     if bytes.starts_with(b"RIFF") && bytes.get(8..12)? == b"WEBP" {
         return webp(bytes);
@@ -59,13 +67,23 @@ fn jpeg(bytes: &[u8]) -> Option<(u32, u32)> {
         at += 1;
         match kind {
             0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF => {
-                return Some((big16(bytes, at + 5)?, big16(bytes, at + 3)?));
+                let high = big16(bytes, at + 3)?;
+                let wide = big16(bytes, at + 5)?;
+                // A 0 height defers size to a later DNL marker; refuse it rather
+                // than treating wide * 0 as tiny.
+                return (wide > 0 && high > 0).then_some((wide, high));
             }
             // With nothing in them.
             0x01 | 0xD0..=0xD8 => {}
             // The picture itself, with no header before it.
             0xD9 | 0xDA => return None,
-            _ => at += big16(bytes, at)? as usize,
+            _ => {
+                let len = big16(bytes, at)? as usize;
+                if len < 2 {
+                    return None;
+                }
+                at += len;
+            }
         }
     }
 }
@@ -117,7 +135,49 @@ fn gif(bytes: &[u8]) -> Option<(u32, u32)> {
 
 fn webp(bytes: &[u8]) -> Option<(u32, u32)> {
     match bytes.get(12..16)? {
-        b"VP8X" => Some((little24(bytes, 24)? + 1, little24(bytes, 27)? + 1)),
+        b"VP8X" => {
+            let (mut wide, mut high) = (little24(bytes, 24)? + 1, little24(bytes, 27)? + 1);
+            // Extended WebP can wrap frames or still bitstreams larger than the
+            // declared canvas; scan subsequent RIFF chunks and keep the largest.
+            let mut at = 12usize;
+            while let (Some(tag), Some(chunk_len)) =
+                (bytes.get(at..at + 4), little32(bytes, at + 4))
+            {
+                let payload = at + 8;
+                let chunk_end = payload.saturating_add(chunk_len as usize);
+                match tag {
+                    b"ANMF" => {
+                        if let (Some(w), Some(h)) =
+                            (little24(bytes, payload + 6), little24(bytes, payload + 9))
+                        {
+                            wide = wide.max(w + 1);
+                            high = high.max(h + 1);
+                        }
+                    }
+                    b"VP8L" => {
+                        if let Some(packed) = little32(bytes, payload + 1) {
+                            wide = wide.max((packed & 0x3FFF) + 1);
+                            high = high.max(((packed >> 14) & 0x3FFF) + 1);
+                        }
+                    }
+                    b"VP8 " => {
+                        if let (Some(w), Some(h)) =
+                            (little16(bytes, payload + 6), little16(bytes, payload + 8))
+                        {
+                            wide = wide.max(w & 0x3FFF);
+                            high = high.max(h & 0x3FFF);
+                        }
+                    }
+                    _ => {}
+                }
+                let padded = chunk_end.saturating_add(chunk_len as usize & 1);
+                if padded <= at || padded > bytes.len() {
+                    break;
+                }
+                at = padded;
+            }
+            Some((wide, high))
+        }
         b"VP8L" => {
             let packed = little32(bytes, 21)?;
             Some(((packed & 0x3FFF) + 1, (packed >> 14 & 0x3FFF) + 1))
@@ -196,5 +256,30 @@ mod tests {
         gif.extend_from_slice(&[0x2C, 0, 0, 0, 0, 0x60, 0xEA, 0x60, 0xEA, 0x80]);
         assert_eq!(size(&gif), Some((60000, 60000)));
         assert!(!bearable(&gif, MOST_PIXELS));
+    }
+
+    #[test]
+    fn zero_height_jpeg_core_bmp_and_oversized_webp_frames_are_caught() {
+        // JPEG SOF0 with height 0 (deferred to DNL) is refused.
+        let dnl_jpeg = [0xFF, 0xD8, 0xFF, 0xC0, 0, 11, 8, 0, 0, 0x04, 0x00, 1];
+        assert_eq!(size(&dnl_jpeg), None);
+        assert!(!known_and_bearable(&dnl_jpeg, MOST_PIXELS));
+
+        // 12-byte BITMAPCOREHEADER BMP (width=320, height=240).
+        let mut bmp = vec![0u8; 26];
+        bmp[0..2].copy_from_slice(b"BM");
+        bmp[14..18].copy_from_slice(&12u32.to_le_bytes());
+        bmp[18..20].copy_from_slice(&320u16.to_le_bytes());
+        bmp[20..22].copy_from_slice(&240u16.to_le_bytes());
+        assert_eq!(size(&bmp), Some((320, 240)));
+
+        // Small 10x10 VP8X canvas carrying a 16384x16384 ANMF frame.
+        let mut webp = b"RIFF\0\0\0\0WEBPVP8X\x0A\0\0\0\x02\0\0\0".to_vec();
+        webp.extend_from_slice(&[9, 0, 0, 9, 0, 0]);
+        webp.extend_from_slice(b"ANMF");
+        webp.extend_from_slice(&16u32.to_le_bytes());
+        webp.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0xFF, 0x3F, 0, 0xFF, 0x3F, 0, 0, 0, 0, 0]);
+        assert_eq!(size(&webp), Some((16384, 16384)));
+        assert!(!known_and_bearable(&webp, MOST_PIXELS));
     }
 }

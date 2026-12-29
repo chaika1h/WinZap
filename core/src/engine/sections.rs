@@ -2684,7 +2684,7 @@ async fn fetch_picture(
     })
     .await
     .map_err(|error| error.to_string())??;
-    if !crate::shape::bearable(&bytes, crate::shape::MOST_PIXELS) {
+    if !crate::shape::known_and_bearable(&bytes, crate::shape::MOST_PIXELS) {
         return Err("the picture has too many pixels".to_owned());
     }
     std::fs::create_dir_all(folder).map_err(|error| error.to_string())?;

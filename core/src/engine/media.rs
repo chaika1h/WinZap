@@ -104,10 +104,9 @@ fn limits(said: Option<u64>) -> DownloadLimits {
 }
 
 /// A photo or sticker that would take gigabytes to show isn't kept, nor one
-/// of a kind that can't be told; but for a sticker that is a drawing, a ZIP,
-/// which nothing here decodes as a picture.
-fn check_shape(bytes: &[u8]) -> Result<(), String> {
-    if bytes.starts_with(b"PK\x03\x04")
+/// of a kind that can't be told; only stickers may be a Lottie ZIP.
+fn check_shape(bytes: &[u8], allow_lottie: bool) -> Result<(), String> {
+    if (allow_lottie && bytes.starts_with(b"PK\x03\x04"))
         || crate::shape::known_and_bearable(bytes, crate::shape::MOST_PIXELS)
     {
         Ok(())
@@ -469,14 +468,14 @@ pub(super) async fn download_picture(
                     &sticker
                 };
             let bytes = download_to_vec(client, file, sticker.file_length, progress).await?;
-            check_shape(&bytes)?;
+            check_shape(&bytes, true)?;
             write_atomic(&target, &bytes).map_err(failed)?;
             mark_from_internet(&target);
             let _ = ensure_sticker_thumb_from_bytes(data_dir, &hex, &bytes);
             return Ok(target.to_string_lossy().into_owned());
         }
         let bytes = download_to_vec(client, &sticker, sticker.file_length, progress).await?;
-        check_shape(&bytes)?;
+        check_shape(&bytes, true)?;
         let folder = data_dir.join("media");
         std::fs::create_dir_all(&folder).map_err(failed)?;
         let path = folder.join(format!("{}.webp", file_stem(chat, id)));
@@ -496,7 +495,7 @@ pub(super) async fn download_picture(
                 _ => "jpg",
             };
             let bytes = download_to_vec(client, &image, image.file_length, progress).await?;
-            check_shape(&bytes)?;
+            check_shape(&bytes, false)?;
             std::fs::create_dir_all(&folder).map_err(failed)?;
             let path = folder.join(format!("{}.{extension}", file_stem(chat, id)));
             write_atomic(&path, &bytes).map_err(failed)?;
@@ -667,7 +666,12 @@ pub(super) fn safe_file_name(name: &str) -> String {
         }
     }
     let cut: String = cleaned.chars().take(120).collect();
-    cut.trim_end_matches(at_end).to_owned()
+    let cut = cut.trim_end_matches(at_end);
+    if cut.is_empty() {
+        "file".to_owned()
+    } else {
+        cut.to_owned()
+    }
 }
 
 /// Who sent a message, as the phone needs it to find the message again.
@@ -979,5 +983,13 @@ mod tests {
         );
         unknown.write_all(&[2u8; 128]).unwrap();
         assert!(rx2.try_recv().is_err());
+    }
+
+    #[test]
+    fn images_refuse_zip_payloads_and_long_dot_names_stay_non_empty() {
+        assert!(check_shape(b"PK\x03\x04lottie", true).is_ok());
+        assert!(check_shape(b"PK\x03\x04not-an-image", false).is_err());
+        let dotted = format!("{}a", ".".repeat(125));
+        assert_eq!(safe_file_name(&dotted), "file");
     }
 }

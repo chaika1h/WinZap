@@ -24,32 +24,64 @@ internal static class CrashLog
 
     // A message's file is called after its chat's number and as whoever sent it
     // called it, and Windows puts it in what it says went wrong.
-    private static readonly Regex OwnPath = new(
-        Regex.Escape(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)) + @"\\[^'""\r\n]*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex AnyPath = new(
+        @"(?:file:///[A-Za-z]:/|(?<![A-Za-z0-9_])[A-Za-z]:[\\/]|\\\\[^\\\r\n""]+\\)[^\r\n""<>|*]+",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-    /// <summary>What is said without the names of the user's files: the kind
-    /// is left, and where in WinZap's own folder it is.</summary>
-    private static string Nameless(string entry) => OwnPath.Replace(entry, found =>
+    private static readonly Regex WhatsAppId = new(
+        @"\b\d{5,}(?:[.:_-]\d+)*@(?:s\.whatsapp\.net|lid|g\.us|c\.us|broadcast)\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>What is said without the names of the user's files or WhatsApp ids:
+    /// the kind is left, and where in WinZap's own folder it is.</summary>
+    private static string Nameless(string entry)
     {
-        string path = found.Value;
-        int code = path.IndexOf(".cs:line ", StringComparison.Ordinal);
-        if (code > 0)
+        string withoutPaths = AnyPath.Replace(entry, found =>
         {
-            // Where in WinZap's own code it was, on the PC that built it.
-            return path[(path.LastIndexOf('\\', code) + 1)..];
-        }
-        string kind = Path.GetExtension(path.TrimEnd());
-        kind = kind.Length <= 12 ? kind : "";
-        if (!path.StartsWith(App.DataDir + "\\", StringComparison.OrdinalIgnoreCase))
+            // Trim trailing sentence punctuation or closing delimiters without
+            // stopping early on apostrophes inside filenames (e.g. "Bob's.pdf").
+            string raw = found.Value;
+            int tail = raw.Length;
+            while (tail > 0 && raw[tail - 1] is '\'' or ')' or ']' or '}' or ',' or ';' or ' ')
+            {
+                tail--;
+            }
+            string path = raw[..tail];
+            string suffix = raw[tail..];
+            int code = path.IndexOf(".cs:line ", StringComparison.Ordinal);
+            if (code > 0)
+            {
+                int sep = path.LastIndexOfAny(['\\', '/'], code);
+                return path[(sep + 1)..] + suffix;
+            }
+            string normalized = path.StartsWith("file:///", StringComparison.OrdinalIgnoreCase)
+                ? path[8..].Replace('/', '\\')
+                : path.Replace('/', '\\');
+            string kind = "";
+            try
+            {
+                kind = Path.GetExtension(normalized.TrimEnd('.'));
+            }
+            catch (ArgumentException)
+            {
+            }
+            kind = kind.Length <= 12 ? kind : "";
+            if (!normalized.StartsWith(App.DataDir + "\\", StringComparison.OrdinalIgnoreCase))
+            {
+                return "…" + kind + suffix;
+            }
+            string inside = normalized[(App.DataDir.Length + 1)..];
+            int folder = inside.IndexOf('\\');
+            return (folder < 0 || inside.StartsWith("speech\\", StringComparison.OrdinalIgnoreCase)
+                ? inside
+                : $"{inside[..folder]}\\…{kind}") + suffix;
+        });
+        return WhatsAppId.Replace(withoutPaths, match =>
         {
-            return "…" + kind;
-        }
-        string inside = path[(App.DataDir.Length + 1)..];
-        int folder = inside.IndexOf('\\');
-        return folder < 0 || inside.StartsWith("speech\\", StringComparison.OrdinalIgnoreCase)
-            ? inside
-            : $"{inside[..folder]}\\…{kind}";
-    });
+            int at = match.Value.IndexOf('@');
+            return "…" + match.Value[at..];
+        });
+    }
 
     private static void Append(string entry)
     {

@@ -158,7 +158,16 @@ internal sealed class TinyAsr
         {
             return samples;
         }
+        if (rate is < 8_000 or > 192_000)
+        {
+            throw new InvalidDataException($"Unsupported sample rate: {rate}.");
+        }
+        if (samples.Length == 0)
+        {
+            return [];
+        }
         const int Around = 16;
+        const int MaxOutputSamples = Rate * 3600;
         double top = 0.95 * Math.Min(1, (double)Rate / rate);
         int reach = (int)Math.Ceiling(Around / top);
         (int common, int rest) = (rate, Rate);
@@ -166,10 +175,49 @@ internal sealed class TinyAsr
         {
             (common, rest) = (rest, common % rest);
         }
-        // The places between two samples a new one can fall on, and what each
-        // sample around it counts for there.
         int up = Rate / common;
         int down = rate / common;
+        long outLen = (long)samples.Length * up / down;
+        if (outLen <= 0)
+        {
+            return [];
+        }
+        if (outLen > MaxOutputSamples)
+        {
+            outLen = MaxOutputSamples;
+        }
+        var made = new float[(int)outLen];
+        if (up > 256)
+        {
+            // Non-standard rates coprime to 16 kHz would build a huge polyphase table;
+            // evaluate the windowed sinc directly for each output sample instead.
+            double ratio = (double)down / up;
+            for (int n = 0; n < made.Length; n++)
+            {
+                double exact = n * ratio;
+                int middle = (int)Math.Floor(exact);
+                double frac = exact - middle;
+                double sum = 0;
+                int from = Math.Max(0, middle - reach);
+                int to = Math.Min(samples.Length - 1, middle + reach);
+                for (int i = from; i <= to; i++)
+                {
+                    double away = i - middle - frac;
+                    if (Math.Abs(away) >= reach)
+                    {
+                        continue;
+                    }
+                    double angle = Math.PI * top * away;
+                    double wave = away == 0 ? 1 : Math.Sin(angle) / angle;
+                    double fade = 0.5 + 0.5 * Math.Cos(Math.PI * away / reach);
+                    sum += samples[i] * (top * wave * fade);
+                }
+                made[n] = (float)sum;
+            }
+            return made;
+        }
+        // The places between two samples a new one can fall on, and what each
+        // sample around it counts for there.
         var weights = new float[up][];
         for (int place = 0; place < up; place++)
         {
@@ -183,7 +231,6 @@ internal sealed class TinyAsr
                 weights[place][i + reach] = (float)(top * wave * fade);
             }
         }
-        var made = new float[(int)((long)samples.Length * up / down)];
         for (int n = 0; n < made.Length; n++)
         {
             long at = (long)n * down;

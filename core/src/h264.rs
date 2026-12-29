@@ -244,7 +244,11 @@ fn ready(address: &str, packed: &str, file: &Path) -> Result<(), String> {
     }
     fetch(address, packed, file)?;
     load(file)?;
-    log::info!("OpenH264 fetched from Cisco: {}", file.display());
+    let shown = file
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("openh264.dll");
+    log::info!("OpenH264 fetched from Cisco ({shown})");
     leave_others_behind(file);
     Ok(())
 }
@@ -285,7 +289,7 @@ fn fetch(address: &str, packed: &str, file: &Path) -> Result<(), String> {
         .map_or(Ok(()), std::fs::create_dir_all)
         .and_then(|()| std::fs::write(&new, &whole))
         .and_then(|()| std::fs::rename(&new, file))
-        .map_err(|error| format!("{}: {error}", file.display()))
+        .map_err(|error| format!("couldn't write OpenH264: {error}"))
 }
 
 /// Takes away the versions from before, of an older WinZap.
