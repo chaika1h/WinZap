@@ -1,6 +1,6 @@
 [package]
 name = "winzap-core"
-version = "0.16.4"
+version = "0.16.5"
 edition = "2024"
 license = "MIT"
 description = "WhatsApp engine of WinZap: wraps whatsapp-rust behind a small C interface for the WinUI 3 app"

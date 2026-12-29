@@ -3915,7 +3915,7 @@ dependencies = [
 
 [[package]]
 name = "winzap-core"
-version = "0.16.4"
+version = "0.16.5"
 dependencies = [
  "aes 0.9.4",
  "anyhow",
