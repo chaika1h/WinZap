@@ -7731,7 +7731,8 @@ mod tests {
         photo.caption = "look".into();
         photo.width = 800;
         photo.height = 600;
-        photo.thumb = vec![1, 2, 3];
+        let thumb = b"GIF89a\x01\0\x01\0".to_vec();
+        photo.thumb = thumb.clone();
         photo.media = vec![9, 9];
         store.add_message(&photo).unwrap();
         store.add_message(&message("1@g.us", "t", 6, "hi")).unwrap();
@@ -7749,9 +7750,14 @@ mod tests {
             "the download data stays in the archive"
         );
         let json = serde_json::to_value(&shown[0]).unwrap();
-        assert_eq!(json["thumb"], "AQID");
+        assert_eq!(json["thumb"], "R0lGODlhAQABAA==");
         assert!(json.get("media").is_none());
         assert_eq!(shown[1].kind, "text");
+
+        // Unknown-format thumbnail bytes are withheld from JSON serialization.
+        let mut odd = shown[0].clone();
+        odd.thumb = vec![1, 2, 3];
+        assert_eq!(serde_json::to_value(&odd).unwrap()["thumb"], "");
     }
 
     #[test]
