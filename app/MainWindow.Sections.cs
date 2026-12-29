@@ -175,6 +175,7 @@ public sealed partial class MainWindow
         {
             // From when it last ran.
             Notifier.ClearMessages();
+            _ = HideRemindersAsync();
         }
     }
 

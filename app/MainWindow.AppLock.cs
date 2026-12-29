@@ -132,6 +132,7 @@ public sealed partial class MainWindow
         // What they said is on Windows' own list, and who wrote in the
         // taskbar's.
         Notifier.ClearMessages();
+        _ = HideRemindersAsync();
         ClearTaskbarJumpList();
         ShutLockedChats();
         ShowLockScreen();
@@ -645,6 +646,7 @@ public sealed partial class MainWindow
     {
         (_settings.AppLockHash, _settings.AppLockIsPin, _settings.AppLockHello) = ("", false, false);
         (_settings.AppLockMisses, _settings.AppLockWaitsUntil) = (0, 0);
+        _settings.RemindersShown.Clear();
         _settings.Save();
     }
 

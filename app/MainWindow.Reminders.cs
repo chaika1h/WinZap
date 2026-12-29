@@ -87,7 +87,11 @@ public sealed partial class MainWindow
                 ? ""
                 : NotificationPicture(item.ChatId, item.ChatName, item.ChatId.EndsWith("@g.us", StringComparison.Ordinal),
                     _allChats.FirstOrDefault(c => c.Id == item.ChatId)?.AvatarPath ?? "");
-            bool shown = Notifier.ShowReminder(item.ChatId, item.MessageId, title, preview, avatar);
+            bool shown = Notifier.ShowReminder(item.ChatId, item.MessageId, title, preview, avatar, quiet: item.Shown);
+            if (shown && AppLockOn)
+            {
+                _settings.RemindersShown.Add(item);
+            }
             if (!shown && AppWindow.IsVisible)
             {
                 string capturedChat = item.ChatId;
@@ -95,6 +99,35 @@ public sealed partial class MainWindow
                 Toast($"{title}: {preview}", ToastKind.Info, Strings.T("Open"), () => OpenReminderMessage(capturedChat, capturedMsg));
             }
         }
+        if (_settings.RemindersShown.Count > 0)
+        {
+            _settings.Save();
+        }
+    }
+
+    /// <summary>WinZap is locked: the reminders on Windows' list say who
+    /// wrote and what, and go from it. Those nobody clicked or closed are due
+    /// again, so they are back there once it is unlocked.</summary>
+    private async Task HideRemindersAsync()
+    {
+        HashSet<string>? there = await Notifier.TakeRemindersAsync();
+        if (_quitting || _settings.RemindersShown.Count == 0)
+        {
+            return;
+        }
+        foreach (ReminderItem item in _settings.RemindersShown)
+        {
+            if ((there is null || there.Contains(Notifier.ReminderTag(item.ChatId, item.MessageId)))
+                && !_settings.Reminders.Any(r => r.ChatId == item.ChatId && r.MessageId == item.MessageId))
+            {
+                item.Shown = true;
+                _settings.Reminders.Add(item);
+            }
+        }
+        _settings.RemindersShown.Clear();
+        RemindersChanged();
+        // Unlocked by now, maybe.
+        CheckDueReminders();
     }
 
     private void OpenReminderMessage(string chatId, string messageId)
@@ -133,9 +166,10 @@ public sealed partial class MainWindow
 
     private void ClearRemindersOnLogout()
     {
-        if (_settings.Reminders.Count > 0)
+        if (_settings.Reminders.Count > 0 || _settings.RemindersShown.Count > 0)
         {
             _settings.Reminders.Clear();
+            _settings.RemindersShown.Clear();
             _settings.Save();
         }
         _pendingReminderJump = null;

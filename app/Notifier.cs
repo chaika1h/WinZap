@@ -102,8 +102,14 @@ internal static class Notifier
     /// <summary>Notifications come without Windows' sound.</summary>
     public static bool Silent { get; set; }
 
+    private const string Reminders = "reminders";
+
+    /// <summary>What a reminder is called among Windows' notifications.</summary>
+    public static string ReminderTag(string chat, string messageId) => Tag($"rem:{chat}:{messageId}");
+
     /// <summary>Shows a Windows toast notification for a due message reminder.</summary>
-    public static bool ShowReminder(string chat, string messageId, string title, string preview, string avatar = "")
+    /// <param name="quiet">On Windows' list again, without popping up.</param>
+    public static bool ShowReminder(string chat, string messageId, string title, string preview, string avatar = "", bool quiet = false)
     {
         if (!_registered)
         {
@@ -131,8 +137,9 @@ internal static class Notifier
                     .AddArgument("msg", messageId));
             SetPicture(builder, avatar);
             AppNotification notification = builder.BuildNotification();
-            notification.Tag = Tag($"rem:{chat}:{messageId}");
-            notification.Group = "reminders";
+            notification.Tag = ReminderTag(chat, messageId);
+            notification.Group = Reminders;
+            notification.SuppressDisplay = quiet;
             AppNotificationManager.Default.Show(notification);
             return notification.Id != 0;
         }
@@ -750,8 +757,37 @@ internal static class Notifier
         if (_registered)
         {
             _ = AppNotificationManager.Default.RemoveByGroupAsync(Group);
-            _ = AppNotificationManager.Default.RemoveByGroupAsync("reminders");
         }
+    }
+
+    /// <summary>The reminders go from Windows' list too. Which were still on
+    /// it (<see cref="ReminderTag"/>), not clicked nor closed; null when
+    /// Windows doesn't say.</summary>
+    public static async Task<HashSet<string>?> TakeRemindersAsync()
+    {
+        if (!_registered)
+        {
+            return null;
+        }
+        HashSet<string>? there = null;
+        try
+        {
+            IList<AppNotification> all = await AppNotificationManager.Default.GetAllAsync();
+            there = all.Where(one => one.Group == Reminders).Select(one => one.Tag).ToHashSet();
+        }
+        catch (Exception error)
+        {
+            Note($"reminders not listed: {error.GetType().Name} 0x{error.HResult:X8}");
+        }
+        try
+        {
+            await AppNotificationManager.Default.RemoveByGroupAsync(Reminders);
+        }
+        catch (Exception error)
+        {
+            Note($"reminders not removed: {error.GetType().Name} 0x{error.HResult:X8}");
+        }
+        return there;
     }
 
     /// <summary>On quitting: a click on an old notification then starts

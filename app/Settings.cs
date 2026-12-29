@@ -233,6 +233,10 @@ public sealed class Settings
     /// <summary>Upcoming message reminders (sealed at rest in settings.dat).</summary>
     public List<ReminderItem> Reminders { get; set; } = new();
 
+    /// <summary>With the app lock on: those on Windows' list, for them to be
+    /// there again after WinZap was locked.</summary>
+    public List<ReminderItem> RemindersShown { get; set; } = new();
+
     /// <summary>Messages scheduled to send automatically at a future time while WinZap is open.</summary>
     public List<ScheduledMessage> ScheduledMessages { get; set; } = new();
 
@@ -391,6 +395,8 @@ public sealed class ReminderItem
     public string Sender { get; set; } = "";
     public string Preview { get; set; } = "";
     public long DueAtUnix { get; set; }
+    /// <summary>It popped up already.</summary>
+    public bool Shown { get; set; }
 }
 
 /// <summary>A place that was sent, to send again.</summary>
