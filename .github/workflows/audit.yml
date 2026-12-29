@@ -1,0 +1,35 @@
+name: Audit
+
+# Whether a problem is known in one of the crates WinZap is built with, as
+# https://rustsec.org lists them. Every Monday, as one can become known
+# without anything changing here, and whenever the crates change. When there
+# is one this fails, and GitHub writes to whoever looks after WinZap.
+on:
+  schedule:
+    - cron: '23 5 * * 1'
+  push:
+    branches: [in-testing]
+    paths: ['**/Cargo.lock', '.github/workflows/audit.yml']
+  pull_request:
+    paths: ['**/Cargo.lock']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: Known problems
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: cargo-audit
+        run: cargo install cargo-audit --version 0.22.2 --locked --no-default-features
+      - name: Engine
+        run: cargo audit --file core/Cargo.lock
+      - name: Installer
+        if: ${{ !cancelled() }}
+        run: cargo audit --file installer/Cargo.lock

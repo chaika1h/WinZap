@@ -29,7 +29,7 @@ cargo test --locked --manifest-path core/Cargo.toml -- --ignored ciscos_own
 - For a version's tag (`v0.15.0`), which `build.ps1 -Publish` pushes. The installer goes into a draft release, with [GitHub's proof](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations) of the commit and the workflow it was built from.
 - By hand (**Actions › Build › Run workflow**), to try a branch. The installer is an artifact of the run, kept for a week, and has no updater.
 
-Between versions, `test.yml` runs the tests on every push to `in-testing` and for every pull request.
+Between versions, `test.yml` runs the tests on every push to `in-testing` and for every pull request. `audit.yml` asks every Monday, and whenever a `Cargo.lock` changes, whether a problem is known in one of the crates ([RustSec](https://rustsec.org)); it fails when there is one.
 
 ## Updates
 
