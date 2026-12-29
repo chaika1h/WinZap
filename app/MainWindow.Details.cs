@@ -1035,6 +1035,8 @@ public sealed partial class MainWindow
         return holder;
     }
 
+    private static Brush? DangerBrush => Theme.Brush("SystemFillColorCriticalBrush");
+
     /// <summary>The "common_groups" event: the groups shared with the person
     /// whose info is open.</summary>
     private void CommonGroupsArrived(JsonElement json)

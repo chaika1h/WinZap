@@ -199,7 +199,7 @@ internal static unsafe class SpeechWorker
         var likely = new double[languages.Length];
         if (languages.Length > 1 && recogniser is not null)
         {
-            LanguageRecogniser.Spoken? told = null;
+            LanguageRecogniser.Told? told = null;
             try
             {
                 told = recogniser.Tell(sound.AtModelsRate);
