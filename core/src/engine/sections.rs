@@ -310,6 +310,7 @@ impl Engine {
     // --- profile pictures ----------------------------------------------
 
     pub(super) fn get_avatar(&mut self, id: String) {
+        let mut again = false;
         if let Some((path, fetched)) = self.store.avatar(&id) {
             let fresh = now() - fetched < AVATAR_MAX_AGE;
             if path.is_empty() {
@@ -330,6 +331,7 @@ impl Engine {
                 }
             }
             // Not looked up lately, or its file is gone: fetched again.
+            again = !path.is_empty();
         }
         if !self.connected || !self.avatars_in_flight.insert(id.clone()) {
             return;
@@ -343,7 +345,12 @@ impl Engine {
         let inputs = self.inputs.clone();
         tokio::spawn(async move {
             let _slot = slots.acquire_owned().await;
-            let result = fetch_picture(&client, &id, &folder, false).await;
+            let what = if again {
+                Wanted::PreviewAgain
+            } else {
+                Wanted::Preview
+            };
+            let result = fetch_picture(&client, &id, &folder, what).await;
             let _ = inputs.send(Input::AvatarDone { id, result });
         });
     }
@@ -379,7 +386,7 @@ impl Engine {
         };
         let inputs = self.inputs.clone();
         tokio::spawn(async move {
-            let path = match fetch_picture(&client, &id, &folder, true).await {
+            let path = match fetch_picture(&client, &id, &folder, Wanted::Full).await {
                 Ok(path) => path.unwrap_or_default(),
                 Err(error) => {
                     log::info!("full picture not fetched: {error}");
@@ -2607,8 +2614,9 @@ async fn fetch_picture(
     client: &Arc<Client>,
     id: &str,
     folder: &Path,
-    full: bool,
+    what: Wanted,
 ) -> Result<Option<String>, String> {
+    let full = matches!(what, Wanted::Full);
     use whatsapp_rust::{ProfilePictureRequest, ProfilePictureTarget, ProfilePictureType};
     let mut jid = id
         .parse::<Jid>()
@@ -2691,8 +2699,28 @@ async fn fetch_picture(
     std::fs::create_dir_all(folder).map_err(|error| error.to_string())?;
     let name = if full { "full" } else { "avatar" };
     let path = folder.join(format!("{}.jpg", file_stem(id, name)));
-    std::fs::write(&path, bytes).map_err(|error| error.to_string())?;
+    write_picture(&path, &bytes, what).map_err(|error| error.to_string())?;
     Ok(Some(path.to_string_lossy().into_owned()))
+}
+
+/// Which of somebody's pictures is fetched.
+#[derive(Clone, Copy)]
+enum Wanted {
+    /// The small one: there was none, or it is known to be another now.
+    Preview,
+    /// The same, looked up again after a while: mostly it is as it was.
+    PreviewAgain,
+    Full,
+}
+
+/// When its file was written tells the app that a picture is another than
+/// before, and it is then drawn anew wherever it shows: a look whether there
+/// is another, that finds the same, leaves the file alone.
+fn write_picture(path: &Path, bytes: &[u8], what: Wanted) -> std::io::Result<()> {
+    if matches!(what, Wanted::PreviewAgain) && std::fs::read(path).is_ok_and(|kept| kept == bytes) {
+        return Ok(());
+    }
+    std::fs::write(path, bytes)
 }
 
 /// Resolves a private id (`@lid`) to its phone-number JID, checking the
@@ -2934,6 +2962,29 @@ pub(super) fn disappearing_words(who: &str, seconds: u32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picture_looked_up_again_is_written_only_when_it_is_another() {
+        let path = std::env::temp_dir().join(format!("winzap-face-{}.jpg", std::process::id()));
+        let long_ago =
+            std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+        let written = |bytes: &[u8], what: Wanted| {
+            std::fs::write(&path, b"one").unwrap();
+            let file = std::fs::File::options().write(true).open(&path).unwrap();
+            file.set_modified(long_ago).unwrap();
+            drop(file);
+            write_picture(&path, bytes, what).unwrap();
+            assert_eq!(std::fs::read(&path).unwrap(), bytes);
+            std::fs::metadata(&path).unwrap().modified().unwrap() != long_ago
+        };
+        assert!(!written(b"one", Wanted::PreviewAgain));
+        assert!(written(b"two", Wanted::PreviewAgain));
+        // Known to have been changed, taken away and put back, say; and the
+        // full one is kept by its file's age.
+        assert!(written(b"one", Wanted::Preview));
+        assert!(written(b"one", Wanted::Full));
+        let _ = std::fs::remove_file(&path);
+    }
 
     #[test]
     fn abouts_are_asked_ahead_for_each_person_once_the_chats_first() {
