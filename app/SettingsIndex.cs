@@ -140,6 +140,7 @@ internal static class SettingsIndex
                 new("receipts", Strings.T("Read receipts"), Strings.T("When off, you won't see others' either. Groups always send them."), Strings.T("blue ticks")),
                 new("timer", Strings.T("Disappearing messages in new chats")),
                 new("previews", Strings.T("Link previews"), Strings.T("To make one, WinZap contacts the site you link to.")),
+                new("maps", Strings.T("Maps with locations"), Strings.T("For one you send, WinZap asks OpenStreetMap for the map around it."), Strings.T("Location")),
             ]),
             new("here", Strings.T("On this computer"),
             [

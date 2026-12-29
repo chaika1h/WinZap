@@ -1065,6 +1065,7 @@ impl Engine {
             &request.name,
             &request.address,
             &request.url,
+            &request.thumb,
             context,
         );
         let expiration = self.store.ephemeral(&request.chat);
@@ -1087,6 +1088,9 @@ pub struct LocationRequest {
     /// Its page on the map, when it has one.
     #[serde(default)]
     pub url: String,
+    /// The map round it (JPEG, base64), when there is one.
+    #[serde(default)]
+    pub thumb: String,
     #[serde(default)]
     pub reply_to: Option<String>,
 }
@@ -1097,15 +1101,24 @@ pub(super) fn build_location_message(
     name: &str,
     address: &str,
     url: &str,
+    thumb: &str,
     context: Option<wa::ContextInfo>,
 ) -> wa::Message {
+    use base64::Engine as _;
     use whatsapp_rust::waproto::protobuf::MessageField;
+    // It is in the message itself: no larger than others put there.
+    const LARGEST: usize = 40_000;
     let mut loc = wa::message::LocationMessage::default();
     loc.degrees_latitude = Some(latitude);
     loc.degrees_longitude = Some(longitude);
     loc.name = Some(name.trim().to_owned()).filter(|s| !s.is_empty());
     loc.address = Some(address.trim().to_owned()).filter(|s| !s.is_empty());
     loc.url = Some(url.to_owned()).filter(|url| url.starts_with("https://"));
+    loc.jpeg_thumbnail = base64::engine::general_purpose::STANDARD
+        .decode(thumb)
+        .ok()
+        .filter(|jpeg| jpeg.len() <= LARGEST && jpeg.starts_with(&[0xFF, 0xD8]))
+        .map(Into::into);
     if let Some(ctx) = context {
         loc.context_info = MessageField::some(ctx);
     }
@@ -1369,10 +1382,15 @@ pub(super) mod tests {
     #[test]
     fn a_location_message_round_trips_through_content() {
         const PAGE: &str = "https://maps.google.com/?cid=12345";
+        let place = |url: &str, map: &str| {
+            build_location_message(41.0082, 28.9784, "Istanbul", "Sultanahmet", url, map, None)
+        };
+        // Its map only when it is a picture.
+        let map = |map: &str| content(&place("", map)).unwrap().thumb;
+        assert_eq!(map("/9j/4A=="), [0xFF, 0xD8, 0xFF, 0xE0]);
+        assert!(map("").is_empty() && map("AAAA").is_empty() && map("?").is_empty());
         let page = |url: &str| {
-            let sent =
-                build_location_message(41.0082, 28.9784, "Istanbul", "Sultanahmet", url, None);
-            let shown = content(&sent).unwrap();
+            let shown = content(&place(url, "")).unwrap();
             assert_eq!(shown.kind, "location");
             assert_eq!(shown.file_name, "41.008200,28.978400");
             assert_eq!(shown.caption, "Istanbul\nSultanahmet");

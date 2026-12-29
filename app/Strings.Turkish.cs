@@ -531,6 +531,8 @@ internal static partial class Strings
         ["Close search"] = "Aramayı kapat",
         ["No results"] = "Sonuç yok",
         ["To make one, WinZap contacts the site you link to."] = "WinZap önizleme için bağlantının sitesine bağlanır.",
+        ["Maps with locations"] = "Konumlarla harita",
+        ["For one you send, WinZap asks OpenStreetMap for the map around it."] = "Gönderdiğiniz konumun çevresinin haritası için WinZap, OpenStreetMap'e sorar.",
         ["Turn :) into 🙂"] = ":) yazınca 🙂 olsun",
         ["Turn into text as they arrive"] = "Geldikçe kendiliğinden yazıya dök",
         ["Type / in a chat to see them."] = "Sohbette / yazınca çıkarlar.",

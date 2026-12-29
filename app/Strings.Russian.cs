@@ -530,6 +530,8 @@ internal static partial class Strings
         ["Close search"] = "Закрыть поиск",
         ["No results"] = "Ничего не найдено",
         ["To make one, WinZap contacts the site you link to."] = "Чтобы создать его, WinZap обращается к сайту из ссылки.",
+        ["Maps with locations"] = "Карты к местоположениям",
+        ["For one you send, WinZap asks OpenStreetMap for the map around it."] = "Для местоположения, которое вы отправляете, WinZap запрашивает карту окрестностей у OpenStreetMap.",
         ["Turn :) into 🙂"] = "Заменять :) на 🙂",
         ["Turn into text as they arrive"] = "Переводить в текст сразу при получении",
         ["Type / in a chat to see them."] = "Введите / в чате, чтобы увидеть их.",

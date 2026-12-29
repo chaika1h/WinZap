@@ -12,13 +12,19 @@ namespace WinZap;
 /// <summary>
 /// A place being picked to be sent: where we are, as Windows tells it, one in
 /// a map's link or in coordinates that are pasted, or one that was sent
-/// before. Once there is one, it can be given a name and an address.
+/// before. Once there is one, it is shown on a map, which goes with it, and
+/// can be given a name and an address.
 /// </summary>
 internal sealed class PlaceMaker : IDisposable
 {
     /// <summary>What was sent before is kept for so many.</summary>
     private const int Kept = 3;
     private const int LongestName = 100, LongestAddress = 200;
+    /// <summary>The map's height, in the dialog's width (400).</summary>
+    private const double MapHigh = 400.0 * MapPicture.High / MapPicture.Wide;
+    /// <summary>A map that takes longer than this isn't waited for: the place
+    /// goes without it.</summary>
+    private const int MapWaitMs = 1500;
     /// <summary>So much at once was pasted, not typed: it is looked at now.</summary>
     private const int Pasted = 6;
 
@@ -31,6 +37,9 @@ internal sealed class PlaceMaker : IDisposable
     private readonly FrameworkElement _hereIcon;
     private readonly Button _here;
     private readonly StackPanel _asking, _chosen, _before, _beforeRows;
+    private readonly Border _map;
+    private readonly Image _picture;
+    private readonly Button _whose;
     private readonly DispatcherTimer _typed = new() { Interval = TimeSpan.FromMilliseconds(700) };
     private CancellationTokenSource? _following;
     private int _finding;
@@ -119,7 +128,25 @@ internal sealed class PlaceMaker : IDisposable
 
         _asking = new StackPanel { Spacing = 10, Children = { _here, new StackPanel { Spacing = 6, Children = { field, _note, _allow } }, _before } };
 
-        // The one picked.
+        // The one picked, on its map: a pin until that is here, or instead.
+        FrameworkElement place = FluentIcons.Make(FluentIcons.Location, 28, Theme.Brush("AccentTextFillColorPrimaryBrush"));
+        place.HorizontalAlignment = HorizontalAlignment.Center;
+        _picture = new Image { Stretch = Stretch.UniformToFill, Visibility = Visibility.Collapsed };
+        // Over the words in the picture's corner.
+        _whose = InfoPieces.Quiet(new Grid(), 22, null, () => _ = Launcher.LaunchUriAsync(new Uri("https://www.openstreetmap.org/copyright")));
+        _whose.Width = 108;
+        _whose.HorizontalAlignment = HorizontalAlignment.Right;
+        _whose.VerticalAlignment = VerticalAlignment.Bottom;
+        _whose.Visibility = Visibility.Collapsed;
+        AutomationProperties.SetName(_whose, MapPicture.Owner);
+        _map = new Border
+        {
+            Height = MapHigh,
+            CornerRadius = new CornerRadius(8),
+            Background = Theme.Brush("SubtleFillColorSecondaryBrush"),
+            Visibility = settings.MapPictures ? Visibility.Visible : Visibility.Collapsed,
+            Child = new Grid { Children = { place, _picture, _whose } },
+        };
         var pin = new Border
         {
             Width = 44,
@@ -128,6 +155,8 @@ internal sealed class PlaceMaker : IDisposable
             Background = Theme.Brush("SubtleFillColorSecondaryBrush"),
             Child = FluentIcons.Make(FluentIcons.Location, 20, Theme.Brush("AccentTextFillColorPrimaryBrush")),
         };
+        // One is enough.
+        pin.Visibility = settings.MapPictures ? Visibility.Collapsed : Visibility.Visible;
         _where = InfoPieces.Words("", 14.5);
         _near = InfoPieces.Words("", 12.5, second: true);
         var look = new HyperlinkButton { Content = Strings.T("See it on the map"), Padding = new Thickness(0, 1, 0, 1), FontSize = 13 };
@@ -149,7 +178,7 @@ internal sealed class PlaceMaker : IDisposable
         card.Background = Theme.Brush("CardBackgroundFillColorDefaultBrush");
         _name = new TextBox { PlaceholderText = Strings.T("Name of the place (optional)"), MaxLength = LongestName };
         _address = new TextBox { PlaceholderText = Strings.T("Address or directions (optional)"), MaxLength = LongestAddress };
-        _chosen = new StackPanel { Spacing = 10, Visibility = Visibility.Collapsed, Children = { card, Plain(_name), Plain(_address) } };
+        _chosen = new StackPanel { Spacing = 10, Visibility = Visibility.Collapsed, Children = { _map, card, Plain(_name), Plain(_address) } };
 
         View = new Grid { Children = { _asking, _chosen } };
         Finding(false);
@@ -389,6 +418,72 @@ internal sealed class PlaceMaker : IDisposable
         _settings.Save();
     }
 
+    // --- its map ------------------------------------------------------------------------
+
+    private static int _maps;
+    private int _asked;
+    /// <summary>The map asked for last, once it is drawn; null in it when there is none.</summary>
+    private TaskCompletionSource<byte[]?>? _drawn;
+
+    private void AskMap(MapSpot spot, double near)
+    {
+        _picture.Visibility = _whose.Visibility = Visibility.Collapsed;
+        _picture.Source = null;
+        _drawn = null;
+        if (_settings.MapPictures)
+        {
+            _drawn = new TaskCompletionSource<byte[]?>();
+            Engine.GetMap(_asked = ++_maps, spot, MapPicture.Zoom(near));
+        }
+    }
+
+    /// <summary>The "map" event.</summary>
+    public async void MapArrived(System.Text.Json.JsonElement json)
+    {
+        if (_drawn is not { } drawn || json.GetProperty("id").GetInt32() != _asked)
+        {
+            return;
+        }
+        int mine = _asked;
+        MapPicture.Piece[] pieces = MapPicture.Read(json.GetProperty("pieces"));
+        byte[]? jpeg = pieces.Length > 0 ? await MapPicture.DrawAsync(pieces) : null;
+        drawn.TrySetResult(jpeg);
+        if (jpeg is null || mine != _asked)
+        {
+            return;
+        }
+        try
+        {
+            using var stream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
+            await stream.WriteAsync(System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions.AsBuffer(jpeg));
+            stream.Seek(0);
+            var picture = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage();
+            await picture.SetSourceAsync(stream);
+            if (mine == _asked)
+            {
+                _picture.Source = picture;
+                _picture.Visibility = _whose.Visibility = Visibility.Visible;
+                Motion.FadeIn(_picture);
+            }
+        }
+        catch (Exception error)
+        {
+            CrashLog.Write("showing a map", error);
+        }
+    }
+
+    /// <summary>The map to go with the place, in base64: "" when there is none,
+    /// or it isn't here in a moment.</summary>
+    public async Task<string> MapAsync()
+    {
+        if (_drawn is not { Task: { } drawn })
+        {
+            return "";
+        }
+        await Task.WhenAny(drawn, Task.Delay(MapWaitMs));
+        return drawn.IsCompletedSuccessfully && drawn.Result is { } jpeg ? Convert.ToBase64String(jpeg) : "";
+    }
+
     // --- the one picked ---------------------------------------------------------------
 
     /// <summary>"41.0082, 28.9784".</summary>
@@ -405,6 +500,7 @@ internal sealed class PlaceMaker : IDisposable
         _near.Visibility = near > 0 ? Visibility.Visible : Visibility.Collapsed;
         _name.Text = name.Length > LongestName ? name[..LongestName] : name;
         _address.Text = address;
+        AskMap(spot, near);
         _asking.Visibility = Visibility.Collapsed;
         _chosen.Visibility = Visibility.Visible;
         Motion.FadeIn(_chosen);

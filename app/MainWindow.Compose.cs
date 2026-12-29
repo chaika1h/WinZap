@@ -254,16 +254,25 @@ public sealed partial class MainWindow
         place = new PlaceMaker(_settings, () => dialog!.Footed = place!.Spot is not null);
         using (place)
         {
+            _placing = place;
             dialog = NewSendDialog(Strings.T("Send location"), place.View, chat, () => "", footed: false);
             dialog.First = place.First;
             if (await dialog.AskAsync() && place.Spot is { } spot)
             {
                 place.Keep();
-                Engine.SendLocation(chat.Id, spot.Latitude, spot.Longitude, place.Name, place.Address, spot.Page, ReplyId());
+                string? answered = ReplyId();
                 CancelReply();
+                Engine.SendLocation(chat.Id, spot.Latitude, spot.Longitude, place.Name, place.Address, spot.Page, await place.MapAsync(), answered);
+            }
+            if (ReferenceEquals(_placing, place))
+            {
+                _placing = null;
             }
         }
     }
+
+    /// <summary>The place being picked, for its map to come to.</summary>
+    private PlaceMaker? _placing;
 
     /// <summary>Where one was is nobody else's: the account's places go with it.</summary>
     private void ClearSentPlacesOnLogout()

@@ -530,6 +530,8 @@ internal static partial class Strings
         ["Close search"] = "Suche schließen",
         ["No results"] = "Keine Treffer",
         ["To make one, WinZap contacts the site you link to."] = "Für die Vorschau fragt WinZap die verlinkte Website an.",
+        ["Maps with locations"] = "Karten zu Standorten",
+        ["For one you send, WinZap asks OpenStreetMap for the map around it."] = "Für die Karte rund um einen Standort, den du sendest, fragt WinZap OpenStreetMap.",
         ["Turn :) into 🙂"] = ":) in 🙂 umwandeln",
         ["Turn into text as they arrive"] = "Beim Eintreffen in Text umwandeln",
         ["Type / in a chat to see them."] = "Tippe / in einem Chat, um sie zu sehen.",

@@ -98,7 +98,8 @@ public sealed partial class MainWindow
             {
                 _privacy["linkpreviews"] = on ? "on" : "off";
                 Engine.SetLinkPreviewsOff(!on);
-            }));
+            }),
+            page.Switch("maps", () => _settings.MapPictures, on => _settings.MapPictures = on));
 
         FrameworkElement[] here = AppLockRows(page);
         page.Card("here", here.Append(page.Switch("codes", () => _settings.SecurityNotifications, on =>

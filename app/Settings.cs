@@ -150,6 +150,8 @@ public sealed class Settings
 
     /// <summary>The places last sent as a location, newest first.</summary>
     public List<SentPlace> SentPlaces { get; set; } = new();
+    /// <summary>A place that is sent has the map round it, asked of OpenStreetMap.</summary>
+    public bool MapPictures { get; set; } = true;
 
     /// <summary>What was last searched for in each chat, newest first.</summary>
     public Dictionary<string, List<string>> FindWords { get; set; } = new();

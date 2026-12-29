@@ -530,6 +530,8 @@ internal static partial class Strings
         ["Close search"] = "Tutup pencarian",
         ["No results"] = "Tidak ada hasil",
         ["To make one, WinZap contacts the site you link to."] = "Untuk membuatnya, WinZap menghubungi situs dari tautan itu.",
+        ["Maps with locations"] = "Peta bersama lokasi",
+        ["For one you send, WinZap asks OpenStreetMap for the map around it."] = "Untuk lokasi yang Anda kirim, WinZap meminta peta sekitarnya ke OpenStreetMap.",
         ["Turn :) into 🙂"] = "Ubah :) menjadi 🙂",
         ["Turn into text as they arrive"] = "Ubah menjadi teks begitu tiba",
         ["Type / in a chat to see them."] = "Ketik / di chat untuk melihatnya.",

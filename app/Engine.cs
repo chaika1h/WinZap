@@ -109,7 +109,7 @@ internal static unsafe class Engine
 
     public static void SendEvent(JsonObject request) => Send(request);
 
-    public static void SendLocation(string chat, double latitude, double longitude, string name, string address, string page, string? replyTo = null) =>
+    public static void SendLocation(string chat, double latitude, double longitude, string name, string address, string page, string map, string? replyTo = null) =>
         Send(new JsonObject
         {
             ["cmd"] = "send_location",
@@ -119,7 +119,22 @@ internal static unsafe class Engine
             ["name"] = name,
             ["address"] = address,
             ["url"] = page,
+            ["thumb"] = map,
             ["reply_to"] = replyTo,
+        });
+
+    /// <summary>The map round a place, for <see cref="MapPicture"/>: a "map" event.</summary>
+    /// <param name="id">Comes back with it.</param>
+    public static void GetMap(int id, MapSpot spot, int zoom) =>
+        Send(new JsonObject
+        {
+            ["cmd"] = "get_map",
+            ["id"] = id,
+            ["latitude"] = spot.Latitude,
+            ["longitude"] = spot.Longitude,
+            ["zoom"] = zoom,
+            ["width"] = MapPicture.Wide,
+            ["height"] = MapPicture.High,
         });
 
     /// <summary>The page on a map that came with a message's place: a "place"

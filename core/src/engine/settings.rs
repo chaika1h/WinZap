@@ -452,6 +452,7 @@ fn db_files_size(dir: &std::path::Path) -> u64 {
         "session.db",
         "session.db-wal",
         "session.db-shm",
+        super::maps::FILE,
     ]
     .iter()
     .filter_map(|name| std::fs::metadata(dir.join(name)).ok())

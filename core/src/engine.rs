@@ -28,6 +28,7 @@ mod history;
 mod history_parts;
 mod link_preview;
 mod linking;
+mod maps;
 mod media;
 mod outbox;
 mod people;
@@ -471,6 +472,8 @@ pub enum Command {
         chat: String,
         ids: Vec<String>,
     },
+    /// The map round a place that is about to be sent: a `map` event.
+    GetMap(maps::MapRequest),
     /// The page on a map that came with a message's place, clicked now: a
     /// `place` event, with `at`, where it is, as it was given.
     GetPlace {
@@ -1121,6 +1124,11 @@ enum Event<'a> {
     FoundMedia {
         chat: &'a str,
         items: Vec<Message>,
+    },
+    /// A map's pieces, or none when it couldn't be had whole.
+    Map {
+        id: u32,
+        pieces: Vec<maps::MapPiece>,
     },
     /// The page of a message's place, whatever its sender wrote there; empty
     /// without one.
@@ -3691,6 +3699,7 @@ impl Engine {
                 },
             ),
             Command::GetFoundMedia { chat, ids } => self.send_found_media(&chat, &ids),
+            Command::GetMap(request) => self.draw_map(request),
             Command::GetPlace { chat, id, at } => {
                 let original = self.store.original(&chat, &id).ok().flatten();
                 let url = original.as_ref().map(content::place_page);
@@ -6160,6 +6169,7 @@ impl Engine {
         let _ = std::fs::remove_dir_all(self.dir.join("stickers"));
         let _ = std::fs::remove_dir_all(self.dir.join("avatars"));
         let _ = std::fs::remove_dir_all(self.dir.join("notify-thumbs"));
+        maps::forget(&self.dir);
         // The old session's keys are of no use to a new link.
         let session = self.dir.join("session.db");
         for suffix in ["", "-wal", "-shm"] {

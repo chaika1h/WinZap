@@ -133,6 +133,7 @@ Besides WhatsApp itself, it speaks only to:
 | Hugging Face, NuGet | Once, when you turn transcription on | The speech models and what runs them |
 | GIPHY | When you look for GIFs with a key of your own | The search |
 | Google | When you paste a short Google Maps link to send a place | Where the link leads |
+| OpenStreetMap | When you pick a place to send | The map around it, which goes with it. Can be turned off in **Settings › Privacy** |
 | A site you link to | When you type its address | The link's preview. Can be turned off in **Settings › Privacy** |
 | GitHub | Soon after the start and every four hours, in the WinZap from the releases | A newer version |
 
@@ -207,6 +208,7 @@ WinZap stands on the work of these projects. Each keeps its own license.
 | [OpenH264](https://github.com/cisco/openh264), [openh264-rs](https://github.com/ralfbiedert/openh264-rs) | The picture of calls. Not in WinZap: "OpenH264 Video Codec provided by Cisco Systems, Inc.", downloaded from Cisco under [its terms](app/Assets/OpenH264-LICENSE.txt) | BSD-2-Clause |
 | [libwebp](https://chromium.googlesource.com/webm/libwebp) | Stickers | BSD-3-Clause |
 | [Windows App SDK](https://github.com/microsoft/WindowsAppSDK) (WinUI 3), [Win2D](https://github.com/microsoft/Win2D) | The window and what is drawn in it | Microsoft's license terms, MIT |
+| [OpenStreetMap](https://www.openstreetmap.org/copyright) | The map with a place you send (© OpenStreetMap contributors) | ODbL |
 | [PDFium](https://pdfium.googlesource.com/pdfium), [pdfium-binaries](https://github.com/bblanchon/pdfium-binaries) | The PDF reader | BSD-3-Clause, Apache-2.0 |
 | [libphonenumber-csharp](https://github.com/twcclegg/libphonenumber-csharp) | Phone numbers, each written as in its country | Apache-2.0 |
 | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) | Writes out voice messages (downloaded when it is turned on) | Apache-2.0 |
