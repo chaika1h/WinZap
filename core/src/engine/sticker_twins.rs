@@ -210,7 +210,7 @@ impl Engine {
         let sticker = |media: &[u8]| wa::message::StickerMessage::decode_from_slice(media).ok();
         let sent = self
             .store
-            .media_of_kind("sticker", 3000, false)
+            .media_of_kind("sticker", 3000, false, true)
             .unwrap_or_default()
             .into_iter()
             .filter_map(|(_, _, media, ..)| {

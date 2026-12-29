@@ -314,7 +314,7 @@ public sealed partial class MainWindow
             view.Loading.Visibility = Visibility.Visible;
             view.Loading.IsActive = true;
         }
-        Engine.GetStarred(chat);
+        Engine.GetStarred(chat, _lockedOpen);
     }
 
     /// <summary>A message from the list: its chat opens there (the page
@@ -602,11 +602,11 @@ public sealed partial class MainWindow
         _starredRefresh?.Stop();
         if (_starredPageOpen)
         {
-            Engine.GetStarred("");
+            Engine.GetStarred("", _lockedOpen);
         }
         if (_starredPane.Visibility == Visibility.Visible)
         {
-            Engine.GetStarred(_starredOne.Chat);
+            Engine.GetStarred(_starredOne.Chat, _lockedOpen);
         }
     }
 

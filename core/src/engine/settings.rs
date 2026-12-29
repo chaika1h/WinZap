@@ -136,10 +136,13 @@ impl Engine {
         self.emit.emit(&Event::BlockedPeople { people });
     }
 
-    pub(super) fn send_storage_stats(&self, freed_bytes: u64, vacuumed: bool) {
+    pub(super) fn send_storage_stats(&self, freed_bytes: u64, vacuumed: bool, locked: bool) {
         let db_bytes = db_files_size(&self.dir);
         let other_bytes = other_cache_size(&self.dir);
-        let entries = self.store.downloaded_media_entries().unwrap_or_default();
+        let entries = self
+            .store
+            .downloaded_media_entries(locked)
+            .unwrap_or_default();
 
         let mut seen_paths = HashSet::new();
         let mut per_chat: HashMap<String, (u64, u32)> = HashMap::new();
@@ -244,11 +247,12 @@ impl Engine {
         chat: Option<String>,
         older_than_days: Option<u32>,
         id: Option<String>,
+        locked: bool,
     ) {
         // One message's file alone (none, if it has none any more).
         let only = id.map(|id| {
             self.store
-                .downloaded_media_entries()
+                .downloaded_media_entries(locked || chat.is_some())
                 .unwrap_or_default()
                 .into_iter()
                 .find(|entry| entry.id == id && Some(&entry.chat) == chat.as_ref())
@@ -282,7 +286,7 @@ impl Engine {
         };
         let paths = match self
             .store
-            .clear_media_paths(chat.as_deref(), before_ts, |raw| {
+            .clear_media_paths(chat.as_deref(), before_ts, locked, |raw| {
                 only.as_deref().is_none_or(|path| path == raw)
                     && is_managed(std::path::Path::new(raw))
             }) {
@@ -309,17 +313,17 @@ impl Engine {
                 freed = freed.saturating_add(meta.len());
             }
         }
-        self.send_storage_stats(freed, false);
+        self.send_storage_stats(freed, false, locked);
     }
 
-    pub(super) fn vacuum_database(&mut self) {
+    pub(super) fn vacuum_database(&mut self, locked: bool) {
         let before = db_files_size(&self.dir);
         if let Err(error) = self.store.vacuum() {
             self.error(&format!("Couldn't compact the message archive: {error}"));
             return;
         }
         let after = db_files_size(&self.dir);
-        self.send_storage_stats(before.saturating_sub(after), true);
+        self.send_storage_stats(before.saturating_sub(after), true, locked);
     }
 
     pub(super) fn export_backup(&mut self, path: String, password: String) {
@@ -411,7 +415,7 @@ impl Engine {
         match restored {
             Ok((messages, chats)) => {
                 self.emit_chats();
-                self.send_storage_stats(0, false);
+                self.send_storage_stats(0, false, false);
                 self.emit.emit(&Event::BackupResult {
                     action: "import",
                     ok: true,

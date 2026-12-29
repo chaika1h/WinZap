@@ -210,7 +210,7 @@ public sealed partial class MainWindow
         _searchAskAgain = false;
         _searchAsked = (query, kind);
         _searchAskedAt = now;
-        Engine.Search(query, null, SearchLimit, SearchPeople(query), kind: kind);
+        Engine.Search(query, null, SearchLimit, SearchPeople(query), kind: kind, locked: _lockedOpen);
     }
 
     /// <summary>The engine's answer for the chat list's search.</summary>

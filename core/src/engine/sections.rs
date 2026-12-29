@@ -525,6 +525,7 @@ impl Engine {
         let _ = self
             .store
             .set_locked(&chat, update.action.locked.unwrap_or(false));
+        self.invalidate_stickers();
         self.chats_changed();
     }
 

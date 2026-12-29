@@ -42,7 +42,7 @@ public sealed partial class MainWindow
 
     private void BuildStoragePage(SettingsPage page)
     {
-        Engine.GetStorageStats();
+        Engine.GetStorageStats(_lockedOpen);
         page.Body.Children.Add(DiskCard(page));
 
         Button old = SettingsPage.Word(Strings.T("Older than 30 days"), () => _ = ConfirmClearMediaAsync(Strings.T("Delete media older than 30 days?"), null, 30));
@@ -51,7 +51,7 @@ public sealed partial class MainWindow
         {
             _compacting = true;
             page.Ask();
-            Engine.VacuumDatabase();
+            Engine.VacuumDatabase(_lockedOpen);
         });
         page.Follow(() =>
         {
@@ -225,7 +225,7 @@ public sealed partial class MainWindow
         };
         if (await HeadedDialog.AskAsync(dialog) == ContentDialogResult.Primary)
         {
-            Engine.ClearMediaCache(chat, olderThanDays, id);
+            Engine.ClearMediaCache(chat, olderThanDays, id, _lockedOpen);
             MessageItem.ClearVerifiedFileCache();
         }
     }

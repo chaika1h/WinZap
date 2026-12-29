@@ -183,8 +183,8 @@ impl Engine {
 
     /// Starred messages, as the chat shows them, each with its sender's
     /// name as the list shows it (empty for ours).
-    pub(super) fn send_starred(&self, chat: &str) {
-        let mut messages = self.store.starred(chat, 2000).unwrap_or_default();
+    pub(super) fn send_starred(&self, chat: &str, locked: bool) {
+        let mut messages = self.store.starred(chat, 2000, locked).unwrap_or_default();
         let mut chat_names: HashMap<String, String> = HashMap::new();
         for message in &mut messages {
             chat_names.entry(message.chat.clone()).or_insert_with(|| {

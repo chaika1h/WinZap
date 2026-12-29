@@ -172,6 +172,8 @@ pub enum Command {
     GetStarred {
         #[serde(default)]
         chat: String,
+        #[serde(default)]
+        locked: bool,
     },
     /// Stars or unstars a message.
     Star {
@@ -258,6 +260,8 @@ pub enum Command {
         from_ts: Option<i64>,
         #[serde(default)]
         to_ts: Option<i64>,
+        #[serde(default)]
+        locked: bool,
     },
     /// The messages around one (for a jump to it from a search, a quote,
     /// the calendar): answered with an `around` event.
@@ -894,7 +898,10 @@ pub enum Command {
         on: bool,
     },
     /// Computes local database and per-chat cached media usage: emits `storage_stats`.
-    GetStorageStats,
+    GetStorageStats {
+        #[serde(default)]
+        locked: bool,
+    },
     /// Removes downloaded media files on disk (for one chat or all, optionally older than N days;
     /// or one message's, by its chat and id)
     /// while keeping message records intact: emits updated `storage_stats`.
@@ -905,9 +912,14 @@ pub enum Command {
         older_than_days: Option<u32>,
         #[serde(default)]
         id: Option<String>,
+        #[serde(default)]
+        locked: bool,
     },
     /// Checkpoints WAL and compacts SQLite archive database (`VACUUM`): emits updated `storage_stats`.
-    VacuumDatabase,
+    VacuumDatabase {
+        #[serde(default)]
+        locked: bool,
+    },
     /// Exports an encrypted, password-protected `.wzbak` archive snapshot to `path`: emits `backup_result`.
     ExportBackup {
         path: String,
@@ -2976,6 +2988,7 @@ impl Engine {
                 }
                 Input::Locked { chat, locked } => {
                     let _ = self.store.set_locked(&chat, locked);
+                    self.invalidate_stickers();
                     self.chats_changed();
                 }
                 Input::Muted { chat, until } => {
@@ -3396,13 +3409,14 @@ impl Engine {
             Command::SetPrivacy { category, value } => self.set_privacy(category, value),
             Command::GetPrivacyList { category } => self.get_privacy_list(category),
             Command::GetSecurityCode { chat } => self.get_security_code(chat),
-            Command::GetStorageStats => self.send_storage_stats(0, false),
+            Command::GetStorageStats { locked } => self.send_storage_stats(0, false, locked),
             Command::ClearMediaCache {
                 chat,
                 older_than_days,
                 id,
-            } => self.clear_media_cache(chat, older_than_days, id),
-            Command::VacuumDatabase => self.vacuum_database(),
+                locked,
+            } => self.clear_media_cache(chat, older_than_days, id, locked),
+            Command::VacuumDatabase { locked } => self.vacuum_database(locked),
             Command::ExportBackup { path, password } => self.export_backup(path, password),
             Command::ImportBackup { path, password } => self.import_backup(path, password),
             Command::SetPrivacyExcept {
@@ -3591,6 +3605,7 @@ impl Engine {
                 sender,
                 from_ts,
                 to_ts,
+                locked,
             } => self.search(
                 &query,
                 chat.as_deref(),
@@ -3602,6 +3617,7 @@ impl Engine {
                     sender: sender.as_deref().filter(|s| !s.is_empty()),
                     from_ts,
                     to_ts,
+                    locked,
                 },
             ),
             Command::GetFoundMedia { chat, ids } => self.send_found_media(&chat, &ids),
@@ -3683,7 +3699,7 @@ impl Engine {
                 first_name,
                 last_name,
             } => self.save_contact(number, first_name, last_name),
-            Command::GetStarred { chat } => self.send_starred(&chat),
+            Command::GetStarred { chat, locked } => self.send_starred(&chat, locked),
             Command::GetThread { chat, id } => self.send_thread(&chat, &id),
             Command::PinMessage { chat, id, days } => self.pin_message(chat, id, days),
             Command::Resend { id } => self.resend(&id),

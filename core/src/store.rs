@@ -173,6 +173,8 @@ pub struct SearchFilter<'a> {
     pub from_ts: Option<i64>,
     /// Inclusive end unix timestamp (seconds).
     pub to_ts: Option<i64>,
+    /// Include locked chats in cross-chat search (when Locked chats is open).
+    pub locked: bool,
 }
 
 impl SearchFilter<'_> {
@@ -189,6 +191,7 @@ impl SearchFilter<'_> {
             sender: self.sender.map(str::to_owned),
             from_ts: self.from_ts,
             to_ts: self.to_ts,
+            locked: self.locked,
         }
     }
 }
@@ -200,6 +203,7 @@ pub struct OwnedSearchFilter {
     pub sender: Option<String>,
     pub from_ts: Option<i64>,
     pub to_ts: Option<i64>,
+    pub locked: bool,
 }
 
 impl OwnedSearchFilter {
@@ -209,6 +213,7 @@ impl OwnedSearchFilter {
             sender: self.sender.as_deref(),
             from_ts: self.from_ts,
             to_ts: self.to_ts,
+            locked: self.locked,
         }
     }
 }
@@ -1697,7 +1702,10 @@ impl Store {
     }
 
     pub fn commit(&self) -> Result<()> {
-        self.db.execute_batch("COMMIT")?;
+        if let Err(error) = self.db.execute_batch("COMMIT") {
+            let _ = self.db.execute_batch("ROLLBACK");
+            return Err(error.into());
+        }
         Ok(())
     }
 
@@ -1740,6 +1748,7 @@ impl Store {
                      OR EXISTS(SELECT 1 FROM gone_messages WHERE chat = ?1)
                      OR EXISTS(SELECT 1 FROM outbox WHERE chat = ?1)
                      OR EXISTS(SELECT 1 FROM edit_ids WHERE chat = ?1)
+                     OR EXISTS(SELECT 1 FROM early_edits WHERE chat = ?1)
                      OR EXISTS(SELECT 1 FROM poll_votes WHERE chat = ?1)
                      OR EXISTS(SELECT 1 FROM calls WHERE peer = ?1)
                      OR EXISTS(SELECT 1 FROM chat_details WHERE chat = ?1)
@@ -1790,6 +1799,12 @@ impl Store {
         )?;
         self.db
             .execute("DELETE FROM edit_ids WHERE chat = ?1", [from])?;
+        self.db.execute(
+            "UPDATE OR IGNORE early_edits SET chat = ?2 WHERE chat = ?1",
+            params![from, into],
+        )?;
+        self.db
+            .execute("DELETE FROM early_edits WHERE chat = ?1", [from])?;
         self.db.execute(
             "UPDATE OR IGNORE poll_votes SET chat = ?2 WHERE chat = ?1",
             params![from, into],
@@ -1929,19 +1944,20 @@ impl Store {
     }
 
     /// Starred messages, newest first, as a chat shows them: one chat's,
-    /// or (with `chat` empty) every chat's.
-    pub fn starred(&self, chat: &str, limit: u32) -> Result<Vec<Message>> {
+    /// or (with `chat` empty) every chat's (excluding locked chats unless `locked`).
+    pub fn starred(&self, chat: &str, limit: u32, locked: bool) -> Result<Vec<Message>> {
         let mut statement = self.db.prepare(&format!(
             "SELECT {SHOWN_COLUMNS}
              FROM (
                  SELECT {SHOWN_INNER} FROM messages
                  WHERE starred = 1 AND (?1 = '' OR chat = ?1)
+                   AND (?1 <> '' OR ?3 OR chat NOT IN (SELECT id FROM chats WHERE locked = 1))
                  ORDER BY ts DESC, rowid DESC LIMIT ?2
              ) m
              {SHOWN_JOINS}
              ORDER BY m.ts DESC, m.r DESC"
         ))?;
-        let rows = statement.query_map(params![chat, limit], shown_message)?;
+        let rows = statement.query_map(params![chat, limit, locked], shown_message)?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
@@ -3156,7 +3172,13 @@ impl Store {
     /// Messages of one kind (`sticker`, `gif`, `video`), newest first: where
     /// each is, its encoded media message, its file once downloaded, and (when
     /// `with_thumb` is set) its preview.
-    pub fn media_of_kind(&self, kind: &str, limit: u32, with_thumb: bool) -> Result<Vec<MediaRow>> {
+    pub fn media_of_kind(
+        &self,
+        kind: &str,
+        limit: u32,
+        with_thumb: bool,
+        include_locked: bool,
+    ) -> Result<Vec<MediaRow>> {
         let (db_kind, extra) = if kind == "gif" {
             ("video", " AND gif = 1")
         } else {
@@ -3170,10 +3192,11 @@ impl Store {
         let sql = format!(
             "SELECT chat, id, media, media_path, {thumb_col}, from_me, ts FROM messages
              WHERE kind = ?1{extra} AND media IS NOT NULL
+               AND (?3 OR chat NOT IN (SELECT id FROM chats WHERE locked = 1))
              ORDER BY ts DESC LIMIT ?2"
         );
         let mut statement = self.db.prepare(&sql)?;
-        let rows = statement.query_map(params![db_kind, limit], |row| {
+        let rows = statement.query_map(params![db_kind, limit, include_locked], |row| {
             Ok((
                 row.get(0)?,
                 row.get(1)?,
@@ -5195,7 +5218,8 @@ impl Store {
         self.db.execute(
             "INSERT INTO gone_messages (chat, id, text, sender) VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT (chat, id) DO UPDATE SET text = excluded.text, sender = excluded.sender
-             WHERE excluded.sender = '' OR gone_messages.sender <> ''",
+             WHERE excluded.sender = ''
+               AND (gone_messages.text IS NOT NULL OR excluded.text IS NULL)",
             params![chat, id, text, sender],
         )?;
         Ok(())
@@ -5296,7 +5320,7 @@ impl Store {
         if needle.is_empty() && !filter.is_active() {
             return Ok(Vec::new());
         }
-        let short = needle.chars().count() < 3;
+        let short = needle.chars().filter(|c| *c != '\0').count() < 3;
         // While the index is behind, each message is looked at.
         let use_fts = !self.index_behind() && !short;
         let mut asked = String::new();
@@ -5407,14 +5431,15 @@ impl Store {
             let mut of_kind = self.db.prepare(
                 "SELECT ts, rowid FROM messages INDEXED BY messages_by_kind
                  WHERE kind = ?1 AND ts BETWEEN ?2 AND ?3
+                   AND (?5 OR chat NOT IN (SELECT id FROM chats WHERE locked = 1))
                  ORDER BY ts DESC, rowid DESC LIMIT ?4",
             )?;
             let mut newest: Vec<(i64, i64)> = Vec::new();
             for kind in kinds {
-                let rows = of_kind
-                    .query_map(params![kind, since, until, SHORT_LOOKS_AT as i64], |row| {
-                        Ok((row.get(0)?, row.get(1)?))
-                    })?;
+                let rows = of_kind.query_map(
+                    params![kind, since, until, SHORT_LOOKS_AT as i64, filter.locked],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )?;
                 newest.extend(rows.collect::<rusqlite::Result<Vec<_>>>()?);
             }
             newest.sort_unstable_by(|a, b| b.cmp(a));
@@ -5438,9 +5463,17 @@ impl Store {
                AND m.ts BETWEEN ?2 AND ?3
                AND {found_by_words}
                AND {readable}
+               AND (?6 OR ?1 IS NOT NULL OR m.chat NOT IN (SELECT id FROM chats WHERE locked = 1))
              ORDER BY m.ts DESC, m.rowid DESC"
         ))?;
-        let mut rows = statement.query(params![chat, since, until, asked, mentioning])?;
+        let mut rows = statement.query(params![
+            chat,
+            since,
+            until,
+            asked,
+            mentioning,
+            filter.locked
+        ])?;
         let looks_at = if everywhere {
             SHORT_LOOKS_AT
         } else {
@@ -5517,7 +5550,8 @@ impl Store {
             "SELECT ts, from_me, sender, status, kind FROM messages
              WHERE chat = ?1 AND id = ?2 AND kind IN ('audio', 'ptv')
                AND (?5 IS NULL OR kind = ?5) AND chat <> 'status@broadcast'
-               AND (?3 IS NULL OR ts >= ?3) AND (?4 IS NULL OR ts <= ?4)",
+               AND (?3 IS NULL OR ts >= ?3) AND (?4 IS NULL OR ts <= ?4)
+               AND (?6 OR ?7 IS NOT NULL OR chat NOT IN (SELECT id FROM chats WHERE locked = 1))",
         )?;
         let mut found = Vec::new();
         for (voice_chat, id) in voices {
@@ -5526,7 +5560,15 @@ impl Store {
             }
             let row: Option<(i64, bool, String, u8, String)> = statement
                 .query_row(
-                    params![voice_chat, id, filter.from_ts, filter.to_ts, only],
+                    params![
+                        voice_chat,
+                        id,
+                        filter.from_ts,
+                        filter.to_ts,
+                        only,
+                        filter.locked,
+                        chat
+                    ],
                     |row| {
                         Ok((
                             row.get(0)?,
@@ -5619,14 +5661,16 @@ impl Store {
         Ok(())
     }
 
-    /// Lists all messages that have a downloaded local media file path.
-    pub fn downloaded_media_entries(&self) -> Result<Vec<StoredMediaEntry>> {
+    /// Lists messages that have a downloaded local media file path, excluding
+    /// locked chats unless `locked` is true.
+    pub fn downloaded_media_entries(&self, locked: bool) -> Result<Vec<StoredMediaEntry>> {
         let mut stmt = self.db.prepare(
             "SELECT chat, id, kind, file_name, media_path, ts
              FROM messages
-             WHERE media_path <> ''",
+             WHERE media_path <> ''
+               AND (?1 OR chat NOT IN (SELECT id FROM chats WHERE locked = 1))",
         )?;
-        let rows = stmt.query_map([], |row| {
+        let rows = stmt.query_map([locked], |row| {
             Ok(StoredMediaEntry {
                 chat: row.get(0)?,
                 id: row.get(1)?,
@@ -5643,10 +5687,12 @@ impl Store {
     /// and `should_clear` predicate (keeping message records intact so media can be
     /// re-downloaded, while leaving paths outside WinZap's data folder untouched) and
     /// returns the paths that are no longer referenced by any remaining message.
+    /// Global clears (`chat` is `None`) leave locked chats alone unless `locked` is true.
     pub fn clear_media_paths<F>(
         &self,
         chat: Option<&str>,
         before_ts: Option<i64>,
+        locked: bool,
         mut should_clear: F,
     ) -> Result<Vec<String>>
     where
@@ -5657,6 +5703,8 @@ impl Store {
         if let Some(c) = chat {
             conds.push(format!("chat = ?{}", values.len() + 1));
             values.push(rusqlite::types::Value::Text(c.to_owned()));
+        } else if !locked {
+            conds.push("chat NOT IN (SELECT id FROM chats WHERE locked = 1)".to_owned());
         }
         if let Some(ts) = before_ts {
             conds.push(format!("ts < ?{}", values.len() + 1));
@@ -5848,15 +5896,6 @@ impl Store {
                     added_chats = changed;
                 }
             }
-            // Keep the newest timestamp per chat when a backup contains newer items.
-            let _ = self.db.execute(
-                "UPDATE main.chats
-                 SET last_ts = MAX(
-                     last_ts,
-                     COALESCE((SELECT MAX(ts) FROM main.messages WHERE messages.chat = chats.id), 0)
-                 )",
-                [],
-            );
             // Deleted for everyone since the backup was made: as the line in
             // its place, not with its words again.
             self.db.execute(
@@ -5870,6 +5909,27 @@ impl Store {
                    AND (gone.sender = '' OR (gone.sender = messages.sender AND NOT messages.from_me))",
                 [],
             )?;
+            // Deleted for us since the backup was made (or in the backup): gone
+            // again, not brought back from the snapshot.
+            let removed_gone = self.db.execute(
+                "DELETE FROM main.messages
+                 WHERE EXISTS (
+                     SELECT 1 FROM main.gone_messages AS gone
+                     WHERE gone.chat = messages.chat AND gone.id = messages.id
+                       AND gone.text IS NULL
+                 )",
+                [],
+            )? as u64;
+            added_messages = added_messages.saturating_sub(removed_gone);
+            // Keep the newest timestamp per chat when a backup contains newer items.
+            let _ = self.db.execute(
+                "UPDATE main.chats
+                 SET last_ts = MAX(
+                     last_ts,
+                     COALESCE((SELECT MAX(ts) FROM main.messages WHERE messages.chat = chats.id), 0)
+                 )",
+                [],
+            );
             // Rebuild FTS5 index so all restored messages are immediately searchable.
             self.db.execute_batch(&index_anew())?;
             self.db.execute_batch("COMMIT;")?;
@@ -6692,7 +6752,7 @@ mod tests {
             store.set_starred("1@s.whatsapp.net", id, true).unwrap();
         }
         let starred: Vec<String> = store
-            .starred("", 10)
+            .starred("", 10, false)
             .unwrap()
             .into_iter()
             .map(|message| message.text)
@@ -6722,7 +6782,7 @@ mod tests {
         }
         let ids = |chat: &str| -> Vec<String> {
             store
-                .starred(chat, 10)
+                .starred(chat, 10, false)
                 .unwrap()
                 .into_iter()
                 .map(|message| message.id)
@@ -6756,7 +6816,7 @@ mod tests {
         store.add_message(&message("stale", true)).unwrap();
         store.add_message(&message("plain", true)).unwrap();
         let starred: Vec<String> = store
-            .starred(chat, 10)
+            .starred(chat, 10, false)
             .unwrap()
             .into_iter()
             .map(|message| message.id)
@@ -6766,11 +6826,11 @@ mod tests {
         assert!(starred.contains(&"plain".to_owned()));
         // Here already: starred at once, and said so.
         assert!(store.mark_star(chat, "plain", false).unwrap());
-        assert_eq!(store.starred(chat, 10).unwrap().len(), 1);
+        assert_eq!(store.starred(chat, 10, false).unwrap().len(), 1);
         // The history again, older than that unstar: it stays unstarred.
         store.star_from_history(chat, "plain").unwrap();
         store.star_from_history(chat, "stale").unwrap();
-        assert_eq!(store.starred(chat, 10).unwrap().len(), 1);
+        assert_eq!(store.starred(chat, 10, false).unwrap().len(), 1);
     }
 
     #[test]
@@ -8763,7 +8823,7 @@ mod tests {
         store.add_message(&m3).unwrap();
         store.add_message(&m4).unwrap();
 
-        let entries = store.downloaded_media_entries().unwrap();
+        let entries = store.downloaded_media_entries(false).unwrap();
         assert_eq!(entries.len(), 4);
 
         let managed = |path: &str| path.starts_with("/tmp/");
@@ -8771,24 +8831,24 @@ mod tests {
         // Clear chatA older than ts 2000: a1 cleared in DB, /tmp/a1.jpg still referenced by chatB,
         // and /external/report.pdf is untouched because it is outside the managed cache folder.
         let removed_old = store
-            .clear_media_paths(Some("chatA@s.whatsapp.net"), Some(2000), managed)
+            .clear_media_paths(Some("chatA@s.whatsapp.net"), Some(2000), false, managed)
             .unwrap();
         assert!(removed_old.is_empty());
 
         // Clear chatA all: a2 is unreferenced so /tmp/a2.mp4 is returned for deletion.
         let removed_a = store
-            .clear_media_paths(Some("chatA@s.whatsapp.net"), None, managed)
+            .clear_media_paths(Some("chatA@s.whatsapp.net"), None, false, managed)
             .unwrap();
         assert_eq!(removed_a, vec!["/tmp/a2.mp4".to_owned()]);
 
         // Clear chatB: now /tmp/a1.jpg is unreferenced and returned!
         let removed_b = store
-            .clear_media_paths(Some("chatB@s.whatsapp.net"), None, managed)
+            .clear_media_paths(Some("chatB@s.whatsapp.net"), None, false, managed)
             .unwrap();
         assert_eq!(removed_b, vec!["/tmp/a1.jpg".to_owned()]);
 
         // The external file's saved media_path was never forgotten.
-        let remaining = store.downloaded_media_entries().unwrap();
+        let remaining = store.downloaded_media_entries(false).unwrap();
         assert_eq!(remaining.len(), 1);
         assert_eq!(remaining[0].id, "ext1");
         assert_eq!(remaining[0].media_path, "/external/report.pdf");
@@ -9833,5 +9893,215 @@ mod timing {
             base_elapsed.as_secs_f64() / opt_elapsed.as_secs_f64()
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn backup_respects_delete_for_me_and_forged_early_revokes_cannot_overwrite_genuine_sender() {
+        let chat = "905551112233@s.whatsapp.net";
+        let alice = "905551112233@s.whatsapp.net";
+        let bob = "905551112244@s.whatsapp.net";
+        let msg = |id: &str, sender: &str, ts: i64| Message {
+            id: id.into(),
+            chat: chat.into(),
+            sender: sender.into(),
+            ts,
+            kind: "text".into(),
+            text: format!("body-{id}"),
+            ..Message::default()
+        };
+
+        // Backup contains m1 and m2.
+        let mut source = Store::open(Path::new(":memory:")).unwrap();
+        source.add_message(&msg("m1", alice, 10)).unwrap();
+        source.add_message(&msg("m2", alice, 20)).unwrap();
+        let (mut plain, _, _) = source.export_snapshot().unwrap();
+
+        // Live archive deleted m2 for me, and received Alice's genuine early revoke for m3
+        // followed by Bob's forged early revoke for m3.
+        let mut here = Store::open(Path::new(":memory:")).unwrap();
+        here.mark_gone(chat, "m2", None, "").unwrap();
+        // A later revoke must not overwrite Delete-for-Me either.
+        here.mark_gone(chat, "m2", Some("This message was deleted"), "")
+            .unwrap();
+        here.mark_gone(chat, "m3", Some("This message was deleted"), alice)
+            .unwrap();
+        here.mark_gone(chat, "m3", Some("This message was deleted"), bob)
+            .unwrap();
+
+        let (added_msgs, _) = here.import_snapshot(&plain, &|_| false).unwrap();
+        crate::backup::zeroize_vec(&mut plain);
+        assert_eq!(added_msgs, 1);
+        assert!(here.message(chat, "m1").is_some());
+        assert!(here.message(chat, "m2").is_none());
+
+        // When Alice's m3 finally arrives, her early revoke still applies despite Bob's forgery.
+        here.add_message(&msg("m3", alice, 30)).unwrap();
+        assert_eq!(here.message(chat, "m3").unwrap().kind, "revoked");
+    }
+
+    #[test]
+    fn merge_chat_migrates_early_edits_and_nul_search_does_not_fail() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let lid = "123456@lid";
+        let pn = "905551112233@s.whatsapp.net";
+        store.keep_early_edit(lid, "e1", pn, &[1, 2, 3]).unwrap();
+        store.merge_chat(lid, pn).unwrap();
+        assert!(store.take_early_edit(lid, "e1").is_none());
+        assert_eq!(
+            store.take_early_edit(pn, "e1"),
+            Some((pn.to_owned(), vec![1, 2, 3]))
+        );
+
+        // NUL-only 3+ char search must fall back cleanly rather than feeding empty MATCH to FTS5.
+        let hits = store
+            .search("\0\0\0", None, 10, |text, _| text.to_owned())
+            .unwrap();
+        assert!(hits.is_empty());
+    }
+
+    #[test]
+    fn locked_chats_are_excluded_from_global_search_starred_picker_and_storage_unless_unlocked() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let open_chat = "905551112233@s.whatsapp.net";
+        let locked_chat = "905551112244@s.whatsapp.net";
+        store.touch_chat(open_chat, Some("Open"), 10, 0).unwrap();
+        store
+            .touch_chat(locked_chat, Some("Secret"), 20, 0)
+            .unwrap();
+        store.set_locked(locked_chat, true).unwrap();
+
+        let add = |chat: &str, id: &str, kind: &str, text: &str, path: &str, media: Vec<u8>| {
+            store
+                .add_message(&Message {
+                    id: id.into(),
+                    chat: chat.into(),
+                    ts: 100,
+                    kind: kind.into(),
+                    text: text.into(),
+                    media_path: path.into(),
+                    media,
+                    starred: kind == "text",
+                    ..Message::default()
+                })
+                .unwrap();
+        };
+        add(
+            open_chat,
+            "o-txt",
+            "text",
+            "secret keyword",
+            "/tmp/o.txt",
+            Vec::new(),
+        );
+        add(
+            locked_chat,
+            "l-txt",
+            "text",
+            "secret keyword",
+            "/tmp/l.txt",
+            Vec::new(),
+        );
+        add(
+            open_chat,
+            "o-doc",
+            "document",
+            "plan",
+            "/tmp/o.pdf",
+            Vec::new(),
+        );
+        add(
+            locked_chat,
+            "l-doc",
+            "document",
+            "plan",
+            "/tmp/l.pdf",
+            Vec::new(),
+        );
+        add(open_chat, "o-aud", "audio", "", "/tmp/o.ogg", Vec::new());
+        add(locked_chat, "l-aud", "audio", "", "/tmp/l.ogg", Vec::new());
+        add(open_chat, "o-stk", "sticker", "", "", vec![1]);
+        add(locked_chat, "l-stk", "sticker", "", "", vec![2]);
+
+        let raw = |text: &str, _: &[String]| text.to_owned();
+        // Cross-chat FTS search excludes locked chat when locked=false, includes when locked=true.
+        let closed_hits = store
+            .search_filtered("secret", None, SearchFilter::default(), 10, raw)
+            .unwrap();
+        assert_eq!(closed_hits.len(), 1);
+        assert_eq!(closed_hits[0].1, "o-txt");
+        let open_hits = store
+            .search_filtered(
+                "secret",
+                None,
+                SearchFilter {
+                    locked: true,
+                    ..Default::default()
+                },
+                10,
+                raw,
+            )
+            .unwrap();
+        assert_eq!(open_hits.len(), 2);
+
+        // Short/kind-filtered cross-chat fast path excludes locked chat when locked=false.
+        let doc_hits = store
+            .search_filtered(
+                "",
+                None,
+                SearchFilter {
+                    kind: Some("document"),
+                    ..Default::default()
+                },
+                10,
+                raw,
+            )
+            .unwrap();
+        assert_eq!(doc_hits.len(), 1);
+        assert_eq!(doc_hits[0].1, "o-doc");
+
+        // Voice transcript search excludes locked chat when locked=false.
+        let voices = vec![
+            (open_chat.to_owned(), "o-aud".to_owned()),
+            (locked_chat.to_owned(), "l-aud".to_owned()),
+        ];
+        let voice_hits = store
+            .voice_messages(&voices, None, SearchFilter::default())
+            .unwrap();
+        assert_eq!(voice_hits.len(), 1);
+        assert_eq!(voice_hits[0].1, "o-aud");
+
+        // Global starred excludes locked chat when locked=false, includes when locked=true.
+        assert_eq!(store.starred("", 10, false).unwrap().len(), 1);
+        assert_eq!(store.starred("", 10, true).unwrap().len(), 2);
+
+        // Sticker/GIF picker excludes locked chat when include_locked=false.
+        assert_eq!(
+            store
+                .media_of_kind("sticker", 10, false, false)
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            store
+                .media_of_kind("sticker", 10, false, true)
+                .unwrap()
+                .len(),
+            2
+        );
+
+        // Storage stats and global media cache clear exclude locked chat when locked=false.
+        let entries_closed = store.downloaded_media_entries(false).unwrap();
+        assert!(entries_closed.iter().all(|e| e.chat == open_chat));
+        let entries_open = store.downloaded_media_entries(true).unwrap();
+        assert_eq!(entries_open.len(), 6);
+
+        let cleared = store
+            .clear_media_paths(None, None, false, |p| p.starts_with("/tmp/"))
+            .unwrap();
+        assert!(cleared.iter().all(|p| !p.contains("/l.")));
+        let remaining_locked = store.downloaded_media_entries(true).unwrap();
+        assert!(remaining_locked.iter().all(|e| e.chat == locked_chat));
+        assert_eq!(remaining_locked.len(), 3);
     }
 }

@@ -107,27 +107,37 @@ impl Engine {
         if expired.is_empty() {
             return;
         }
-        remove_files(&self.dir.join("media"), &expired);
-        let mut by_chat: HashMap<String, Vec<String>> = HashMap::new();
-        for (chat, id, _) in expired {
-            by_chat.entry(chat).or_default().push(id);
+        let mut by_chat: HashMap<String, Vec<(String, String)>> = HashMap::new();
+        for (chat, id, path) in expired {
+            by_chat.entry(chat).or_default().push((id, path));
         }
-        for (chat, ids) in &by_chat {
-            if let Err(error) = self.store.remove_messages(chat, ids) {
+        let mut removed_files = Vec::new();
+        for (chat, items) in by_chat {
+            let ids: Vec<String> = items.iter().map(|(id, _)| id.clone()).collect();
+            if let Err(error) = self.store.remove_messages(&chat, &ids) {
                 log::warn!("disappearing messages not removed: {error}");
                 continue;
             }
-            self.emit.emit(&Event::Expired { chat, ids });
+            for (id, path) in items {
+                removed_files.push((chat.clone(), id, path));
+            }
+            self.emit.emit(&Event::Expired {
+                chat: &chat,
+                ids: &ids,
+            });
             if self
                 .store
-                .pinned_message(chat)
+                .pinned_message(&chat)
                 .is_some_and(|pinned| ids.contains(&pinned))
             {
-                let _ = self.store.set_pinned_message(chat, "", 0);
-                self.emit_pinned_message(chat);
+                let _ = self.store.set_pinned_message(&chat, "", 0);
+                self.emit_pinned_message(&chat);
             }
         }
-        self.chats_changed();
+        if !removed_files.is_empty() {
+            self.files_gone(removed_files);
+            self.chats_changed();
+        }
     }
 
     /// The files of messages that are deleted now (each with its chat, id and
@@ -638,5 +648,88 @@ mod tests {
         // The photo itself is sent again unchanged.
         assert_eq!(image.url.as_deref(), Some("https://mmg.whatsapp.net/x"));
         assert!(edited_content(&original("sticker", None), "x", Vec::new()).is_none());
+    }
+
+    #[test]
+    fn sweep_expired_keeps_shared_media_and_deletes_unreferenced_files() {
+        let dir = std::env::temp_dir().join(format!("winzap-sweep-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let media = dir.join("media");
+        std::fs::create_dir_all(&media).unwrap();
+        let shared = media.join("shared.jpg");
+        let solo = media.join("solo.jpg");
+        std::fs::write(&shared, b"shared").unwrap();
+        std::fs::write(&solo, b"solo").unwrap();
+
+        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        let (inputs, _) = mpsc::unbounded_channel();
+        let (urgent, _) = mpsc::unbounded_channel();
+        let key = crate::vault::DbKey::for_tests(9);
+        let mut engine = Engine::new(
+            dir.clone(),
+            key,
+            store,
+            Emitter::new(|_| {}),
+            inputs,
+            urgent,
+        );
+        let chat = "905551112233@s.whatsapp.net";
+        let other = "905551112244@s.whatsapp.net";
+
+        // Expired message sharing a media file with a non-expired forwarded copy.
+        engine
+            .store
+            .add_message(&Message {
+                id: "exp-shared".into(),
+                chat: chat.into(),
+                ts: 100,
+                kind: "image".into(),
+                media_path: shared.to_string_lossy().into_owned(),
+                expires_at: 1,
+                kept: true,
+                ..Message::default()
+            })
+            .unwrap();
+        engine
+            .store
+            .add_message(&Message {
+                id: "kept-copy".into(),
+                chat: other.into(),
+                ts: 200,
+                kind: "image".into(),
+                media_path: shared.to_string_lossy().into_owned(),
+                ..Message::default()
+            })
+            .unwrap();
+        // Expired message with an unreferenced file.
+        engine
+            .store
+            .add_message(&Message {
+                id: "exp-solo".into(),
+                chat: chat.into(),
+                ts: 100,
+                kind: "image".into(),
+                media_path: solo.to_string_lossy().into_owned(),
+                expires_at: 1,
+                kept: true,
+                ..Message::default()
+            })
+            .unwrap();
+        engine.store.set_kept(chat, "exp-shared", false).unwrap();
+        engine.store.set_kept(chat, "exp-solo", false).unwrap();
+        assert!(engine.store.message(chat, "exp-shared").is_some());
+        assert!(engine.store.message(chat, "exp-solo").is_some());
+
+        engine.sweep_expired();
+
+        assert!(engine.store.message(chat, "exp-shared").is_none());
+        assert!(engine.store.message(chat, "exp-solo").is_none());
+        assert!(engine.store.message(other, "kept-copy").is_some());
+        assert!(shared.exists(), "shared media file must not be deleted");
+        assert!(
+            !solo.exists(),
+            "unreferenced expired file should be deleted"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

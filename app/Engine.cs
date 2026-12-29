@@ -259,7 +259,7 @@ internal static unsafe class Engine
 
     /// <summary>Starred messages from <paramref name="chat"/> (every chat when
     /// empty), as a "starred_messages" event.</summary>
-    public static void GetStarred(string chat) => Send(new JsonObject { ["cmd"] = "get_starred", ["chat"] = chat });
+    public static void GetStarred(string chat, bool locked = false) => Send(new JsonObject { ["cmd"] = "get_starred", ["chat"] = chat, ["locked"] = locked });
 
     /// <summary>A message's thread: answered with a "thread" event.</summary>
     public static void GetThread(string chat, string id) => Send(new JsonObject { ["cmd"] = "get_thread", ["chat"] = chat, ["id"] = id });
@@ -308,7 +308,8 @@ internal static unsafe class Engine
         string? kind = null,
         string? sender = null,
         long? fromTs = null,
-        long? toTs = null)
+        long? toTs = null,
+        bool locked = false)
     {
         var obj = new JsonObject
         {
@@ -319,6 +320,7 @@ internal static unsafe class Engine
             ["people"] = List(people),
             ["spoken"] = new JsonArray(VoiceTranscriber.Find(query, chat)
                 .Select(voice => (JsonNode)new JsonArray(voice.Chat, voice.Id)).ToArray()),
+            ["locked"] = locked,
         };
         if (!string.IsNullOrEmpty(kind)) obj["kind"] = kind;
         if (!string.IsNullOrEmpty(sender)) obj["sender"] = sender;
@@ -584,14 +586,14 @@ internal static unsafe class Engine
     public static void GetMessageInfo(string chat, string id) => Send(new JsonObject { ["cmd"] = "get_message_info", ["chat"] = chat, ["id"] = id });
 
     /// <summary>Computes database and per-chat cached media usage: a "storage_stats" event.</summary>
-    public static void GetStorageStats() => Send(new JsonObject { ["cmd"] = "get_storage_stats" });
+    public static void GetStorageStats(bool locked = false) => Send(new JsonObject { ["cmd"] = "get_storage_stats", ["locked"] = locked });
 
     /// <summary>Removes downloaded media files on disk (for one chat or all, optionally older than N days)
     /// while keeping message records intact.</summary>
     /// <param name="id">One message's file alone.</param>
-    public static void ClearMediaCache(string? chat = null, uint? olderThanDays = null, string? id = null)
+    public static void ClearMediaCache(string? chat = null, uint? olderThanDays = null, string? id = null, bool locked = false)
     {
-        var obj = new JsonObject { ["cmd"] = "clear_media_cache" };
+        var obj = new JsonObject { ["cmd"] = "clear_media_cache", ["locked"] = locked };
         if (chat is not null)
         {
             obj["chat"] = chat;
@@ -608,7 +610,7 @@ internal static unsafe class Engine
     }
 
     /// <summary>Checkpoints WAL and compacts SQLite archive database (VACUUM).</summary>
-    public static void VacuumDatabase() => Send(new JsonObject { ["cmd"] = "vacuum_database" });
+    public static void VacuumDatabase(bool locked = false) => Send(new JsonObject { ["cmd"] = "vacuum_database", ["locked"] = locked });
 
     /// <summary>Exports a password-protected portable `.wzbak` archive backup: emits "backup_result".</summary>
     public static void ExportBackup(string path, string password) => Send(new JsonObject

@@ -543,7 +543,12 @@ impl Engine {
         }
         let rows = self
             .store
-            .media_of_kind(if stickers { "sticker" } else { "gif" }, 3000, !stickers)
+            .media_of_kind(
+                if stickers { "sticker" } else { "gif" },
+                3000,
+                !stickers,
+                false,
+            )
             .unwrap_or_default();
         let favorites = if stickers {
             self.store.favorite_stickers()
