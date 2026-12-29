@@ -184,18 +184,7 @@ public sealed partial class MainWindow
                     args.DragUIOverride.Caption = Strings.T("Add another file");
                 }
             };
-            _view.Drop += async (_, args) =>
-            {
-                DragOperationDeferral deferral = args.GetDeferral();
-                try
-                {
-                    await _window.TakeAsync(args.DataView);
-                }
-                finally
-                {
-                    deferral.Complete();
-                }
-            };
+            _view.Drop += async (_, args) => await _window.TakeDropAsync(args);
         }
 
         private Button Step(string icon, string tip, HorizontalAlignment side, int by)

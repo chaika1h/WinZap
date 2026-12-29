@@ -137,15 +137,7 @@ public sealed partial class MainWindow
         ConversationView.Drop += async (_, args) =>
         {
             dropOverlay.Visibility = Visibility.Collapsed;
-            DragOperationDeferral deferral = args.GetDeferral();
-            try
-            {
-                await TakeAsync(args.DataView);
-            }
-            finally
-            {
-                deferral.Complete();
-            }
+            await TakeDropAsync(args);
         };
     }
 
@@ -182,11 +174,32 @@ public sealed partial class MainWindow
         return await picker.PickMultipleFilesAsync();
     }
 
-    /// <summary>A pasted or dropped picture or files.</summary>
+    /// <summary>Files dropped. Where they were dragged from (Explorer) waits
+    /// until the drop is over: that is once they are read, not when the send
+    /// preview they open is closed.</summary>
+    private async Task TakeDropAsync(DragEventArgs args)
+    {
+        DragOperationDeferral? drop = args.GetDeferral();
+        void Read()
+        {
+            drop?.Complete();
+            drop = null;
+        }
+        try
+        {
+            await TakeAsync(args.DataView, Read);
+        }
+        finally
+        {
+            Read();
+        }
+    }
+
     /// <summary>A paste or drop: its files or picture in the send preview,
     /// or, with the preview open, added to it (as its "+" does), not a new
     /// preview in its place.</summary>
-    private async Task TakeAsync(DataPackageView data)
+    /// <param name="read">Told once nothing more is needed of the data.</param>
+    private async Task TakeAsync(DataPackageView data, Action? read = null)
     {
         if (_open is not ChatItem chat)
         {
@@ -194,7 +207,7 @@ public sealed partial class MainWindow
         }
         try
         {
-            (List<MediaDraft> drafts, bool? asPhotos) = await DraftsFromAsync(data);
+            (List<MediaDraft> drafts, bool? asPhotos) = await DraftsFromAsync(data, read);
             if (drafts.Count == 0 || !StillIn(chat, drafts))
             {
                 return;
@@ -223,12 +236,13 @@ public sealed partial class MainWindow
 
     /// <summary>What a paste or drop holds, as drafts for the send preview:
     /// its files, or a picture (a screenshot, an image copied).</summary>
-    private async Task<(List<MediaDraft> Drafts, bool? AsPhotos)> DraftsFromAsync(DataPackageView data)
+    private async Task<(List<MediaDraft> Drafts, bool? AsPhotos)> DraftsFromAsync(DataPackageView data, Action? read)
     {
         var drafts = new List<MediaDraft>();
         if (data.Contains(StandardDataFormats.StorageItems))
         {
             IReadOnlyList<IStorageItem> items = await data.GetStorageItemsAsync();
+            read?.Invoke();
             foreach (StorageFile file in items.OfType<StorageFile>())
             {
                 if (await PrepareDraftAsync(file, null) is MediaDraft draft)
@@ -249,6 +263,7 @@ public sealed partial class MainWindow
             {
                 await RandomAccessStream.CopyAsync(stream, rawOut);
             }
+            read?.Invoke();
             PreparedPhoto? photo;
             using (IRandomAccessStream readBack = await rawFile.OpenReadAsync())
             {
