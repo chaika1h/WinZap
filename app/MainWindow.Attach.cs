@@ -137,18 +137,26 @@ public sealed partial class MainWindow
         ConversationView.Drop += async (_, args) =>
         {
             dropOverlay.Visibility = Visibility.Collapsed;
-            await TakeAsync(args.DataView);
+            DragOperationDeferral deferral = args.GetDeferral();
+            try
+            {
+                await TakeAsync(args.DataView);
+            }
+            finally
+            {
+                deferral.Complete();
+            }
         };
     }
 
     private async Task PickAsync(bool photos)
     {
-        if (_open is null)
+        if (_open is not ChatItem target)
         {
             return;
         }
         IReadOnlyList<StorageFile> files = await PickFilesForAttachAsync(photos);
-        if (files.Count > 0)
+        if (files.Count > 0 && _open == target && !_locked)
         {
             await SendFilesAsync(files, asPhotos: photos);
         }

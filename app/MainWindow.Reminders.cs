@@ -162,7 +162,7 @@ public sealed partial class MainWindow
         ReminderItem? existing = _settings.Reminders.FirstOrDefault(r => r.ChatId == about.ChatId && r.MessageId == about.MessageId);
         SendDialog? dialog = null;
         WhenPick when = null!;
-        DateTime? taken = null;
+        DateTimeOffset? taken = null;
         bool drop = false;
         when = new WhenPick(existing is null ? DateTime.Now.AddHours(1) : Format.Local(existing.DueAtUnix), at =>
         {
@@ -231,9 +231,9 @@ public sealed partial class MainWindow
             });
             return;
         }
-        DateTime at = taken ?? when.At;
+        DateTime at = taken is DateTimeOffset exact ? exact.LocalDateTime : when.At;
         about.Id = Guid.NewGuid().ToString("N");
-        about.DueAtUnix = EventMaker.Seconds(at);
+        about.DueAtUnix = taken is DateTimeOffset exactUnix ? exactUnix.ToUnixTimeSeconds() : EventMaker.Seconds(when.At);
         _settings.Reminders.Add(about);
         RemindersChanged();
         Toast(Strings.F($"Reminder set for {at:g}"), ToastKind.Success);

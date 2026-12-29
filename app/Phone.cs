@@ -85,7 +85,7 @@ internal static partial class Phone
             {
                 return null;
             }
-            return $"{number.CountryCode}{number.NationalNumber}";
+            return $"{number.CountryCode}{Util.GetNationalSignificantNumber(number)}";
         }
         catch (NumberParseException)
         {
@@ -147,6 +147,13 @@ internal static partial class Phone
     public static (Land Land, string? Digits) Taken(string typed, Land land)
     {
         string text = typed.Trim();
+        // A single leading "0" may be the start of an international "00…" prefix:
+        // leave it untouched until the next digit arrives.
+        if (text == "0")
+        {
+            return (land, null);
+        }
+        bool international = text.StartsWith('+') || text.StartsWith("00", StringComparison.Ordinal);
         if (text.StartsWith("00", StringComparison.Ordinal))
         {
             text = "+" + text[2..];
@@ -173,9 +180,20 @@ internal static partial class Phone
             land = LandOf(region) ?? land;
             digits = digits[length..];
         }
-        if (digits.StartsWith('0') && Util.GetNddPrefixForRegion(land.Region, true) == "0")
+        if (Util.GetNddPrefixForRegion(land.Region, true) is { Length: > 0 } ndd
+            && digits.StartsWith(ndd, StringComparison.Ordinal))
         {
-            digits = digits[1..];
+            if (ndd == "0")
+            {
+                digits = digits[1..];
+            }
+            else if (!international && digits.Length >= 11)
+            {
+                // Regions with non-zero trunk prefixes (e.g. "8" in RU/KZ/BY) can also
+                // have local area codes starting with that digit, so only strip when a
+                // full national number with prefix is entered without a country code.
+                digits = digits[ndd.Length..];
+            }
         }
         return (land, digits);
 

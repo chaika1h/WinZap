@@ -38,6 +38,9 @@ internal sealed partial class CallWindow : Window
     /// button's) and its green for what goes, the same in light and dark.</summary>
     private static readonly Windows.UI.Color Red = ColorHelper.FromArgb(0xFF, 0xC4, 0x2B, 0x1C);
     private static readonly Windows.UI.Color Green = ColorHelper.FromArgb(0xFF, 0x10, 0x7C, 0x10);
+    private static readonly SolidColorBrush AdmitBrush = Theme.Paired(
+        ColorHelper.FromArgb(0xFF, 0x10, 0x7C, 0x10), ColorHelper.FromArgb(0xFF, 0x6C, 0xCB, 0x5F));
+    private bool _closed;
 
     /// <summary>Window sizes (layout points): full call, incoming ring, compact mini-bar.</summary>
     private const int CallWidth = 860;
@@ -512,6 +515,7 @@ internal sealed partial class CallWindow : Window
         SetState(incoming ? "incoming" : "calling", 0, false);
         Closed += (_, _) =>
         {
+            _closed = true;
             Veil.Take(_root);
             _ticker.Stop();
             _noticeTimer?.Stop();
@@ -662,7 +666,7 @@ internal sealed partial class CallWindow : Window
 
     public void SetPicture(ImageSource? picture)
     {
-        if (picture is not null)
+        if (picture is not null && !Ended)
         {
             Faces.Fill(_picture, picture);
             Faces.Fill(_compactPicture, picture);
@@ -672,7 +676,7 @@ internal sealed partial class CallWindow : Window
 
     public void SetTheme(ElementTheme theme)
     {
-        if (theme == _theme || Ended)
+        if (theme == _theme || _closed)
         {
             return;
         }
@@ -1046,7 +1050,7 @@ internal sealed partial class CallWindow : Window
                 });
                 if (_waitingIsAdmin)
                 {
-                    Button admit = InfoPieces.Quiet(FluentIcons.Make(FluentIcons.Tick, 18, new SolidColorBrush(Green)), 32, Strings.T("Admit"), () => AdmitPressed?.Invoke(person.Jid));
+                    Button admit = InfoPieces.Quiet(FluentIcons.Make(FluentIcons.Tick, 18, AdmitBrush), 32, Strings.T("Admit"), () => AdmitPressed?.Invoke(person.Jid));
                     admit.Width = 32;
                     Grid.SetColumn(admit, 1);
                     row.Children.Add(admit);

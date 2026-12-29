@@ -123,13 +123,14 @@ public sealed partial class MainWindow
         _groupCallAsked = group;
         _groupCallPick = pick;
         _groupCallVideo = video;
+        int turn = ++_groupCallTurn;
         Engine.MentionMembers(group);
         // The members never came (the group's details couldn't be read): said.
         var wait = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
         wait.Tick += (_, _) =>
         {
             wait.Stop();
-            if (_groupCallAsked == group)
+            if (turn == _groupCallTurn && _groupCallAsked == group)
             {
                 _groupCallAsked = null;
                 Toast(Strings.T("Couldn't connect the call"), ToastKind.Error);
@@ -137,6 +138,8 @@ public sealed partial class MainWindow
         };
         wait.Start();
     }
+
+    private int _groupCallTurn;
 
     /// <summary>A group's members came (the "@" list's event): the call
     /// waiting for them goes on. False when none was waiting.</summary>
@@ -443,10 +446,14 @@ public sealed partial class MainWindow
         {
             return;
         }
-        // Nor is another call of theirs, that rang without a window, the end of
-        // the one we made them: that went on with none, the microphone on.
-        if (state == "ended" && id.Length > 0 && id != window.Id
-            && (window.Id.Length > 0 || !json.GetProperty("from_me").GetBoolean()))
+        // Nor is another call of theirs, that rang without a window, for the
+        // one we already have: never let a mismatched id overwrite our call.
+        if (id.Length > 0 && window.Id.Length > 0 && id != window.Id)
+        {
+            return;
+        }
+        if (id.Length > 0 && window.Id.Length == 0
+            && !json.GetProperty("from_me").GetBoolean())
         {
             return;
         }

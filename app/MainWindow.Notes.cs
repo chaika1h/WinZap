@@ -344,6 +344,13 @@ public sealed partial class MainWindow
             _noteImage = null;
             if (_noteDevice is not null && _noteDevice.IsDeviceLost(error.HResult))
             {
+                try
+                {
+                    _noteDevice.RaiseDeviceLost();
+                }
+                catch (Exception)
+                {
+                }
                 _noteDevice = null;
             }
         }

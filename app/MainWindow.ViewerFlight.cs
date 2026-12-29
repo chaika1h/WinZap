@@ -408,6 +408,11 @@ public sealed partial class MainWindow
     /// picture, or fades a little smaller where it is; then <paramref name="gone"/>.</summary>
     private void FlyOut((ImageSource Picture, Rect Place)? leaving, (Rect Photo, Rect Seen)? small, ViewerItem closing, Action gone)
     {
+        Motion.Cancel(_viewerFrame);
+        Motion.Cancel(_videoStack);
+        // Unseen, but there: a view that isn't can't be told to be whole again,
+        // and the next photo would open zoomed in.
+        _viewerGlide.Set(ZoomSpot.Whole);
         if (!Motion.Enabled)
         {
             gone();
@@ -422,10 +427,7 @@ public sealed partial class MainWindow
         {
             Motion.Fade(part, 0, Motion.Fast, Motion.EasyEase);
         }
-        // Unseen, but there: a view that isn't can't be told to be whole again,
-        // and the next photo would open zoomed in.
         _viewerFrame.Opacity = 0;
-        _viewerGlide.Set(ZoomSpot.Whole);
         if (small is not { } to)
         {
             SendGhost(last, Shrunk(last.Place, 0.9), 0, Motion.Normal, gone);

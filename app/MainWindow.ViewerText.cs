@@ -109,7 +109,7 @@ public sealed partial class MainWindow
             Toast(Strings.T("No Windows OCR language pack installed"), ToastKind.Error);
             return;
         }
-        ZoomViewerAt(ViewerMiddle, 1);
+        ZoomViewerAt(ViewerMiddle, 1, glide: false);
         _ocrBusy = true;
         _viewerReading = true;
         int turn = ++_viewerTextTurn;
@@ -148,7 +148,10 @@ public sealed partial class MainWindow
         }
         finally
         {
-            _ocrBusy = false;
+            if (turn == _viewerTextTurn)
+            {
+                _ocrBusy = false;
+            }
         }
     }
 
@@ -162,6 +165,7 @@ public sealed partial class MainWindow
             return;
         }
         _viewerTextTurn++;
+        _ocrBusy = false;
         _viewerReading = false;
         _viewerTextShown = false;
         _viewerText = "";

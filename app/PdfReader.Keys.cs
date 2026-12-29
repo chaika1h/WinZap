@@ -63,7 +63,8 @@ internal sealed partial class PdfReader
             case VirtualKey.Space when !control && args.OriginalSource is ScrollViewer:
                 GlidePdf(0, shift ? -page : page);
                 break;
-            case VirtualKey.Right or VirtualKey.Left when !typing && !control && !shift && _pdfScroll.ScrollableWidth > 0:
+            case VirtualKey.Right or VirtualKey.Left when !typing && !control && !shift
+                && _pdfScroll.ScrollableWidth > 0 && (args.OriginalSource is not Control || args.OriginalSource is ScrollViewer):
                 GlidePdf(args.Key == VirtualKey.Right ? PdfKeyStep : -PdfKeyStep, 0);
                 break;
             // At once: the pages between would only flash by.

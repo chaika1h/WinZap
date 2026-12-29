@@ -60,6 +60,10 @@ public sealed partial class MainWindow
         // Drawn at the pixels it ends up on, not drawn small and stretched.
         double screen = _scaleHost.XamlRoot?.RasterizationScale ?? 1;
         MessageItem.PixelsPerPoint = screen * _scale;
+        if (_viewerOpen)
+        {
+            MeasureFilm();
+        }
         try
         {
             Root.RasterizationScale = screen * _scale;

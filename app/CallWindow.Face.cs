@@ -302,12 +302,15 @@ internal sealed partial class CallWindow
 
     // --- the light ------------------------------------------------------------------
 
+    private int _lightTurn;
+
     /// <summary>The light takes the colour of the photo in this file; without
     /// one, the person's own.</summary>
     public async void SetLight(string path)
     {
+        int turn = ++_lightTurn;
         Color? tone = path.Length > 0 && File.Exists(path) ? await InfoGlow.Tone(path) : null;
-        if (!Ended)
+        if (!Ended && turn == _lightTurn)
         {
             ShowLight(tone ?? Faces.Glow(Peer));
         }

@@ -537,6 +537,7 @@ public sealed partial class MainWindow : Window
             {
                 string failedChat = json.GetProperty("chat").GetString() ?? "";
                 string failedId = json.GetProperty("id").GetString() ?? "";
+                GifPlayer.ForgetAsked(failedChat, failedId);
                 // A picture keeps its preview and says why; files and the viewer say so.
                 MediaFailed(failedChat, failedId,
                     json.TryGetProperty("why", out JsonElement why) ? why.GetString() ?? "offline" : "offline");
@@ -682,6 +683,7 @@ public sealed partial class MainWindow : Window
                 ClearDetailsCache();
                 ClearStripCache();
                 ReleasePictures();
+                GifPlayer.ForgetAsked();
                 MessageItem.ClearVerifiedFileCache();
                 ClearAutoTranscribeOnLogout();
                 _transcribing.Clear();
@@ -911,6 +913,8 @@ public sealed partial class MainWindow : Window
         HideDetails();
         DropStickerCard();
         // From a notification, say: the chat is what is to be seen.
+        CloseViewer();
+        _pdfReader?.Close();
         CloseMediaWindow();
         // The chat being left stays in memory, to come back to at once.
         KeepChat();

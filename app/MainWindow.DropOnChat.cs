@@ -44,19 +44,31 @@ public sealed partial class MainWindow
         ChatList.DragLeave += (_, _) => LeaveDropRow();
         ChatList.Drop += async (_, args) =>
         {
-            ChatItem? chat = _dropRow is null ? null : ChatList.ItemFromContainer(_dropRow) as ChatItem;
-            LeaveDropRow();
-            if (chat is null)
+            DragOperationDeferral deferral = args.GetDeferral();
+            try
             {
-                return;
+                ChatItem? chat = _dropRow is null ? null : ChatList.ItemFromContainer(_dropRow) as ChatItem;
+                LeaveDropRow();
+                if (chat is null || _locked)
+                {
+                    return;
+                }
+                if (chat != _open)
+                {
+                    OpenChatById(chat.Id, chat.Name);
+                    if (_open != chat)
+                    {
+                        OpenConversation(chat);
+                    }
+                }
+                if (_open == chat)
+                {
+                    await TakeAsync(args.DataView);
+                }
             }
-            if (chat != _open)
+            finally
             {
-                OpenChatById(chat.Id, chat.Name);
-            }
-            if (_open == chat)
-            {
-                await TakeAsync(args.DataView);
+                deferral.Complete();
             }
         };
     }

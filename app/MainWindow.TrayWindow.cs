@@ -640,6 +640,7 @@ public sealed partial class MainWindow
     {
         LeaveDraft();
         _quitting = true;
+        WindowContext.Failed = null;
         // The camera, the microphone or a sound it has going.
         LeaveSettings();
         DropRecordings();

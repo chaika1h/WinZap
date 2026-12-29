@@ -425,6 +425,8 @@ public sealed partial class MainWindow
     /// there to go to.</summary>
     private bool ViewerCanGoTo(ViewerItem item) => item.Id.Length > 0 && (_open?.Id == item.Chat || MediaWindowOpen);
 
+    private int _viewerSaveTickTurn;
+
     /// <summary>Saved: a tick on the button for a moment.</summary>
     private async void TickViewerSave()
     {
@@ -432,9 +434,14 @@ public sealed partial class MainWindow
         {
             return;
         }
+        int turn = ++_viewerSaveTickTurn;
         Motion.Glyph(sign, FluentIcons.Tick);
         sign.Foreground = Theme.Brush("AccentTextFillColorPrimaryBrush");
         await Task.Delay(1500);
+        if (turn != _viewerSaveTickTurn)
+        {
+            return;
+        }
         sign.ClearValue(IconElement.ForegroundProperty);
         Motion.Glyph(sign, FluentIcons.Download);
     }

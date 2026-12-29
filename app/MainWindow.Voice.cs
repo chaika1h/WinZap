@@ -1195,6 +1195,10 @@ public sealed partial class MainWindow
             {
                 StopRecordPreview();
                 await StartCaptureSegmentAsync();
+                if (!_recordingActive)
+                {
+                    return;
+                }
                 if (_recordPausedAt is DateTime pausedAt)
                 {
                     _recordPausedFor += DateTime.UtcNow - pausedAt;

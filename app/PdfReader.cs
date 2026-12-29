@@ -570,6 +570,10 @@ internal sealed partial class PdfReader(IPdfHost host)
             return;
         }
         StopPdfGlide();
+        if (hidden)
+        {
+            EndPdfDrag();
+        }
         Motion.Cancel(_pdfViewer);
         _pdfViewer.Opacity = hidden ? 0 : 1;
         _pdfViewer.IsHitTestVisible = !hidden;
@@ -764,6 +768,7 @@ internal sealed partial class PdfReader(IPdfHost host)
         _pdfRedraw?.Stop();
         _pdfEdgeScroll?.Stop();
         _pdfSearchDelay?.Stop();
+        EndPdfDrag();
         StopPdfGlide();
         Grid viewer = _pdfViewer;
         viewer.IsHitTestVisible = false;

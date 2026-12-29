@@ -19,10 +19,10 @@ internal sealed class WhenPick
     /// window goes.</summary>
     private const int TickedMs = 280;
 
-    private readonly Action<DateTime> _taken;
+    private readonly Action<DateTimeOffset> _taken;
     private readonly Action _changed;
     private readonly StackPanel _rows = new() { XYFocusKeyboardNavigation = XYFocusKeyboardNavigationMode.Enabled };
-    private readonly List<(TextBlock Hour, Func<DateTime> At)> _usual = new();
+    private readonly List<(TextBlock Hour, Func<DateTimeOffset> At)> _usual = new();
     private readonly List<Button> _buttons = new();
     private readonly DayPick _day;
     private readonly HourPick _hour;
@@ -47,14 +47,18 @@ internal sealed class WhenPick
     /// <param name="from">What one's own is at to begin with.</param>
     /// <param name="taken">One of the usual times was.</param>
     /// <param name="changed">Told when one's own is asked for, or is another.</param>
-    public WhenPick(DateTime from, Action<DateTime> taken, Action changed)
+    public WhenPick(DateTime from, Action<DateTimeOffset> taken, Action changed)
     {
         _taken = taken;
         _changed = changed;
-        Usual(FluentIcons.Clock, Strings.T("In 15 minutes"), () => DateTime.Now.AddMinutes(15));
-        Usual(FluentIcons.Clock, Strings.T("In 1 hour"), () => DateTime.Now.AddHours(1));
-        Usual(FluentIcons.Clock, Strings.T("In 3 hours"), () => DateTime.Now.AddHours(3));
-        Usual(FluentIcons.Sunrise, Strings.T("Tomorrow morning"), () => DateTime.Today.AddDays(1).AddHours(9));
+        Usual(FluentIcons.Clock, Strings.T("In 15 minutes"), () => DateTimeOffset.Now.AddMinutes(15));
+        Usual(FluentIcons.Clock, Strings.T("In 1 hour"), () => DateTimeOffset.Now.AddHours(1));
+        Usual(FluentIcons.Clock, Strings.T("In 3 hours"), () => DateTimeOffset.Now.AddHours(3));
+        Usual(FluentIcons.Sunrise, Strings.T("Tomorrow morning"), () =>
+        {
+            DateTime morning = DateTime.Today.AddDays(1).AddHours(9);
+            return new DateTimeOffset(morning, TimeZoneInfo.Local.GetUtcOffset(morning));
+        });
         FrameworkElement chevron = FluentIcons.MakeSmall(FluentIcons.Small.ChevronDown, 13, Theme.Brush("TextFillColorSecondaryBrush"));
         chevron.RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5);
         chevron.RenderTransform = _turn;
@@ -114,9 +118,9 @@ internal sealed class WhenPick
 
     private void ShowHours()
     {
-        foreach ((TextBlock hour, Func<DateTime> at) in _usual)
+        foreach ((TextBlock hour, Func<DateTimeOffset> at) in _usual)
         {
-            string now = at().ToString("t");
+            string now = at().LocalDateTime.ToString("t");
             if (hour.Text != now)
             {
                 hour.Text = now;
@@ -124,7 +128,7 @@ internal sealed class WhenPick
         }
     }
 
-    private void Usual(string icon, string name, Func<DateTime> at)
+    private void Usual(string icon, string name, Func<DateTimeOffset> at)
     {
         TextBlock hour = InfoPieces.Words("", 13.5, second: true);
         hour.HorizontalAlignment = HorizontalAlignment.Right;
@@ -152,9 +156,9 @@ internal sealed class WhenPick
         return lit;
     }
 
-    private async Task TakeAsync(DateTime at, TextBlock hour, FrameworkElement tick, Border lit)
+    private async Task TakeAsync(DateTimeOffset at, TextBlock hour, FrameworkElement tick, Border lit)
     {
-        if (_done)
+        if (_done || !_buttons[0].IsEnabled)
         {
             return;
         }
@@ -166,9 +170,13 @@ internal sealed class WhenPick
             tick.Visibility = Visibility.Visible;
             Motion.Draw(tick, 16);
             await Task.Delay(TickedMs);
-            // Closed meanwhile: it isn't wanted after all.
-            if (!View.IsLoaded)
+            // Closed meanwhile, or disallowed while waiting (e.g. text cleared):
+            if (!View.IsLoaded || !_buttons[0].IsEnabled)
             {
+                _done = false;
+                hour.Opacity = 1;
+                lit.Opacity = 0;
+                tick.Visibility = Visibility.Collapsed;
                 return;
             }
         }

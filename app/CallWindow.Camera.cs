@@ -39,8 +39,8 @@ internal sealed partial class CallWindow
     /// <summary>Counts the changes: an opening a later one overtook is given up.</summary>
     private int _cameraTurn;
     /// <summary>The last closing, and the last opening: a camera is one
-    /// app's at a time, ours too.</summary>
-    private Task _cameraClosing = Task.CompletedTask;
+    /// app's at a time, ours too (including across a rapid Call again window).</summary>
+    private static Task _cameraClosing = Task.CompletedTask;
     private Task _cameraOpening = Task.CompletedTask;
     /// <summary>The window's own, for threads that aren't: a window that is
     /// closing no longer gives it.</summary>

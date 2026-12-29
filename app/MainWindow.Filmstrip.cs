@@ -30,7 +30,7 @@ public sealed partial class MainWindow
 
     private double FilmWhole(double length)
     {
-        double scale = Root.XamlRoot?.RasterizationScale ?? 1;
+        double scale = Math.Max(1, MessageItem.PixelsPerPoint);
         return Math.Round(length * scale) / scale;
     }
 
@@ -517,7 +517,10 @@ public sealed partial class MainWindow
         {
             _filmDecoding.Release();
         }
-        if (photo is null)
+        if (photo is null
+            || tile.Index >= _filmTiles.Count
+            || !ReferenceEquals(_filmTiles[tile.Index], tile)
+            || !ReferenceEquals(tile.Picture, image))
         {
             return;
         }

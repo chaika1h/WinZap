@@ -38,6 +38,7 @@ public sealed partial class GifPlayer : DependencyObject
         /// <summary>What it has open: a player let go of keeps the file open
         /// till this is too.</summary>
         public MediaSource? Source;
+        public TypedEventHandler<MediaPlaybackSession, object>? StateHandler;
         /// <summary>Its player goes; false while it stands still.</summary>
         public bool Moves;
         /// <summary>A viewport check is already queued outside layout.</summary>
@@ -226,6 +227,12 @@ public sealed partial class GifPlayer : DependencyObject
     /// <summary>GIFs whose file was asked for, so it is asked once.</summary>
     private static readonly HashSet<(string, string)> Asked = new();
 
+    /// <summary>Forgets every GIF fetch request (on logout).</summary>
+    public static void ForgetAsked() => Asked.Clear();
+
+    /// <summary>Forgets one GIF fetch request (after failure) so it can retry later.</summary>
+    public static void ForgetAsked(string chat, string id) => Asked.Remove((chat, id));
+
     private static void OnMessageChanged(DependencyObject element, DependencyPropertyChangedEventArgs args)
     {
         if (element is not Panel host)
@@ -354,6 +361,17 @@ public sealed partial class GifPlayer : DependencyObject
         {
             var drawn = new GifFrames(path, frames, startPaused: s_paused);
             drawn.Shown += () => DropBadge(host);
+            drawn.Failed += () =>
+            {
+                if (ReferenceEquals(state.Frames, drawn))
+                {
+                    Release(state);
+                    if (host.IsLoaded && GetMessage(host) is MessageItem { IsGif: true } && host.Children.Count == 0)
+                    {
+                        host.Children.Add(Badge());
+                    }
+                }
+            };
             host.Children.Insert(0, frames);
             state.Frames = drawn;
             state.Element = frames;
@@ -380,7 +398,7 @@ public sealed partial class GifPlayer : DependencyObject
             Opacity = 0,
         };
         shown.SetMediaPlayer(player);
-        player.PlaybackSession.PlaybackStateChanged += (session, _) =>
+        TypedEventHandler<MediaPlaybackSession, object> stateHandler = (session, _) =>
         {
             if (session.PlaybackState == MediaPlaybackState.Playing)
             {
@@ -391,6 +409,7 @@ public sealed partial class GifPlayer : DependencyObject
                 });
             }
         };
+        player.PlaybackSession.PlaybackStateChanged += stateHandler;
         MediaSource source;
         try
         {
@@ -399,12 +418,14 @@ public sealed partial class GifPlayer : DependencyObject
         }
         catch (Exception)
         {
+            player.PlaybackSession.PlaybackStateChanged -= stateHandler;
             player.Dispose();
             return;
         }
         host.Children.Insert(0, shown);
         state.Player = player;
         state.Source = source;
+        state.StateHandler = stateHandler;
         state.Element = shown;
         Active.Add(state);
     }
@@ -446,9 +467,21 @@ public sealed partial class GifPlayer : DependencyObject
         {
             MediaPlayer player = state.Player;
             MediaSource? source = state.Source;
+            TypedEventHandler<MediaPlaybackSession, object>? stateHandler = state.StateHandler;
+            if (stateHandler is not null)
+            {
+                try
+                {
+                    player.PlaybackSession.PlaybackStateChanged -= stateHandler;
+                }
+                catch (Exception)
+                {
+                }
+            }
             (state.Element as MediaPlayerElement)?.SetMediaPlayer(null);
             state.Player = null;
             state.Source = null;
+            state.StateHandler = null;
             _ = Task.Run(() => DisposeFallbackPlayer(player, source));
         }
         state.Element = null;

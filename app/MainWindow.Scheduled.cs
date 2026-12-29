@@ -239,7 +239,7 @@ public sealed partial class MainWindow
         (string typed, List<(string Label, string Id)> names) = existing is null ? (planned.Text, []) : AsTyped(existing);
         SendDialog? dialog = null;
         WhenPick when = null!;
-        DateTime? taken = null;
+        DateTimeOffset? taken = null;
         bool drop = false;
 
         var box = new TextBox { PlaceholderText = Strings.T("Type a message"), Text = typed, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap };
@@ -257,6 +257,10 @@ public sealed partial class MainWindow
 
         when = new WhenPick(existing is null ? DateTime.Now.AddHours(1) : Format.Local(existing.SendAtUnix), at =>
         {
+            if (!Said())
+            {
+                return;
+            }
             taken = at;
             dialog!.Done();
         }, () =>
@@ -354,8 +358,8 @@ public sealed partial class MainWindow
         }
         if (taken is not null || when.Own || existing is null)
         {
-            DateTime at = taken ?? when.At;
-            kept.SendAtUnix = EventMaker.Seconds(at);
+            DateTime at = taken is DateTimeOffset exact ? exact.LocalDateTime : when.At;
+            kept.SendAtUnix = taken is DateTimeOffset exactUnix ? exactUnix.ToUnixTimeSeconds() : EventMaker.Seconds(when.At);
             Toast(Strings.F($"Scheduled for {at:g}"), ToastKind.Success);
         }
         ScheduledChanged();

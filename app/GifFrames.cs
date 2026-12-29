@@ -37,6 +37,9 @@ internal sealed class GifFrames : IDisposable
     /// <summary>Its first frame is on screen (the preview under it can go).</summary>
     public event Action? Shown;
 
+    /// <summary>Starting playback failed off-thread so the host should release this slot.</summary>
+    public event Action? Failed;
+
     /// <summary>Throws when Win2D won't start (the caller plays it another way).</summary>
     public GifFrames(string path, Image view, bool startPaused = false)
     {
@@ -49,6 +52,7 @@ internal sealed class GifFrames : IDisposable
 
     private void StartPlayer(string path)
     {
+        bool failed = false;
         lock (_mediaLock)
         {
             if (_disposed)
@@ -83,7 +87,18 @@ internal sealed class GifFrames : IDisposable
                 _player = null;
                 _source = null;
                 TearDown(player, source, OnFrame);
+                failed = !_disposed;
             }
+        }
+        if (failed)
+        {
+            _queue.TryEnqueue(() =>
+            {
+                if (!_disposed)
+                {
+                    Failed?.Invoke();
+                }
+            });
         }
     }
 
@@ -200,12 +215,20 @@ internal sealed class GifFrames : IDisposable
         catch (Exception error)
         {
             // Release the old surface before retrying; if the graphics device was
-            // lost (sleep/wake, driver reset), grab the fresh shared device.
+            // lost (sleep/wake, driver reset), tell Win2D to discard the dead shared
+            // device before grabbing a fresh one.
             _frame?.Dispose();
             _frame = null;
             _picture = null;
             if (_device.IsDeviceLost(error.HResult))
             {
+                try
+                {
+                    _device.RaiseDeviceLost();
+                }
+                catch (Exception)
+                {
+                }
                 try
                 {
                     _device = CanvasDevice.GetSharedDevice();

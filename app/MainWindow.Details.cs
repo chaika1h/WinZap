@@ -1035,8 +1035,6 @@ public sealed partial class MainWindow
         return holder;
     }
 
-    private static readonly Brush DangerBrush = new SolidColorBrush(Microsoft.UI.ColorHelper.FromArgb(0xFF, 0xE8, 0x4A, 0x5F));
-
     /// <summary>The "common_groups" event: the groups shared with the person
     /// whose info is open.</summary>
     private void CommonGroupsArrived(JsonElement json)

@@ -22,7 +22,13 @@ internal sealed class WindowContext(DispatcherQueue queue) : SynchronizationCont
         catch (Exception error)
         {
             CrashLog.Write("unhandled, awaited", error);
-            Failed?.Invoke(error);
+            try
+            {
+                Failed?.Invoke(error);
+            }
+            catch (Exception)
+            {
+            }
         }
     });
 
