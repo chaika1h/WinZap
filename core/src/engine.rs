@@ -2329,6 +2329,8 @@ struct Engine {
     /// Serializes phone pair-code requests and cancellations (linking.rs).
     link_code_lock: Arc<tokio::sync::Mutex<()>>,
     link_code_gen: Arc<std::sync::atomic::AtomicU64>,
+    /// Monotonic generation for background storage stats scans (settings.rs).
+    storage_scan_gen: Arc<std::sync::atomic::AtomicU64>,
     /// Debounce timestamp for wake/network reconnect nudges.
     last_reconnect_at: Option<Instant>,
     /// True while WhatsApp is actively draining offline messages after reconnect.
@@ -2616,6 +2618,7 @@ impl Engine {
             codes_gone: false,
             link_code_lock: Arc::new(tokio::sync::Mutex::new(())),
             link_code_gen: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            storage_scan_gen: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             last_reconnect_at: None,
             offline_syncing: false,
             conn_op_lock: Arc::new(tokio::sync::Mutex::new(())),
@@ -6022,6 +6025,8 @@ impl Engine {
         self.codes_gone = false;
         self.sealed_copies = 0;
         self.link_code_gen
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        self.storage_scan_gen
             .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
         self.last_reconnect_at = None;
         self.read_sync = ReadSync::default();

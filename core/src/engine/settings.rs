@@ -137,108 +137,39 @@ impl Engine {
     }
 
     pub(super) fn send_storage_stats(&self, freed_bytes: u64, vacuumed: bool, locked: bool) {
-        let db_bytes = db_files_size(&self.dir);
-        let other_bytes = other_cache_size(&self.dir);
         let entries = self
             .store
             .downloaded_media_entries(locked)
             .unwrap_or_default();
-
-        let mut seen_paths = HashSet::new();
-        let mut per_chat: HashMap<String, (u64, u32)> = HashMap::new();
         let mut chat_names: HashMap<String, String> = HashMap::new();
-        let mut largest: Vec<LargeMediaStat> = Vec::new();
-        let mut media_bytes: u64 = 0;
-        let mut total_files: u32 = 0;
-        let resolve_chat = |chat: &str, cache: &mut HashMap<String, String>| -> String {
-            cache
-                .entry(chat.to_owned())
-                .or_insert_with(|| {
-                    if self.is_me(chat) {
-                        "You".to_owned()
-                    } else {
-                        self.store.chat_name(chat)
-                    }
-                })
-                .clone()
-        };
-
-        let stickers_root = std::fs::canonicalize(self.dir.join("stickers")).ok();
-        let stickers_dir = self.dir.join("stickers");
-        let is_inside_stickers = |candidate: &std::path::Path| -> bool {
-            if let Some(ref root) = stickers_root
-                && let Ok(canon) = std::fs::canonicalize(candidate)
-                && canon.starts_with(root)
-            {
-                return true;
-            }
-            candidate.starts_with(&stickers_dir)
-        };
-
-        for entry in entries {
-            let path = std::path::Path::new(&entry.media_path);
-            // Stickers live in the shared stickers/ cache (counted under other_bytes)
-            // and are intentionally kept when clearing chat media cache.
-            if is_inside_stickers(path) {
-                continue;
-            }
-            let Ok(meta) = std::fs::metadata(path) else {
-                continue;
-            };
-            if !meta.is_file() {
-                continue;
-            }
-            let mut size = meta.len();
-            let wav_sibling = path.with_extension("play.wav");
-            if let Ok(wav_meta) = std::fs::metadata(&wav_sibling)
-                && wav_meta.is_file()
-            {
-                size = size.saturating_add(wav_meta.len());
-            }
-            if seen_paths.insert(entry.media_path.clone()) {
-                media_bytes = media_bytes.saturating_add(size);
-                total_files = total_files.saturating_add(1);
-            }
-            let stat = per_chat.entry(entry.chat.clone()).or_insert((0, 0));
-            stat.0 = stat.0.saturating_add(size);
-            stat.1 = stat.1.saturating_add(1);
-
-            let chat_name = resolve_chat(&entry.chat, &mut chat_names);
-            largest.push(LargeMediaStat {
-                chat: entry.chat.clone(),
-                chat_name,
-                id: entry.id,
-                kind: entry.kind,
-                name: entry.file_name,
-                path: entry.media_path,
-                bytes: size,
-                ts: entry.ts,
+        for entry in &entries {
+            chat_names.entry(entry.chat.clone()).or_insert_with(|| {
+                if self.is_me(&entry.chat) {
+                    "You".to_owned()
+                } else {
+                    self.store.chat_name(&entry.chat)
+                }
             });
         }
-
-        let mut chats: Vec<ChatStorageStat> = per_chat
-            .into_iter()
-            .map(|(chat, (bytes, files))| ChatStorageStat {
-                name: resolve_chat(&chat, &mut chat_names),
-                chat,
-                bytes,
-                files,
-            })
-            .collect();
-        chats.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.name.cmp(&b.name)));
-
-        largest.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| b.ts.cmp(&a.ts)));
-        largest.truncate(50);
-
-        self.emit.emit(&Event::StorageStats {
-            db_bytes,
-            media_bytes,
-            other_bytes,
-            total_files,
-            freed_bytes,
-            vacuumed,
-            chats,
-            largest,
+        let dir = self.dir.clone();
+        let emit = self.emit.clone();
+        let scan_gen = self.storage_scan_gen.clone();
+        let turn = scan_gen.fetch_add(1, std::sync::atomic::Ordering::AcqRel) + 1;
+        tokio::task::spawn_blocking(move || {
+            let stats = compute_storage_stats(&dir, entries, &chat_names);
+            if scan_gen.load(std::sync::atomic::Ordering::Acquire) != turn {
+                return;
+            }
+            emit.emit(&Event::StorageStats {
+                db_bytes: stats.db_bytes,
+                media_bytes: stats.media_bytes,
+                other_bytes: stats.other_bytes,
+                total_files: stats.total_files,
+                freed_bytes,
+                vacuumed,
+                chats: stats.chats,
+                largest: stats.largest,
+            });
         });
     }
 
@@ -551,6 +482,112 @@ fn dir_size(path: &std::path::Path) -> u64 {
     total
 }
 
+struct ComputedStorageStats {
+    db_bytes: u64,
+    media_bytes: u64,
+    other_bytes: u64,
+    total_files: u32,
+    chats: Vec<ChatStorageStat>,
+    largest: Vec<LargeMediaStat>,
+}
+
+fn compute_storage_stats(
+    dir: &std::path::Path,
+    entries: Vec<crate::store::StoredMediaEntry>,
+    chat_names: &HashMap<String, String>,
+) -> ComputedStorageStats {
+    let db_bytes = db_files_size(dir);
+    let other_bytes = other_cache_size(dir);
+
+    let mut seen_paths = HashSet::new();
+    let mut per_chat: HashMap<String, (u64, u32)> = HashMap::new();
+    let mut largest: Vec<LargeMediaStat> = Vec::new();
+    let mut media_bytes: u64 = 0;
+    let mut total_files: u32 = 0;
+
+    let stickers_root = std::fs::canonicalize(dir.join("stickers")).ok();
+    let stickers_dir = dir.join("stickers");
+    let is_inside_stickers = |candidate: &std::path::Path| -> bool {
+        if let Some(ref root) = stickers_root
+            && let Ok(canon) = std::fs::canonicalize(candidate)
+            && canon.starts_with(root)
+        {
+            return true;
+        }
+        candidate.starts_with(&stickers_dir)
+    };
+
+    for entry in entries {
+        let path = std::path::Path::new(&entry.media_path);
+        // Stickers live in the shared stickers/ cache (counted under other_bytes)
+        // and are intentionally kept when clearing chat media cache.
+        if is_inside_stickers(path) {
+            continue;
+        }
+        let Ok(meta) = std::fs::metadata(path) else {
+            continue;
+        };
+        if !meta.is_file() {
+            continue;
+        }
+        let mut size = meta.len();
+        let wav_sibling = path.with_extension("play.wav");
+        if let Ok(wav_meta) = std::fs::metadata(&wav_sibling)
+            && wav_meta.is_file()
+        {
+            size = size.saturating_add(wav_meta.len());
+        }
+        if seen_paths.insert(entry.media_path.clone()) {
+            media_bytes = media_bytes.saturating_add(size);
+            total_files = total_files.saturating_add(1);
+        }
+        let stat = per_chat.entry(entry.chat.clone()).or_insert((0, 0));
+        stat.0 = stat.0.saturating_add(size);
+        stat.1 = stat.1.saturating_add(1);
+
+        let chat_name = chat_names
+            .get(&entry.chat)
+            .cloned()
+            .unwrap_or_else(|| entry.chat.clone());
+        largest.push(LargeMediaStat {
+            chat: entry.chat,
+            chat_name,
+            id: entry.id,
+            kind: entry.kind,
+            name: entry.file_name,
+            path: entry.media_path,
+            bytes: size,
+            ts: entry.ts,
+        });
+    }
+
+    let mut chats: Vec<ChatStorageStat> = per_chat
+        .into_iter()
+        .map(|(chat, (bytes, files))| ChatStorageStat {
+            name: chat_names
+                .get(&chat)
+                .cloned()
+                .unwrap_or_else(|| chat.clone()),
+            chat,
+            bytes,
+            files,
+        })
+        .collect();
+    chats.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.name.cmp(&b.name)));
+
+    largest.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| b.ts.cmp(&a.ts)));
+    largest.truncate(50);
+
+    ComputedStorageStats {
+        db_bytes,
+        media_bytes,
+        other_bytes,
+        total_files,
+        chats,
+        largest,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -579,5 +616,72 @@ mod tests {
             person("100000000000002@lid"),
             ("Deniz Aydın".to_owned(), known.to_owned())
         );
+    }
+
+    #[test]
+    fn compute_storage_stats_counts_media_and_play_wav_skipping_stickers() {
+        let dir = std::env::temp_dir().join(format!(
+            "winzap-storage-stats-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let media = dir.join("media");
+        let stickers = dir.join("stickers");
+        std::fs::create_dir_all(&media).unwrap();
+        std::fs::create_dir_all(&stickers).unwrap();
+        std::fs::write(dir.join("archive.db"), vec![0u8; 100]).unwrap();
+        let voice = media.join("v1.ogg");
+        let wav = media.join("v1.play.wav");
+        let sticker = stickers.join("s1.webp");
+        std::fs::write(&voice, vec![0u8; 200]).unwrap();
+        std::fs::write(&wav, vec![0u8; 300]).unwrap();
+        std::fs::write(&sticker, vec![0u8; 400]).unwrap();
+
+        let chat_a = "905551112233@s.whatsapp.net".to_owned();
+        let chat_b = "905551112244@s.whatsapp.net".to_owned();
+        let names = HashMap::from([
+            (chat_a.clone(), "Ada".to_owned()),
+            (chat_b.clone(), "Bora".to_owned()),
+        ]);
+        let entries = vec![
+            crate::store::StoredMediaEntry {
+                chat: chat_a.clone(),
+                id: "m1".to_owned(),
+                kind: "audio".to_owned(),
+                file_name: String::new(),
+                media_path: voice.to_string_lossy().into_owned(),
+                ts: 10,
+            },
+            // Same file referenced by another chat should be counted once globally.
+            crate::store::StoredMediaEntry {
+                chat: chat_b.clone(),
+                id: "m2".to_owned(),
+                kind: "audio".to_owned(),
+                file_name: String::new(),
+                media_path: voice.to_string_lossy().into_owned(),
+                ts: 20,
+            },
+            crate::store::StoredMediaEntry {
+                chat: chat_a.clone(),
+                id: "m3".to_owned(),
+                kind: "sticker".to_owned(),
+                file_name: String::new(),
+                media_path: sticker.to_string_lossy().into_owned(),
+                ts: 30,
+            },
+        ];
+
+        let stats = compute_storage_stats(&dir, entries, &names);
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert_eq!(stats.db_bytes, 100);
+        assert_eq!(stats.other_bytes, 400);
+        assert_eq!(stats.media_bytes, 500);
+        assert_eq!(stats.total_files, 1);
+        assert_eq!(stats.chats.len(), 2);
+        assert_eq!(stats.largest.len(), 2);
+        assert_eq!(stats.largest[0].bytes, 500);
     }
 }
