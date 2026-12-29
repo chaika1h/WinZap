@@ -412,6 +412,7 @@ public sealed partial class MainWindow
             CallsSeen();
         }
         _activePage = page;
+        ShowCallsBadge();
         foreach ((string name, FrameworkElement element) in _pages)
         {
             bool show = name == page;
@@ -625,6 +626,7 @@ public sealed partial class MainWindow
         int archived = _allChats.Count(chat => chat.Archived && !chat.Locked && (chat.Unread > 0 || chat.MarkedUnread));
         SetBadge("chats", chats);
         SetBadge("archived", archived);
+        ShowCallsBadge();
         UpdateTrayStatus(chats);
         Taskbar.SetBadge(WinRT.Interop.WindowNative.GetWindowHandle(this), _locked || _settings.NotificationBadge == "never" ? 0 : chats);
     }

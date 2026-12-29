@@ -170,11 +170,22 @@ public sealed partial class MainWindow
     private (string Key, string Name, int Count)[] CallsTabs() =>
     [
         ("", Strings.T("All"), 0),
-        (MissedTab, Strings.T("Missed"), UnreturnedCalls().Count(theirs => theirs[0].Ts > _settings.CallsSeenAt)),
+        (MissedTab, Strings.T("Missed"), MissedAnew()),
         (GroupsTab, Strings.T("Groups"), 0),
     ];
 
-    private void ShowCallsTabs() => _callsTabs?.Show(CallsTabs(), _callsTab, moreAlways: false);
+    /// <summary>How many called and weren't answered since the calls were
+    /// last looked at.</summary>
+    private int MissedAnew() => UnreturnedCalls().Count(theirs => theirs[0].Ts > _settings.CallsSeenAt);
+
+    private void ShowCallsTabs()
+    {
+        _callsTabs?.Show(CallsTabs(), _callsTab, moreAlways: false);
+        ShowCallsBadge();
+    }
+
+    /// <summary>The same number on the sidebar, until Calls is opened.</summary>
+    private void ShowCallsBadge() => SetBadge("calls", _activePage == "calls" ? 0 : MissedAnew());
 
     private void PickCallsTab(string tab)
     {
