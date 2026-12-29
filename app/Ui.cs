@@ -293,6 +293,24 @@ internal static class Ui
         return false;
     }
 
+    /// <summary>Windows' window for saving makes the file, empty, as soon as it
+    /// has a name: it goes when nothing came to be in it. One that was there
+    /// before has something in it, and stays.</summary>
+    public static void DropEmpty(string path)
+    {
+        try
+        {
+            if (path.Length > 0 && new FileInfo(path) is { Exists: true, Length: 0 } file)
+            {
+                file.Delete();
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // Another program has it open.
+        }
+    }
+
     public static void CopyText(string text)
     {
         var package = new DataPackage();

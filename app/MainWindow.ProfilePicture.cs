@@ -176,6 +176,7 @@ public sealed partial class MainWindow
             }
             catch (Exception error)
             {
+                Ui.DropEmpty(target.Path);
                 Toast(Strings.F($"It couldn't be saved: {error.Message}"), ToastKind.Error);
             }
         }

@@ -197,6 +197,10 @@ pub(crate) fn write_with_rounds(
         });
     if written.is_err() {
         let _ = std::fs::remove_file(&partial);
+        // Windows' window for saving made it, empty, when it was given its name.
+        if std::fs::metadata(to).is_ok_and(|file| file.is_file() && file.len() == 0) {
+            let _ = std::fs::remove_file(to);
+        }
     }
     written
 }
@@ -583,6 +587,27 @@ mod tests {
             place_for(dir.join("WinZap 2026-12-01.wzbak"), &made),
             dir.join("WinZap 2026-12-01 (2).wzbak")
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_backup_that_fails_leaves_no_empty_file() {
+        let (dir, _key, _store) = archive("backup_failed");
+        let to = dir.join("one.wzbak");
+        let fails = || {
+            let other = DbKey::for_tests(99);
+            let archive = dir.join("archive.db");
+            write_with_rounds(&archive, &other, &to, "correct-horse-battery", MIN_ROUNDS)
+                .unwrap_err()
+        };
+        std::fs::write(&to, b"").unwrap();
+        fails();
+        assert!(!to.exists());
+        // One that was there before stays as it was.
+        std::fs::write(&to, b"an older backup").unwrap();
+        fails();
+        assert_eq!(std::fs::read(&to).unwrap(), b"an older backup");
+        assert!(!to.with_extension("wzbak.new").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

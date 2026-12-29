@@ -34,9 +34,14 @@ public sealed partial class MainWindow
         picker.FileTypeChoices.Add(Strings.T("WinZap backup"), new List<string> { ".wzbak" });
         WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
         StorageFile? file = await picker.PickSaveFileAsync();
-        // Windows' window stays open when WinZap locks itself behind it.
-        if (file is null || _locked)
+        if (file is null)
         {
+            return;
+        }
+        // Windows' window stays open when WinZap locks itself behind it.
+        if (_locked)
+        {
+            Ui.DropEmpty(file.Path);
             return;
         }
 
@@ -44,6 +49,7 @@ public sealed partial class MainWindow
             Strings.T("You'll need this password to restore the backup."), confirm: true);
         if (string.IsNullOrEmpty(password))
         {
+            Ui.DropEmpty(file.Path);
             return;
         }
 
