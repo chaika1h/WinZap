@@ -15,7 +15,8 @@ internal sealed record MapSpot(double Latitude, double Longitude, string Name = 
 /// <summary>
 /// Places in what is pasted: coordinates, or a map's link that has them in it
 /// (Google's, Apple's, Yandex's, OpenStreetMap's). A short link has none: it
-/// is followed to the one it stands for.
+/// is followed to the one it stands for. Of a route it is where that ends:
+/// where it starts may be somebody's home.
 /// </summary>
 internal static partial class MapLinks
 {
@@ -41,10 +42,10 @@ internal static partial class MapLinks
     [GeneratedRegex("!3d" + Lat + "!4d" + Lon)]
     private static partial Regex Pin();
 
-    [GeneratedRegex(@"[?&](?:q|query|coordinate|destination|daddr|ll|center|sll)=(?:loc:)?\s*" + Lat + @",[\s+]*" + Lon)]
+    [GeneratedRegex(@"[?&](?:q|query|coordinate|ll|center|sll)=(?:loc:)?\s*" + Lat + @",[\s+]*" + Lon)]
     private static partial Regex Asked();
 
-    [GeneratedRegex(@"/(?:search|place|dir)/" + Lat + @",[\s+]*" + Lon)]
+    [GeneratedRegex(@"/(?:search|place)/" + Lat + @",[\s+]*" + Lon)]
     private static partial Regex InPath();
 
     [GeneratedRegex("mlat=" + Lat + "&mlon=" + Lon)]
@@ -55,6 +56,18 @@ internal static partial class MapLinks
 
     [GeneratedRegex(@"#map=\d+(?:\.\d+)?/" + Lat + "/" + Lon)]
     private static partial Regex Open();
+
+    /// <summary>A route's end, where it is said by itself.</summary>
+    [GeneratedRegex(@"[?&](?:destination|daddr)=([^&#]*)")]
+    private static partial Regex Destination();
+
+    /// <summary>OpenStreetMap's routes, and Yandex's: one place after another.</summary>
+    [GeneratedRegex(@"[?&](?:route|rtext)=([^&#]*)")]
+    private static partial Regex Stops();
+
+    /// <summary>The places of Google's routes, how far east first.</summary>
+    [GeneratedRegex("!2m2!1d" + Lon + "!2d" + Lat)]
+    private static partial Regex GoogleStop();
 
     /// <summary>Yandex says how far east first.</summary>
     [GeneratedRegex(@"[?&](?:whatshere\[point\]|pt|ll)=" + Lon + "," + Lat)]
@@ -102,7 +115,7 @@ internal static partial class MapLinks
         {
             return Spot($"{commas.Groups[1].Value}.{commas.Groups[2].Value}", $"{commas.Groups[3].Value}.{commas.Groups[4].Value}");
         }
-        return Bare().Match(text) is { Success: true } bare ? Spot(bare.Groups[1].Value, bare.Groups[2].Value) : null;
+        return At(text);
     }
 
     /// <summary>Whether there is a link in it that only says where it is once
@@ -110,7 +123,7 @@ internal static partial class MapLinks
     public static bool Leads(string text) => LeadsTo(text) is not null;
 
     private static Uri? LeadsTo(string text) =>
-        Link().Match(text) is { Success: true } link && Read(text) is null
+        Link().Match(text) is { Success: true } link && Read(text) is null && !IsRoute(link.Value)
             && Uri.TryCreate(link.Value, UriKind.Absolute, out Uri? to) && to.AbsolutePath.Length > 1 && Known(to) ? to : null;
 
     /// <summary>Google's, and nobody else's: it is told of the link.</summary>
@@ -137,7 +150,7 @@ internal static partial class MapLinks
             {
                 return spot with { Page = page };
             }
-            if (!Known(at))
+            if (!Known(at) || IsRoute(at.AbsoluteUri))
             {
                 return null;
             }
@@ -165,6 +178,10 @@ internal static partial class MapLinks
     private static MapSpot? InLink(string link)
     {
         string plain = Uri.UnescapeDataString(link);
+        if (IsRoute(link))
+        {
+            return EndOf(link);
+        }
         if (Uri.TryCreate(link, UriKind.Absolute, out Uri? uri) && uri.Host.Contains("yandex.", StringComparison.OrdinalIgnoreCase))
         {
             return Yandex().Match(plain) is { Success: true } east ? Spot(east.Groups[2].Value, east.Groups[1].Value) : null;
@@ -179,12 +196,52 @@ internal static partial class MapLinks
         return null;
     }
 
+    private static bool IsRoute(string link) =>
+        link.Contains("/maps/dir/", StringComparison.Ordinal) || Destination().IsMatch(link) || Stops().IsMatch(link);
+
+    /// <summary>Where a route goes to; null when its link doesn't say where
+    /// that is: never the place it starts from, nor the middle of the map.</summary>
+    private static MapSpot? EndOf(string link)
+    {
+        static string Read(string part) => Uri.UnescapeDataString(part.Replace('+', ' ')).Trim();
+        if (Destination().Match(link) is { Success: true } said)
+        {
+            return At(Read(said.Groups[1].Value));
+        }
+        if (Stops().Match(link) is { Success: true } stops)
+        {
+            return At(Read(stops.Groups[1].Value).Split(';', '~')[^1]);
+        }
+        // Google's: "/maps/dir/from/to/@the map/data=…", each place one part.
+        int from = link.IndexOf("/maps/dir/", StringComparison.Ordinal) + "/maps/dir/".Length;
+        string way = link[from..].Split('?', '#')[0];
+        List<string> places = way.Split('/').TakeWhile(part => !part.StartsWith('@') && !part.StartsWith("data=", StringComparison.Ordinal)).ToList();
+        if (places.Count > 1 && way.EndsWith('/') && places[^1].Length == 0)
+        {
+            places.RemoveAt(places.Count - 1);
+        }
+        if (places.Count < 2 || places[^1].Length == 0)
+        {
+            return null;
+        }
+        string name = Read(places[^1]);
+        if (At(name) is { } spot)
+        {
+            return spot;
+        }
+        return GoogleStop().Matches(Uri.UnescapeDataString(link)) is { Count: > 0 } all && Spot(all[^1].Groups[2].Value, all[^1].Groups[1].Value) is { } end
+            ? end with { Name = name } : null;
+    }
+
+    private static MapSpot? At(string pair) =>
+        Bare().Match(pair) is { Success: true } bare ? Spot(bare.Groups[1].Value, bare.Groups[2].Value) : null;
+
     /// <summary>A place's own page, by its number on Google's map. Made anew:
     /// nothing else of the link goes to whoever gets it, such as who shared it.
     /// None for a route, which has the address it starts from in it.</summary>
     private static string PageOf(string link)
     {
-        if (!Uri.TryCreate(link, UriKind.Absolute, out Uri? uri) || !Known(uri) || uri.AbsolutePath.Contains("/dir/", StringComparison.Ordinal))
+        if (!Uri.TryCreate(link, UriKind.Absolute, out Uri? uri) || !Known(uri) || IsRoute(link))
         {
             return "";
         }
