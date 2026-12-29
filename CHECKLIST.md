@@ -117,6 +117,7 @@ Run through this 2-minute check on Windows before installing or tagging a releas
 - [ ] The same made small: up to four people, or the one in front; and someone turning a group's voice call into a video call shows here too, your camera off.
 - [ ] Group call, voice and video: everyone hears each other, two at once too; whoever speaks has a frame round their tile; with your microphone off nobody hears you, and on again they do.
 - [ ] Join a video call by its link: your camera is off until you turn it on.
+- [ ] Decline a group's call here, and have somebody in it ring you again from there: it rings here again, and can be answered. The same after it was answered and left. Declined and not rung again, it stays quiet.
 - [ ] The list of what to share: every screen and every window you'd see with Alt+Tab, with its icon and name, the call's window not among them; the pictures move, and a window opened or closed meanwhile comes or goes. A click picks, a second one or the button shares, `Esc` closes. A minimized window has its icon and comes back when shared. In a narrow window it still fits, two to a row.
 - [ ] Share a screen, and a window, in a video call with a person and with a group: they see it, text can be read, scrolling follows; yours is in the corner (in a group, on your tile), the call's window isn't in the picture, and your camera is back once you stop.
 - [ ] While you share: make the window you share larger, then close it (the call says so); turn the camera on instead; make the call small (its button to stop is there).

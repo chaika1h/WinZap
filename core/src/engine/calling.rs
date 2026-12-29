@@ -88,10 +88,14 @@ macro_rules! with_sound {
 #[derive(Default)]
 pub(super) struct Calls {
     ringing: HashMap<String, Ringing>,
-    /// Recently resolved call ids so late offers cannot re-ring and late
-    /// missed notices cannot overwrite an already-answered call.
-    ended: HashSet<String>,
+    /// Recently resolved calls, and when each was over by the server's time,
+    /// so late offers cannot re-ring and late missed notices cannot overwrite
+    /// an already-answered call.
+    ended: HashMap<String, i64>,
     ended_order: VecDeque<String>,
+    /// The server's time as an offer last told it, and when that was here:
+    /// this PC's clock may be minutes off it.
+    clock: Option<(i64, Instant)>,
     /// What the latest offers said of their calls, newest last: what comes
     /// of a group's later names only the call itself.
     offered: VecDeque<(String, Offered)>,
@@ -102,9 +106,15 @@ pub(super) struct Calls {
 
 impl Calls {
     pub(super) fn remember_ended(&mut self, call_id: &str) {
-        if call_id.is_empty() || !self.ended.insert(call_id.to_owned()) {
+        if call_id.is_empty() {
             return;
         }
+        let over = self.server_now();
+        if let Some(before) = self.ended.get_mut(call_id) {
+            *before = over.max(*before);
+            return;
+        }
+        self.ended.insert(call_id.to_owned(), over);
         self.ended_order.push_back(call_id.to_owned());
         while self.ended_order.len() > 64 {
             if let Some(oldest) = self.ended_order.pop_front() {
@@ -114,7 +124,29 @@ impl Calls {
     }
 
     pub(super) fn was_ended(&self, call_id: &str) -> bool {
-        self.ended.contains(call_id)
+        self.ended.contains_key(call_id)
+    }
+
+    fn server_now(&self) -> i64 {
+        self.clock
+            .map_or_else(now, |(told, since)| told + since.elapsed().as_secs() as i64)
+    }
+
+    /// An offer made at `ts` came just now, unless it is an old one again.
+    fn told_time(&mut self, ts: i64) {
+        if self.clock.is_none() || ts > self.server_now() {
+            self.clock = Some((ts, Instant::now()));
+        }
+    }
+
+    /// Whether an offer made at `ts` is of a call that is over for us. The
+    /// people in a group's call can ring whoever declined or left it again,
+    /// under the same id: that offer is newer than when it was over. A
+    /// person's call has another id each time.
+    fn is_over(&self, call_id: &str, ts: Option<i64>, group: bool) -> bool {
+        self.ended
+            .get(call_id)
+            .is_some_and(|over| !group || ts.is_none_or(|ts| ts <= *over))
     }
 
     /// The first word of a call stays, but for whose it is: one that names
@@ -503,7 +535,8 @@ pub(super) enum CallInput {
         url: Result<String, String>,
     },
     /// Safety timeout for an incoming call whose terminate stanza never arrived.
-    IncomingTimedOut { call_id: String },
+    /// `ts` says which time it rang, should it have rung again since.
+    IncomingTimedOut { call_id: String, ts: i64 },
 }
 
 /// Where a call goes, by what its offer or Calls said of it (`known`), else
@@ -566,9 +599,13 @@ impl Engine {
                 if call.offline || (group && call.group.is_none()) {
                     return;
                 }
+                let made = call.timestamp.map(|at| at.as_secs());
+                if let Some(made) = made {
+                    self.calls.told_time(made);
+                }
                 if self.blocked.contains(&caller)
                     || self.calls.ringing.contains_key(call_id)
-                    || self.calls.was_ended(call_id)
+                    || self.calls.is_over(call_id, made, group)
                 {
                     return;
                 }
@@ -593,6 +630,7 @@ impl Engine {
                     tokio::time::sleep(INCOMING_RING_FOR).await;
                     let _ = inputs.send(Input::Call(CallInput::IncomingTimedOut {
                         call_id: timeout_id,
+                        ts,
                     }));
                 });
                 // Enforce WhatsApp's "Silence unknown callers" privacy setting synced from the phone.
@@ -753,6 +791,10 @@ impl Engine {
     /// ringing here (for example, answered on the phone when no terminate
     /// stanza reached this device), stop ringing immediately.
     pub(super) fn resolve_ringing_from_log(&mut self, call_id: &str, result: &str) {
+        // Ringing all the same, it rings again: this is of the time before.
+        if self.calls.was_ended(call_id) {
+            return;
+        }
         if matches!(result, "answered" | "rejected" | "cancelled") {
             self.calls.remember_ended(call_id);
         }
@@ -1626,8 +1668,13 @@ impl Engine {
             self.offer_read(call);
             return;
         }
-        if let CallInput::IncomingTimedOut { call_id } = &input {
-            if self.calls.ringing.contains_key(call_id) {
+        if let CallInput::IncomingTimedOut { call_id, ts } = &input {
+            if self
+                .calls
+                .ringing
+                .get(call_id)
+                .is_some_and(|ringing| ringing.ts == *ts)
+            {
                 self.stop_ringing(call_id, "missed");
             }
             return;
@@ -3335,6 +3382,90 @@ mod tests {
         assert_eq!(calls.len(), 1);
         let call = calls[0].clone();
         (call.peer, call.video, call.result)
+    }
+
+    /// The group's call again, offered at `ts` with who is in it, as it is to
+    /// a device that can answer.
+    fn offer_at(ts: i64) -> IncomingCall {
+        use whatsapp_rust::types::group_call::GroupCallUpdate;
+        let mut call = offer();
+        call.timestamp = Some(at(ts));
+        call.group = Some(Box::new(
+            GroupCallUpdate::builder()
+                .call_id("AB".to_owned())
+                .call_creator(CALLER.parse().unwrap())
+                .transaction_id(1)
+                .media("video".to_owned())
+                .connected_limit(32)
+                .joinable(true)
+                .av_upgradable(true)
+                .rekey_requested(false)
+                .participants(Vec::new())
+                .build(),
+        ));
+        call
+    }
+
+    #[tokio::test]
+    async fn a_groups_call_declined_rings_again_when_its_people_ring_again() {
+        let (mut engine, told) = engine();
+        let rang = || {
+            let told = told.lock().unwrap();
+            told.iter()
+                .filter(|event| event["type"] == "call_incoming")
+                .count()
+        };
+        let times_out = |engine: &mut Engine, ts: i64| {
+            engine.call_input(CallInput::IncomingTimedOut {
+                call_id: "AB".into(),
+                ts,
+            });
+        };
+        engine.call_signal(&offer_at(1_000));
+        engine.decline_call("AB");
+        assert_eq!(rang(), 1);
+        // The same offer, late.
+        engine.call_signal(&offer_at(1_000));
+        assert!(engine.calls.ringing.is_empty());
+        // Another, half a minute on.
+        engine.call_signal(&offer_at(1_030));
+        assert_eq!(rang(), 2);
+        // What is still to come of the first time doesn't end it: that it
+        // rang long enough, and the phone's word that it was declined.
+        times_out(&mut engine, 1_000);
+        engine.resolve_ringing_from_log("AB", "rejected");
+        assert!(engine.calls.ringing.contains_key("AB"));
+        times_out(&mut engine, 1_030);
+        assert!(engine.calls.ringing.is_empty());
+
+        // Declined on the phone it is the same, and by what was offered
+        // before that as well.
+        engine.call_signal(&offer_at(1_060));
+        assert_eq!(rang(), 3);
+        engine.finish_ringing_elsewhere("AB", false);
+        engine.call_signal(&offer_at(1_030));
+        engine.call_signal(&offer_at(1_060));
+        assert_eq!(rang(), 3);
+        engine.call_signal(&offer_at(1_090));
+        assert_eq!(rang(), 4);
+    }
+
+    #[tokio::test]
+    async fn a_persons_call_that_is_over_never_rings_again() {
+        let (mut engine, _) = engine();
+        let offer_at = |ts: i64| {
+            let mut call = offer();
+            call.timestamp = Some(at(ts));
+            if let CallAction::Offer { group_jid, .. } = &mut call.action {
+                *group_jid = None;
+            }
+            call
+        };
+        engine.call_signal(&offer_at(1_000));
+        assert!(engine.calls.ringing.contains_key("AB"));
+        engine.decline_call("AB");
+        engine.call_signal(&offer_at(1_030));
+        assert!(engine.calls.ringing.is_empty());
     }
 
     #[tokio::test]
