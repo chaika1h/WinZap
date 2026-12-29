@@ -19,9 +19,10 @@ namespace WinZap;
 /// </remarks>
 public sealed partial class FlowRow : Panel
 {
-    /// <summary>Between children on a line, and between lines.</summary>
-    public double Gap { get; init; } = 8;
-    public double LineGap { get; init; } = 3;
+    /// <summary>Between children on a line, and between lines. They can be
+    /// set, not only begun with: the code WinUI makes for XAML does.</summary>
+    public double Gap { get; set; } = 8;
+    public double LineGap { get; set; } = 3;
     /// <summary>What a sum of rounded sizes may be off by.</summary>
     private const double Slack = 0.5;
     /// <summary>The widest line measured: every line measured fits in it.</summary>
