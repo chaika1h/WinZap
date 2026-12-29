@@ -407,8 +407,29 @@ public sealed partial class MainWindow
         }
     }
 
+    /// <summary>Whom a call was with: one chat, or a few people.</summary>
+    private static string CallWith(CallRecord call) =>
+        call.People.Length > 0 ? string.Join(' ', call.People.Select(one => one.Id).Order(StringComparer.Ordinal)) : call.Peer;
+
+    /// <summary>Theirs needn't be returned: not told of any more, until they
+    /// call again. The list of calls has them all the same.</summary>
+    /// <param name="last">The last of them.</param>
+    private void LetGoOfCalls(CallRecord last)
+    {
+        // Those told of no more by their age needn't be known.
+        long since = DateTimeOffset.UtcNow.Subtract(MissedKept).ToUnixTimeSeconds();
+        foreach (string old in _settings.CallsLetGo.Where(one => one.Value < since).Select(one => one.Key).ToList())
+        {
+            _settings.CallsLetGo.Remove(old);
+        }
+        _settings.CallsLetGo[CallWith(last)] = last.Ts;
+        _settings.Save();
+        ShowCallsTabs();
+    }
+
     /// <summary>Who called lately and wasn't answered since: not called
-    /// back, not talked with, not written to. Each with the calls missed.</summary>
+    /// back, not talked with, not written to, nor let go of. Each with the
+    /// calls missed.</summary>
     private List<List<CallRecord>> UnreturnedCalls()
     {
         long since = DateTimeOffset.UtcNow.Subtract(MissedKept).ToUnixTimeSeconds();
@@ -416,14 +437,15 @@ public sealed partial class MainWindow
         var missed = new Dictionary<string, List<CallRecord>>();
         foreach (CallRecord call in SeenCalls().TakeWhile(call => call.Ts >= since))
         {
-            string who = call.People.Length > 0 ? string.Join(' ', call.People.Select(one => one.Id).Order(StringComparer.Ordinal)) : call.Peer;
+            string who = CallWith(call);
             if (over.Contains(who))
             {
                 continue;
             }
             // A few people's call is under one of them: writing to that one
             // answers nobody else.
-            if (!call.Missed || (call.People.Length == 0 && _wroteAt.GetValueOrDefault(call.Peer) > call.Ts))
+            if (!call.Missed || call.Ts <= _settings.CallsLetGo.GetValueOrDefault(who)
+                || (call.People.Length == 0 && _wroteAt.GetValueOrDefault(call.Peer) > call.Ts))
             {
                 over.Add(who);
                 continue;

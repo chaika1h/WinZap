@@ -112,6 +112,7 @@ Run through this 2-minute check on Windows before installing or tagging a releas
 - [ ] Video call, made and answered: sound both ways, their picture without black bars, yours in the corner once your camera is on; turn the camera off and on, and choose another one.
 - [ ] Voice call to a video call, asked for from each side; declining it leaves the voice call going.
 - [ ] Miss a call with WinZap in another section, then open Calls: a number is beside Missed. Go to another section or window and back: it is gone, and the call still stands in the list and under those not called back. A row's arrow and words begin right under its name.
+- [ ] The cross beside a missed call, under Unfinished where WinZap opens and under Not called back in Calls: it fades, the rest glides together, and with the last of them the card goes. It is gone from the other card and from the number beside Missed as well, also after WinZap was closed, and still stands in the list of calls. The same person calls again and isn't answered: they are back, for that call alone.
 - [ ] In Calls, go from one person's info to another's: the picture, the buttons and the cards stay exactly where they are, whatever is on them.
 - [ ] Make the window small in a video call: only the picture stays, with its buttons under the pointer; and back again.
 - [ ] Group video call, made and answered: a picture for each person and yours last; click one to bring it to the front, Esc to go back; someone's camera off shows their photo.

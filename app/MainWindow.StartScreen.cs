@@ -32,7 +32,7 @@ public sealed partial class MainWindow
     private void ShowWaiting()
     {
         const int most = 5;
-        if (_startSide?.View.Visibility != Visibility.Visible)
+        if (_startSide is not { View.Visibility: Visibility.Visible } side)
         {
             return;
         }
@@ -42,7 +42,7 @@ public sealed partial class MainWindow
             .Select(message => WaitingChat("scheduled " + message.Id, message.ChatId, message.ChatName,
                 Strings.F($"Will be sent {WhenNext(message.SendAtUnix)}: {Format.OneLine(AsTyped(message).Text)}")))
             .ToList();
-        List<ListRow> calls = UnreturnedCalls().Select(theirs => MissedWaits(theirs, () =>
+        List<ListRow> calls = UnreturnedCalls().Select(theirs => MissedWaits(theirs, side, _waiting, () =>
         {
             if (theirs[0].People.Length == 0)
             {

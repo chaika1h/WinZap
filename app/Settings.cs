@@ -143,6 +143,11 @@ public sealed class Settings
     /// looked at (Unix seconds).</summary>
     public long CallsSeenAt { get; set; }
 
+    /// <summary>Whose missed calls were taken off those to be returned, and
+    /// when the last of them was (Unix seconds): one after that is told of
+    /// again.</summary>
+    public Dictionary<string, long> CallsLetGo { get; set; } = new();
+
     /// <summary>The places last sent as a location, newest first.</summary>
     public List<SentPlace> SentPlaces { get; set; } = new();
 

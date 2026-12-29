@@ -77,6 +77,7 @@ public sealed partial class MainWindow
         _settings.FoldedCommunities.Clear();
         _settings.DismissedDescriptions.Clear();
         _settings.CallsSeenAt = 0;
+        _settings.CallsLetGo.Clear();
         _settings.Save();
     }
 

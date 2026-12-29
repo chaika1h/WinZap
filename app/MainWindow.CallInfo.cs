@@ -83,6 +83,24 @@ public sealed partial class MainWindow
 
         /// <summary>The side is empty again: they come one after another.</summary>
         public void Come() => RiseIn(_parts);
+
+        /// <summary>Something of what waits goes: it fades, and then the rest
+        /// closes up and glides to the middle, which is elsewhere now.</summary>
+        /// <param name="gone">Takes it away.</param>
+        public void Drop(FrameworkElement what, Action gone)
+        {
+            what.IsHitTestVisible = false;
+            Motion.Fade(what, 0, Motion.Fast, Motion.EasyEase, () =>
+            {
+                double from = _column.ActualOffset.Y;
+                Motion.Reflow(what, gone);
+                View.UpdateLayout();
+                Motion.GlideFrom(_column, from - _column.ActualOffset.Y);
+                // The card is shown again when something else waits.
+                what.Opacity = 1;
+                what.IsHitTestVisible = true;
+            });
+        }
     }
 
     private static void RiseIn(IEnumerable<FrameworkElement> parts)
@@ -99,13 +117,14 @@ public sealed partial class MainWindow
     private void ShowUnreturned()
     {
         const int most = 4;
-        List<ListRow> missed = UnreturnedCalls().Select(calls => MissedWaits(calls, () => ShowCallInfo(calls[0], null))).ToList();
+        List<ListRow> missed = UnreturnedCalls().Select(calls => MissedWaits(calls, _callsSide, _unreturned, () => ShowCallInfo(calls[0], null))).ToList();
         _unreturned?.Show(missed.Take(most).ToList(), missed);
     }
 
     /// <summary>Calls of somebody's that weren't answered since: who, how
-    /// many and when, and the buttons to call them back.</summary>
-    private ListRow MissedWaits(List<CallRecord> calls, Action click)
+    /// many and when, and the buttons to call them back, or to be told of
+    /// them no more.</summary>
+    private ListRow MissedWaits(List<CallRecord> calls, StartSide side, WaitCard card, Action click)
     {
         CallRecord last = calls[0];
         bool several = last.People.Length > 0;
@@ -114,9 +133,24 @@ public sealed partial class MainWindow
         string name = CallTitle(last);
         string line = $"{CallsLine(alike)} · {(Day(last.Ts) == DateTime.Today ? Format.Clock(last.Ts) : CallDay(last.Ts))}";
         bool callable = !several && (Callable(last.Peer, "person") || Callable(last.Peer, "group"));
-        return new ListRow("missed " + last.Id, $"{name}\n{line}\n{callable}\n{PictureStamp(last.Peer)}", () => WaitRow(
-            several ? PeopleAvatar(last.People, InfoPieces.Face) : CallAvatar(last.Peer, name, InfoPieces.Face),
-            name, line, callable ? CallTools(last.Peer) : null, click), name: name);
+        return new ListRow("missed " + last.Id, $"{name}\n{line}\n{callable}\n{PictureStamp(last.Peer)}", () =>
+        {
+            Button row = null!;
+            StackPanel tools = callable ? CallTools(last.Peer) : new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            tools.Children.Add(InfoPieces.Tool(FluentIcons.Dismiss, Strings.T("Remove from the list"), () =>
+            {
+                LetGoOfCalls(last);
+                // With the last of them its card goes.
+                side.Drop(card.One ? card.View : row, () =>
+                {
+                    ShowUnreturned();
+                    ShowWaiting();
+                });
+            }, width: 32, height: 32, size: 14, second: true));
+            row = WaitRow(several ? PeopleAvatar(last.People, InfoPieces.Face) : CallAvatar(last.Peer, name, InfoPieces.Face),
+                name, line, tools, click);
+            return row;
+        }, name: name);
     }
 
     /// <summary>A row of a card of what waits: a face, a name, what it is,
@@ -142,6 +176,9 @@ public sealed partial class MainWindow
         private bool _whole;
 
         public Border View { get; }
+
+        /// <summary>Nothing but one thing waits.</summary>
+        public bool One => _all.Count == 1;
 
         public WaitCard(string title)
         {
