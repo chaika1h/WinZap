@@ -459,10 +459,25 @@ impl Engine {
         }
     }
 
-    /// Somebody has it, so WhatsApp does.
+    /// Somebody has it, so WhatsApp does. One the library hasn't said is
+    /// written yet waits for that: until then its bubble knows neither what
+    /// its file is downloaded with nor where our copy of it is, and a large
+    /// file is still being copied when the receipt is here.
     pub(super) fn received(&mut self, id: &str) {
-        if self.outbox.holds(id) {
+        let Some(going) = self.outbox.going.get(id) else {
+            return;
+        };
+        let whole = match going.at {
+            At::Written(_) | At::Failed => true,
+            At::Waiting => going.wire.is_some(),
+            At::Sending => false,
+        };
+        if whole {
             self.taken(id);
+        } else {
+            // Once, whoever else in a group has it too.
+            let _ = self.outbox.answer(id);
+            self.outbox.keep_answer(id, None);
         }
     }
 
@@ -998,7 +1013,7 @@ mod tests {
     }
 
     #[test]
-    fn offline_retries_do_not_exhaust_online_send_cap_and_early_receipt_does_not_duplicate() {
+    fn offline_retries_do_not_exhaust_online_send_cap_and_a_late_write_does_not_duplicate() {
         let (mut engine, _) = engine();
         let id = say(&mut engine, "offline msg");
         // Three offline send failures must leave `tries == 0` so reconnect can still send it.
@@ -1010,17 +1025,60 @@ mod tests {
         assert_eq!(going.offline_tries, TRIES);
         assert!(going.at == At::Waiting);
 
-        // A receipt arriving while still At::Sending settles the outbox entry, and a late
+        // Written after all, before the connection went: a receipt settles it, and a late
         // `written()` for the same message must not resurrect a pending duplicate.
         let mut msg = going.shown.clone();
         let wire = going.wire.clone().unwrap();
-        engine.outbox.going.get_mut(&id).unwrap().at = At::Sending;
         engine.received(&id);
         assert!(!engine.outbox.holds(&id));
         assert!(engine.store.message(CHAT, &id).is_some());
         msg.status = SENT;
         engine.written(msg, wire);
         assert!(!engine.outbox.holds(&id));
+    }
+
+    #[test]
+    fn a_receipt_ahead_of_a_sent_file_leaves_it_what_it_is_downloaded_with() {
+        use whatsapp_rust::waproto::protobuf::{Message as _, MessageField};
+        let (mut engine, _) = engine();
+        let photo = |sent: bool| {
+            let mut image = wa::message::ImageMessage::default();
+            image.mimetype = Some("image/jpeg".into());
+            if sent {
+                image.direct_path = Some("/v/x".into());
+                image.media_key = Some(vec![7; 32]);
+            }
+            let mut wire = wa::Message::default();
+            wire.image_message = MessageField::some(image);
+            wire
+        };
+        let shown = |sent: bool, path: &str| {
+            let mut shown = content::content(&photo(sent)).unwrap();
+            shown.id = "PHOTO".into();
+            shown.chat = CHAT.into();
+            shown.from_me = true;
+            shown.ts = now();
+            shown.media_path = path.into();
+            shown
+        };
+        engine.begin_send(shown(false, "original.jpg"), None, With::default());
+        engine.outbox.going.get_mut("PHOTO").unwrap().at = At::Sending;
+        // Both of them have it while our copy is still being made.
+        engine.received("PHOTO");
+        engine.received("PHOTO");
+        assert!(engine.outbox.holds("PHOTO"));
+        assert!(engine.store.message(CHAT, "PHOTO").is_none());
+        assert_eq!(engine.outbox.answers.len(), 1);
+
+        engine.written(shown(true, "copy.jpg"), Arc::new(photo(true)));
+        assert!(!engine.outbox.holds("PHOTO"));
+        assert!(engine.outbox.answers.is_empty());
+        let (_, media, path) = engine.store.media(CHAT, "PHOTO").unwrap().unwrap();
+        let image = wa::message::ImageMessage::decode_from_slice(&media).unwrap();
+        assert_eq!(image.media_key.as_deref(), Some(&[7u8; 32][..]));
+        assert_eq!(image.direct_path.as_deref(), Some("/v/x"));
+        assert_eq!(path, "copy.jpg");
+        assert_eq!(engine.store.message(CHAT, "PHOTO").unwrap().status, SENT);
     }
 
     #[test]
