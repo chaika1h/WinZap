@@ -1752,7 +1752,7 @@ enum Input {
         kept: history_parts::Kept,
     },
     /// A code to type on the phone could not be had (linking.rs).
-    LinkCodeFailed(&'static str),
+    LinkCodeFailed(u64, &'static str),
     /// The library has been through a part an earlier connection left.
     PartTaken {
         part: i64,
@@ -2326,6 +2326,9 @@ struct Engine {
     /// The codes to scan have run out while one to type on the phone was out
     /// (linking.rs).
     codes_gone: bool,
+    /// Serializes phone pair-code requests and cancellations (linking.rs).
+    link_code_lock: Arc<tokio::sync::Mutex<()>>,
+    link_code_gen: Arc<std::sync::atomic::AtomicU64>,
     /// Debounce timestamp for wake/network reconnect nudges.
     last_reconnect_at: Option<Instant>,
     /// True while WhatsApp is actively draining offline messages after reconnect.
@@ -2611,6 +2614,8 @@ impl Engine {
             stickers_fetched_ahead: false,
             pairing: false,
             codes_gone: false,
+            link_code_lock: Arc::new(tokio::sync::Mutex::new(())),
+            link_code_gen: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             last_reconnect_at: None,
             offline_syncing: false,
             conn_op_lock: Arc::new(tokio::sync::Mutex::new(())),
@@ -2697,8 +2702,12 @@ impl Engine {
                     kept,
                 } => self.keep_part(&key, &payload, digest, kept),
                 Input::PartTaken { part, taken } => self.part_taken(part, taken),
-                Input::LinkCodeFailed(why) => {
-                    self.emit.emit(&Event::LinkCodeFailed { why });
+                Input::LinkCodeFailed(turn, why) => {
+                    if !self.connected
+                        && self.link_code_gen.load(std::sync::atomic::Ordering::Acquire) == turn
+                    {
+                        self.emit.emit(&Event::LinkCodeFailed { why });
+                    }
                 }
                 Input::SweepExpired => {
                     self.sweep_queued
@@ -3174,6 +3183,8 @@ impl Engine {
         }
         self.status("connecting", "");
         self.codes_gone = false;
+        self.link_code_gen
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
         let bot = match self.build_bot(true).await {
             // Should the library ever refuse to wait for WinZap's saves,
             // connect as before rather than not at all.
@@ -4704,6 +4715,7 @@ impl Engine {
                 let through = range_end(update.action.message_range.as_option());
                 let files = self.store.files_in(&chat);
                 let _ = self.store.delete_chat_through(&chat, through);
+                self.outbox.forget_chat_through(&chat, through);
                 self.emptied(&chat, files);
                 self.chats_changed();
             }
@@ -5859,7 +5871,13 @@ impl Engine {
                 .and_then(|original| {
                     let chat_jid = chat.parse::<Jid>().ok()?;
                     let sender = (!original.from_me && chat_jid.is_group())
-                        .then(|| original.sender.parse::<Jid>().ok())
+                        .then(|| {
+                            self.store
+                                .receipt_sender(&chat, message)
+                                .unwrap_or(original.sender)
+                                .parse::<Jid>()
+                                .ok()
+                        })
                         .flatten();
                     Some(Origin {
                         chat: chat_jid,
@@ -5926,6 +5944,7 @@ impl Engine {
             if would_seal {
                 phone = PhoneAnswer::WouldSeal;
             } else if result.is_err()
+                && gone_for_good(&first)
                 && !media::too_large(&first)
                 && let Some(origin) = origin
                 && let Some(again) = match reupload(&client, &kind, &media, &message, &origin).await {
@@ -6000,6 +6019,10 @@ impl Engine {
         self.connected = false;
         self.offline_syncing = false;
         self.pairing = false;
+        self.codes_gone = false;
+        self.sealed_copies = 0;
+        self.link_code_gen
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
         self.last_reconnect_at = None;
         self.read_sync = ReadSync::default();
         self.outbox.clear();
@@ -6158,13 +6181,13 @@ impl Engine {
     /// phone-number id of a person whose private id is known to match one.
     /// A person's id as their chat knows it: their number, also for an LID
     /// the archive has no alias for yet, which the library may know.
-    async fn person_id(&self, jid: &Jid) -> String {
+    async fn person_id(&mut self, jid: &Jid) -> String {
         let id = self.chat_id(jid);
         let user = jid.to_user_jid();
         if !user.is_lid() || !id.ends_with("@lid") {
             return id;
         }
-        if let Some(client) = &self.client
+        if let Some(client) = self.client.clone()
             && let Ok(Some(entry)) = client.get_lid_pn_entry(&user).await
             && let Ok(pn) = format!("{}@s.whatsapp.net", entry.phone_number).parse::<Jid>()
         {
@@ -6185,7 +6208,7 @@ impl Engine {
         id
     }
 
-    fn learn_alias(&self, lid: &Jid, pn: &Jid) {
+    fn learn_alias(&mut self, lid: &Jid, pn: &Jid) {
         let (lid_user, pn_user) = (lid.to_user_jid(), pn.to_user_jid());
         if !lid_user.is_lid() || !pn_user.is_pn() {
             return;
@@ -6207,6 +6230,7 @@ impl Engine {
                 }
                 let _ = self.store.merge_chat(&legacy, &pn_str);
                 let _ = self.store.merge_receipts(&legacy, &pn_str);
+                self.outbox.rename_chat(&legacy, &pn_str);
             }
         }
         if self.store.alias(&lid_str).as_deref() == Some(pn_str.as_str()) {
@@ -6215,6 +6239,7 @@ impl Engine {
         let _ = self.store.set_alias(&lid_str, &pn_str);
         let _ = self.store.merge_chat(&lid_str, &pn_str);
         let _ = self.store.merge_receipts(&lid_str, &pn_str);
+        self.outbox.rename_chat(&lid_str, &pn_str);
         if let Some(name) = self.store.name(&lid_str) {
             let _ = self.store.set_name(&pn_str, &name);
         }

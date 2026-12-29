@@ -104,22 +104,27 @@ pub(super) struct Devices {
 
 impl Devices {
     /// Moves the call to Windows' own choice, for those that are gone. Picked
-    /// again, the old one is another device than that and is opened anew.
-    pub(super) fn leave_gone(&mut self, mic: bool, speaker: bool) -> Result<(), String> {
-        let was = (self.mic.clone(), self.speaker.clone());
-        // Not the default, whatever it was: so that it is opened.
-        let none = Wanted {
-            id: String::new(),
-            name: "\0".to_owned(),
-        };
+    /// again, the old one is another device than that and is opened anew. Each
+    /// side is tried on its own so a missing fallback on one does not stop the
+    /// other from moving. Returns `(mic_switched, speaker_switched)`.
+    pub(super) fn leave_gone(&mut self, mic: bool, speaker: bool) -> (bool, bool) {
+        let host = cpal::default_host();
+        let default = Wanted::default();
+        let mut mic_ok = false;
+        let mut speaker_ok = false;
         if mic {
-            self.mic = none.clone();
+            match self.open_mic(&host, &default) {
+                Ok(()) => mic_ok = true,
+                Err(error) => log::warn!("call: no other microphone: {error}"),
+            }
         }
         if speaker {
-            self.speaker = none;
+            match self.open_speaker(&host, &default) {
+                Ok(()) => speaker_ok = true,
+                Err(error) => log::warn!("call: no other speaker: {error}"),
+            }
         }
-        let pick = |gone: bool, was: Wanted| if gone { Wanted::default() } else { was };
-        self.switch(&pick(mic, was.0), &pick(speaker, was.1))
+        (mic_ok, speaker_ok)
     }
 
     /// Moves the call to other devices (those not changed stay). Blocks a
@@ -127,32 +132,42 @@ impl Devices {
     pub(super) fn switch(&mut self, mic: &Wanted, speaker: &Wanted) -> Result<(), String> {
         let host = cpal::default_host();
         if *mic != self.mic {
-            let input = pick(&host, true, mic).ok_or("no microphone")?;
-            let stop = Arc::new(AtomicBool::new(false));
-            start_mic(
-                input,
-                self.mic_frames.clone(),
-                self.heard.clone(),
-                self.mic_level.clone(),
-                stop.clone(),
-                self.gone.clone(),
-            )?;
-            std::mem::replace(&mut self.mic_stop, stop).store(true, Ordering::Relaxed);
-            self.mic = mic.clone();
+            self.open_mic(&host, mic)?;
         }
         if *speaker != self.speaker {
-            let output = pick(&host, false, speaker).ok_or("no speaker")?;
-            let stop = Arc::new(AtomicBool::new(false));
-            start_speaker(
-                output,
-                self.speaker_frames.clone(),
-                self.speaker_level.clone(),
-                stop.clone(),
-                self.gone.clone(),
-            )?;
-            std::mem::replace(&mut self.speaker_stop, stop).store(true, Ordering::Relaxed);
-            self.speaker = speaker.clone();
+            self.open_speaker(&host, speaker)?;
         }
+        Ok(())
+    }
+
+    fn open_mic(&mut self, host: &cpal::Host, mic: &Wanted) -> Result<(), String> {
+        let input = pick(host, true, mic).ok_or("no microphone")?;
+        let stop = Arc::new(AtomicBool::new(false));
+        start_mic(
+            input,
+            self.mic_frames.clone(),
+            self.heard.clone(),
+            self.mic_level.clone(),
+            stop.clone(),
+            self.gone.clone(),
+        )?;
+        std::mem::replace(&mut self.mic_stop, stop).store(true, Ordering::Release);
+        self.mic = mic.clone();
+        Ok(())
+    }
+
+    fn open_speaker(&mut self, host: &cpal::Host, speaker: &Wanted) -> Result<(), String> {
+        let output = pick(host, false, speaker).ok_or("no speaker")?;
+        let stop = Arc::new(AtomicBool::new(false));
+        start_speaker(
+            output,
+            self.speaker_frames.clone(),
+            self.speaker_level.clone(),
+            stop.clone(),
+            self.gone.clone(),
+        )?;
+        std::mem::replace(&mut self.speaker_stop, stop).store(true, Ordering::Release);
+        self.speaker = speaker.clone();
         Ok(())
     }
 }
@@ -542,9 +557,16 @@ fn start_speaker(
             // falls behind, nor the ring overflows.
             let most_waiting = rate as usize / 4;
             let settle_at = rate as usize / 8;
-            while let Ok(frame) = frames.recv_blocking() {
-                // Moved to another device: that one plays from here.
-                if stop.load(Ordering::Relaxed) {
+            while !stop.load(Ordering::Acquire) {
+                let frame = match frames.try_recv() {
+                    Ok(frame) => frame,
+                    Err(async_channel::TryRecvError::Empty) => {
+                        std::thread::sleep(Duration::from_millis(5));
+                        continue;
+                    }
+                    Err(async_channel::TryRecvError::Closed) => break,
+                };
+                if stop.load(Ordering::Acquire) {
                     break;
                 }
                 level.fetch_max(frame_level(&frame), Ordering::Relaxed);

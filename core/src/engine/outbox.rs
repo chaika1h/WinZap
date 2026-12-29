@@ -42,6 +42,7 @@ struct Going {
     with: With,
     at: At,
     tries: u8,
+    offline_tries: u8,
     order: u64,
 }
 
@@ -101,6 +102,15 @@ impl Turn {
     }
 }
 
+fn remove_temporary(going: &Going) {
+    if let Some(file) = &going.with.file
+        && file.temporary
+        && !file.path.is_empty()
+    {
+        let _ = std::fs::remove_file(&file.path);
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Outbox {
     going: HashMap<String, Going>,
@@ -114,6 +124,9 @@ pub(super) struct Outbox {
 
 impl Outbox {
     pub fn clear(&mut self) {
+        for going in self.going.values() {
+            remove_temporary(going);
+        }
         *self = Self::default();
     }
 
@@ -137,9 +150,47 @@ impl Outbox {
         going.iter().map(|going| going.shown.clone()).collect()
     }
 
+    /// Moves pending messages and edits/deletes from an alias id (`@lid`) to
+    /// the phone-number id once the two are merged.
+    pub fn rename_chat(&mut self, from: &str, into: &str) {
+        if from == into {
+            return;
+        }
+        for going in self.going.values_mut() {
+            if going.shown.chat == from {
+                going.shown.chat = into.to_owned();
+            }
+            if let Some(file) = &mut going.with.file
+                && file.chat == from
+            {
+                file.chat = into.to_owned();
+            }
+        }
+        for (change, _) in self.changes.values_mut() {
+            match change {
+                Change::Delete { chat, .. } | Change::Edit { chat, .. } if chat == from => {
+                    *chat = into.to_owned();
+                }
+                _ => {}
+            }
+        }
+    }
+
     /// The chat goes, and what waits in it.
     pub fn forget_chat(&mut self, chat: &str) {
-        self.going.retain(|_, going| going.shown.chat != chat);
+        self.forget_chat_through(chat, None);
+    }
+
+    /// Drops waiting entries in `chat` up to `through` (or all when `None`).
+    pub fn forget_chat_through(&mut self, chat: &str, through: Option<i64>) {
+        let through = through.filter(|ts| *ts > 0);
+        self.going.retain(|_, going| {
+            let drop = going.shown.chat == chat && through.is_none_or(|ts| going.shown.ts <= ts);
+            if drop {
+                remove_temporary(going);
+            }
+            !drop
+        });
     }
 
     fn answer(&mut self, id: &str) -> Option<Option<String>> {
@@ -212,6 +263,7 @@ impl Engine {
                     with: With::default(),
                     at,
                     tries: 0,
+                    offline_tries: 0,
                     order,
                 },
             );
@@ -245,6 +297,7 @@ impl Engine {
                 with,
                 at: At::Waiting,
                 tries: 0,
+                offline_tries: 0,
                 order,
             },
         );
@@ -337,6 +390,11 @@ impl Engine {
             return;
         }
         let id = message.id.clone();
+        // A receipt can arrive and settle the outbox entry before our task
+        // reports the write; don't re-insert an already-archived message.
+        if !self.outbox.holds(&id) && self.store.message(&message.chat, &id).is_some() {
+            return;
+        }
         let shown = if self.outbox.holds(&id) {
             message.status = 0;
             message.pending = true;
@@ -354,7 +412,7 @@ impl Engine {
         };
         if let Some(mut message) = shown {
             // Written before: the copy of its file made then.
-            if going.tries > 0 && message.media_path.is_empty() {
+            if (going.tries > 0 || going.offline_tries > 0) && message.media_path.is_empty() {
                 message.media_path = std::mem::take(&mut going.shown.media_path);
             }
             if let Some(full) = going.with.picture.as_deref().and_then(picture_bytes) {
@@ -403,10 +461,7 @@ impl Engine {
 
     /// Somebody has it, so WhatsApp does.
     pub(super) fn received(&mut self, id: &str) {
-        if matches!(
-            self.outbox.going.get(id).map(|going| going.at),
-            Some(At::Written(_) | At::Failed)
-        ) {
+        if self.outbox.holds(id) {
             self.taken(id);
         }
     }
@@ -472,14 +527,18 @@ impl Engine {
         let Some(going) = self.outbox.going.get_mut(&id) else {
             return;
         };
-        going.tries += 1;
-        if offline && going.tries < TRIES * 2 {
-            going.at = At::Waiting;
-            if self.connected && self.sender().is_some() {
-                // There is another one already.
-                self.send_going(&id);
+        if offline {
+            going.offline_tries = going.offline_tries.saturating_add(1);
+            if going.offline_tries < TRIES * 2 {
+                going.at = At::Waiting;
+                if self.connected && self.sender().is_some() {
+                    // There is another one already.
+                    self.send_going(&id);
+                }
+                return;
             }
-            return;
+        } else {
+            going.tries = going.tries.saturating_add(1);
         }
         self.not_sent(&id);
         self.error(&error);
@@ -509,6 +568,7 @@ impl Engine {
             return;
         }
         going.tries = 0;
+        going.offline_tries = 0;
         going.shown.failed = false;
         going.shown.ts = now();
         let (chat, ts) = (going.shown.chat.clone(), going.shown.ts);
@@ -532,6 +592,7 @@ impl Engine {
         let Some(going) = self.outbox.going.remove(id) else {
             return false;
         };
+        remove_temporary(&going);
         let _ = self.store.outbox_remove(id);
         self.emit.emit(&Event::Deleted {
             chat: &going.shown.chat,
@@ -614,6 +675,9 @@ impl Engine {
 
     /// A deletion or an edit was written, under an id of its own.
     pub(super) fn change_written(&mut self, id: String, change: Change) {
+        if self.me.is_none() {
+            return;
+        }
         match self.outbox.answer(&id) {
             Some(error) => {
                 self.outbox
@@ -931,5 +995,117 @@ mod tests {
         among(&mut messages, vec![at("b", 5), at("d", 5), at("e", 20)]);
         let ids: Vec<&str> = messages.iter().map(|message| message.id.as_str()).collect();
         assert_eq!(ids, ["a", "b", "d", "c", "e"]);
+    }
+
+    #[test]
+    fn offline_retries_do_not_exhaust_online_send_cap_and_early_receipt_does_not_duplicate() {
+        let (mut engine, _) = engine();
+        let id = say(&mut engine, "offline msg");
+        // Three offline send failures must leave `tries == 0` so reconnect can still send it.
+        for _ in 0..TRIES {
+            engine.send_failed(CHAT.into(), id.clone(), "offline".into(), true, None);
+        }
+        let going = &engine.outbox.going[&id];
+        assert_eq!(going.tries, 0);
+        assert_eq!(going.offline_tries, TRIES);
+        assert!(going.at == At::Waiting);
+
+        // A receipt arriving while still At::Sending settles the outbox entry, and a late
+        // `written()` for the same message must not resurrect a pending duplicate.
+        let mut msg = going.shown.clone();
+        let wire = going.wire.clone().unwrap();
+        engine.outbox.going.get_mut(&id).unwrap().at = At::Sending;
+        engine.received(&id);
+        assert!(!engine.outbox.holds(&id));
+        assert!(engine.store.message(CHAT, &id).is_some());
+        msg.status = SENT;
+        engine.written(msg, wire);
+        assert!(!engine.outbox.holds(&id));
+    }
+
+    #[test]
+    fn rename_chat_logout_guard_and_temporary_cleanup_work() {
+        let (mut engine, _) = engine();
+        let lid = "123456@lid";
+        let pn = "905551112233@s.whatsapp.net";
+        let temp = std::env::temp_dir().join(format!("winzap-outbox-tmp-{}", std::process::id()));
+        std::fs::write(&temp, b"voice").unwrap();
+        let temp_path = temp.to_string_lossy().into_owned();
+
+        let shown = Message {
+            id: "M-TMP".into(),
+            chat: lid.into(),
+            ts: 100,
+            kind: "audio".into(),
+            ..Message::default()
+        };
+        let req = MediaRequest {
+            chat: lid.into(),
+            kind: "audio".into(),
+            path: temp_path,
+            caption: String::new(),
+            mimetype: String::new(),
+            file_name: String::new(),
+            width: 0,
+            height: 0,
+            thumb: String::new(),
+            reply_to: None,
+            duration: 1,
+            ptt: true,
+            gif: false,
+            waveform: String::new(),
+            view_once: false,
+            mentions: Vec::new(),
+            temporary: true,
+        };
+        engine.begin_send(
+            shown,
+            None,
+            With {
+                file: Some(Box::new(req)),
+                ..With::default()
+            },
+        );
+        engine.change_written(
+            "DEL-1".into(),
+            Change::Delete {
+                chat: lid.into(),
+                id: "OLD".into(),
+                ours: true,
+            },
+        );
+
+        engine.outbox.rename_chat(lid, pn);
+        assert!(engine.outbox.of_chat(lid).is_empty());
+        assert_eq!(engine.outbox.of_chat(pn).len(), 1);
+        assert_eq!(
+            engine.outbox.going["M-TMP"]
+                .with
+                .file
+                .as_ref()
+                .unwrap()
+                .chat,
+            pn
+        );
+        match &engine.outbox.changes["DEL-1"].0 {
+            Change::Delete { chat, .. } => assert_eq!(chat, pn),
+            _ => panic!("expected delete change"),
+        }
+
+        // Dropping an unsent temporary media item deletes its temp file.
+        assert!(engine.drop_going("M-TMP"));
+        assert!(!temp.exists());
+
+        // Logged out: change_written is ignored.
+        engine.me = None;
+        engine.change_written(
+            "DEL-2".into(),
+            Change::Delete {
+                chat: pn.into(),
+                id: "OLD2".into(),
+                ours: true,
+            },
+        );
+        assert!(!engine.outbox.changes.contains_key("DEL-2"));
     }
 }

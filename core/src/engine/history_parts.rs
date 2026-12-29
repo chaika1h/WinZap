@@ -160,6 +160,10 @@ fn with_payload(mut note: Vec<u8>, payload: Option<Vec<u8>>) -> Vec<u8> {
 impl Engine {
     /// A part was announced: noted before the server hears that it was.
     pub(super) fn note_part(&mut self, key: &HistorySyncKey, note: &[u8], kept: Kept) {
+        if self.client.is_none() {
+            let _ = kept.send(Err("logged out".to_owned()));
+            return;
+        }
         let noted = self
             .store
             .note_history_part(&key.chat, &key.sender, &key.id, note, now())

@@ -8,27 +8,42 @@ impl Engine {
     /// A code to type on the phone that has `number`. It comes as an event;
     /// why there is none, as another.
     pub(super) fn link_by_phone(&self, number: String) {
-        let client = self
-            .client
-            .clone()
-            .filter(|client| !self.connected && client.is_socket_connected());
+        let client = self.client.clone().filter(|client| {
+            !self.connected && client.pn().is_none() && client.is_socket_connected()
+        });
         let Some(client) = client else {
             self.emit.emit(&Event::LinkCodeFailed { why: "offline" });
             return;
         };
+        let turn = self
+            .link_code_gen
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
+            .wrapping_add(1);
+        let current = self.link_code_gen.clone();
+        let lock = self.link_code_lock.clone();
         let inputs = self.inputs.clone();
         tokio::spawn(async move {
+            let _guard = lock.lock().await;
+            if current.load(std::sync::atomic::Ordering::Acquire) != turn {
+                return;
+            }
             // One asked for before would be in the way of this one.
             client.cancel_pair_code().await;
+            if current.load(std::sync::atomic::Ordering::Acquire) != turn {
+                return;
+            }
             let asked = PairCodeOptions {
                 phone_number: number,
                 ..Default::default()
             };
             if let Err(error) = client.pair_with_code(asked).await {
+                if current.load(std::sync::atomic::Ordering::Acquire) != turn {
+                    return;
+                }
                 // Not the error itself: it can have the number in it.
                 let why = why_none(&error);
                 log::warn!("no code to type on the phone: {why}");
-                let _ = inputs.send(Input::LinkCodeFailed(why));
+                let _ = inputs.send(Input::LinkCodeFailed(turn, why));
             }
         });
     }
@@ -38,10 +53,16 @@ impl Engine {
         if self.connected {
             return;
         }
+        self.link_code_gen
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
         if self.codes_gone {
             self.restart_bot().await;
         } else if let Some(client) = self.client.clone() {
-            tokio::spawn(async move { client.cancel_pair_code().await });
+            let lock = self.link_code_lock.clone();
+            tokio::spawn(async move {
+                let _guard = lock.lock().await;
+                client.cancel_pair_code().await;
+            });
         }
     }
 

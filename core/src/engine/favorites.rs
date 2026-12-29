@@ -98,6 +98,9 @@ impl Engine {
         result: Result<Option<Vec<u8>>, String>,
     ) {
         self.favorite_sync.in_flight = false;
+        if self.me.is_none() {
+            return;
+        }
         match result {
             Ok(media) => {
                 self.favorite_sync.failures = 0;
@@ -134,12 +137,11 @@ impl Engine {
     fn sticker_named(&self, hash: &str) -> Option<(StickerMessage, Option<PathBuf>)> {
         let id = store::sticker_file_id(hash)?;
         let cached = media::sticker_cache_path(&self.dir, &id);
-        let decode = |media: &[u8], path: String| {
-            let sticker = StickerMessage::decode_from_slice(media).ok()?;
+        let with_file = |sticker: StickerMessage, path: String| {
             let file = [cached.clone(), PathBuf::from(path)]
                 .into_iter()
-                .find(|path| path.is_file());
-            Some((sticker, file))
+                .find(|path| !path.as_os_str().is_empty() && path.is_file());
+            (sticker, file)
         };
         let bytes = media::hash_bytes(hash)?;
         self.store
@@ -147,12 +149,16 @@ impl Engine {
             .unwrap_or_default()
             .into_iter()
             .find_map(|(_, _, media, path, ..)| {
-                decode(&media, path)
-                    .filter(|(sticker, _)| sticker.file_sha256.as_deref() == Some(&bytes[..]))
+                let sticker = StickerMessage::decode_from_slice(&media).ok()?;
+                if sticker.file_sha256.as_deref() != Some(&bytes[..]) {
+                    return None;
+                }
+                Some(with_file(sticker, path))
             })
             .or_else(|| {
                 let (_, media, path) = self.store.media(store::STICKER_FILES, &id).ok()??;
-                decode(&media, path)
+                let sticker = StickerMessage::decode_from_slice(&media).ok()?;
+                Some(with_file(sticker, path))
             })
     }
 }

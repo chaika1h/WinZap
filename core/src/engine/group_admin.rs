@@ -329,7 +329,8 @@ impl Engine {
                         .await
                         .map(|_| true),
                     Err(error) => {
-                        let _ = inputs.send(Input::Error(format!("Couldn't read the picture: {error}")));
+                        let _ = inputs
+                            .send(Input::Error(format!("Couldn't read the picture: {error}")));
                         return;
                     }
                 },
@@ -344,8 +345,9 @@ impl Engine {
                     let _ = inputs.send(Input::GroupPictureSaved { chat, changed });
                 }
                 Err(error) => {
-                    let _ =
-                        inputs.send(Input::Error(format!("Couldn't change the group picture: {error}")));
+                    let _ = inputs.send(Input::Error(format!(
+                        "Couldn't change the group picture: {error}"
+                    )));
                 }
             }
         });

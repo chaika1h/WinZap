@@ -123,10 +123,11 @@ impl Engine {
     pub(super) fn phone_answered(&mut self, answer: PhoneAnswer, opened: bool) {
         match answer {
             PhoneAnswer::Sealed => {
-                self.sealed_copies += 1;
-                if self.sealed_copies == ENOUGH {
+                self.sealed_copies = self.sealed_copies.saturating_add(1);
+                if self.sealed_copies >= ENOUGH && !self.phone_seals_copies() {
                     log::info!("the phone's copies don't open here: not asked for by itself");
                     let _ = self.store.set_meta(SEALS, &now().to_string());
+                    self.sealed_copies = 0;
                 }
             }
             PhoneAnswer::Sent if opened => {
@@ -233,9 +234,20 @@ mod tests {
         // Asked for by a click, one opened: asked by itself again.
         engine.phone_answered(PhoneAnswer::Sent, true);
         assert!(!engine.phone_seals_copies());
-        // Two weeks on it is tried anew.
+        // Two weeks on it is tried anew, and another round of sealed copies
+        // suppresses auto-requests again even without an intervening success.
         let old = now() - FOR - 1;
         engine.store.set_meta(SEALS, &old.to_string()).unwrap();
         assert!(!engine.phone_seals_copies());
+        for _ in 0..ENOUGH {
+            engine.phone_answered(PhoneAnswer::Sealed, false);
+        }
+        assert!(engine.phone_seals_copies());
+        engine.store.set_meta(SEALS, &old.to_string()).unwrap();
+        assert!(!engine.phone_seals_copies());
+        for _ in 0..ENOUGH {
+            engine.phone_answered(PhoneAnswer::Sealed, false);
+        }
+        assert!(engine.phone_seals_copies());
     }
 }

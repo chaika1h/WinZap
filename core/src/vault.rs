@@ -60,6 +60,7 @@ impl std::fmt::Debug for DbKey {
 }
 
 /// Why a key can't be unsealed.
+#[cfg_attr(not(windows), allow(dead_code))]
 #[derive(Debug, PartialEq)]
 enum Unsealing {
     /// It isn't this Windows user's, or is damaged: it never will be.

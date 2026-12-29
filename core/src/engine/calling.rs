@@ -1939,22 +1939,29 @@ impl Engine {
                         let id = current.id.clone();
                         self.emit.emit(&Event::CallNotice { id: &id, notice });
                     }
-                    CallInput::DeviceGone { mic, speaker, .. } => {
+                    CallInput::DeviceGone {
+                        generation,
+                        mic,
+                        speaker,
+                    } => {
                         if let Some(devices) = current.devices.clone() {
+                            let inputs = self.inputs.clone();
                             tokio::task::spawn_blocking(move || {
                                 let mut devices = devices
                                     .lock()
                                     .unwrap_or_else(std::sync::PoisonError::into_inner);
-                                if let Err(error) = devices.leave_gone(mic, speaker) {
-                                    log::warn!("call: no other device: {error}");
+                                let (mic_ok, speaker_ok) = devices.leave_gone(mic, speaker);
+                                for (switched, notice) in
+                                    [(mic_ok, "mic_gone"), (speaker_ok, "speaker_gone")]
+                                {
+                                    if switched {
+                                        let _ = inputs.send(Input::Call(CallInput::Notice {
+                                            generation,
+                                            notice,
+                                        }));
+                                    }
                                 }
                             });
-                        }
-                        let id = current.id.clone();
-                        for (gone, notice) in [(mic, "mic_gone"), (speaker, "speaker_gone")] {
-                            if gone {
-                                self.emit.emit(&Event::CallNotice { id: &id, notice });
-                            }
                         }
                     }
                     CallInput::Picture { number, .. } => {
