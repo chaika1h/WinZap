@@ -135,6 +135,7 @@ Run through this 2-minute check on Windows before installing or tagging a releas
 - [ ] Someone else shares their screen: it is seen whole, stays while nothing moves on it, and in a group comes to the front, and goes back when they stop.
 - [ ] Start a call here, to a person and to a group: the phone shows it as one you made, answered or not, and once only.
 - [ ] Call a group with only one other person in it: they are called as from their own chat, and the call is kept there, not in the group.
+- [ ] Answer a call here, close its window before it connects, and answer it on the phone: it isn't among the missed ones.
 - [ ] A group's call missed while WinZap was closed shows under the group, not under who called.
 
 ## 5. Communities

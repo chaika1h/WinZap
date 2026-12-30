@@ -702,11 +702,20 @@ impl Engine {
                 Some("rejected_elsewhere") => self.finish_ringing_elsewhere(call_id, false),
                 _ => self.stop_ringing(call_id, "missed"),
             },
-            CallAction::Terminate { call_id, .. } => {
+            CallAction::Terminate {
+                call_id, reason, ..
+            } => {
                 if let Some(current) = &mut self.calls.current
                     && current.id == *call_id
                 {
                     current.hung_up = true;
+                }
+                // Tried here, where it didn't connect, and taken on the
+                // phone then: not a missed one.
+                if reason.as_deref() == Some("accepted_elsewhere") {
+                    let at = call.timestamp.map_or_else(now, |at| at.as_secs());
+                    self.call_resolved(call_id, &call.from, at, "answered");
+                    self.emit_calls();
                 }
             }
             _ => {}
@@ -3652,6 +3661,46 @@ mod tests {
                     && event["ids"][0] == "call-AB"
             });
             assert!(gone, "the line goes from the window too");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_call_that_failed_here_and_was_taken_on_the_phone_is_not_missed() {
+        let taken_on_the_phone = || {
+            let mut call = offer();
+            call.action = CallAction::Terminate {
+                call_id: "AB".into(),
+                call_creator: CALLER.parse().unwrap(),
+                reason: Some("accepted_elsewhere".into()),
+                duration: None,
+                audio_duration: None,
+            };
+            call
+        };
+        // The phone takes it once it failed here, or while it still connects.
+        for failed_first in [true, false] {
+            let (mut engine, _) = engine();
+            engine.call_signal(&offer_at(1_000));
+            engine.calls.ringing.remove("AB");
+            engine.calls.current = Some(Current {
+                id: "AB".into(),
+                state: "connecting",
+                group: true,
+                video: true,
+                caller: CALLER.into(),
+                ts: 1_000,
+                ..Current::new(1, GROUP, Sights::default())
+            });
+            if failed_first {
+                engine.finish_call("failed", "");
+                assert_eq!(listed(&engine).2, "missed");
+                engine.call_signal(&taken_on_the_phone());
+            } else {
+                engine.call_signal(&taken_on_the_phone());
+                engine.finish_call("failed", "");
+            }
+            assert_eq!(listed(&engine), (GROUP.into(), true, "answered".into()));
+            assert_eq!(bubble(&engine).1, "", "nor in the group");
         }
     }
 
