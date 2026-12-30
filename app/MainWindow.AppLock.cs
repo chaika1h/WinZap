@@ -182,6 +182,7 @@ public sealed partial class MainWindow
     private void CloseWhatIsOver()
     {
         DropMediaWindow();
+        _callWindow?.CloseDialogs();
         if (Root.XamlRoot is not { } root)
         {
             return;

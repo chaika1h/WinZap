@@ -34,10 +34,10 @@ public sealed partial class MainWindow
     /// <summary>Asks for people or chats. Null when it was closed.</summary>
     /// <param name="shown">The window, for what is put in it to tell it of a
     /// change (<see cref="PeopleWindow.Check"/>).</param>
-    private async Task<PeopleAnswer?> AskPeopleAsync(PeopleAsk ask, Action<PeopleWindow>? shown = null)
+    private async Task<PeopleAnswer?> AskPeopleAsync(PeopleAsk ask, Action<PeopleWindow>? shown = null, Microsoft.UI.Xaml.XamlRoot? over = null)
     {
         object faces = OwnListFaces();
-        var window = new PeopleWindow(Content.XamlRoot, ask, ShowListFace);
+        var window = new PeopleWindow(over ?? Content.XamlRoot, ask, ShowListFace);
         shown?.Invoke(window);
         Action arrived = window.Fill;
         _contactsArrived = arrived;

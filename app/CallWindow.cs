@@ -522,6 +522,7 @@ internal sealed partial class CallWindow : Window
             _reactionTimer.Stop();
             _closes?.Stop();
             _picker?.Close();
+            CloseDialogs();
             LetGoOfCamera();
             Motion.LetGo(_root);
             if (Ended)
@@ -841,6 +842,7 @@ internal sealed partial class CallWindow : Window
         Ended = true;
         Ringing = false;
         _picker?.Close();
+        CloseDialogs();
         _ticker.Stop();
         _reactionTimer.Stop();
         _waitingBanner.Visibility = Visibility.Collapsed;
@@ -905,6 +907,19 @@ internal sealed partial class CallWindow : Window
         Ringing = false;
         _ticker.Stop();
         Close();
+    }
+
+    /// <summary>A dialog over it goes: the call is over, or WinZap locked.</summary>
+    public void CloseDialogs()
+    {
+        if (Content?.XamlRoot is not XamlRoot root)
+        {
+            return;
+        }
+        foreach (Popup popup in VisualTreeHelper.GetOpenPopupsForXamlRoot(root))
+        {
+            (popup.Child as ContentDialog)?.Hide();
+        }
     }
 
     public void Notice(string text, bool lasting = true)

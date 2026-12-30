@@ -261,17 +261,22 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Add people, from a call's window: the people picked ring, and
-    /// a person's call goes on as a group's.</summary>
+    /// a person's call goes on as a group's. They are picked in that window:
+    /// it is over all the others, and hid the dialog in WinZap's own.</summary>
     private async Task AddToCallAsync()
     {
-        ShowFromBackground();
-        await HeadedDialog.NoneOpenAsync();
+        if (HeadedDialog.AnyOpen)
+        {
+            // There, and only one can be open.
+            ShowFromBackground();
+            await HeadedDialog.NoneOpenAsync();
+        }
         // Over, or locked, meanwhile.
         if (_locked || _callWindow is not { Ended: false } window)
         {
             return;
         }
-        List<string>? people = await PickChatsAsync(Strings.T("Add to call"), AddWords, peopleOnly: true, without: window.InIt.ToHashSet());
+        List<string>? people = await PickChatsAsync(Strings.T("Add to call"), AddWords, peopleOnly: true, without: window.InIt.ToHashSet(), over: window.Content.XamlRoot);
         // Not into another call than the one they were picked for.
         if (people is { Count: > 0 } && ReferenceEquals(_callWindow, window) && !window.Ended)
         {

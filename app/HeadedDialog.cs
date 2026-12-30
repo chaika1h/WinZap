@@ -106,6 +106,8 @@ internal static class HeadedDialog
 
     private static Task _open = Task.CompletedTask;
 
+    public static bool AnyOpen => !_open.IsCompleted;
+
     /// <summary>Done when no dialog is open. For what comes from outside (a
     /// link, files to send) and can't know: WinUI shows one at a time and
     /// throws at the second, and what was asked for was lost.</summary>

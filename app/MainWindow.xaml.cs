@@ -2832,8 +2832,9 @@ public sealed partial class MainWindow : Window
 
     /// <summary>Asks which chats something goes to (Forward, sending a call
     /// link), or whom to call. Null when it was closed.</summary>
+    /// <param name="over">The window it opens in, when it isn't this one.</param>
     private async Task<List<string>?> PickChatsAsync(string title, Func<int, string> act, bool peopleOnly = false, FrameworkElement? foot = null,
-        IReadOnlySet<string>? without = null)
+        IReadOnlySet<string>? without = null, XamlRoot? over = null)
     {
         PeopleAnswer? answer = await AskPeopleAsync(new PeopleAsk
         {
@@ -2842,7 +2843,7 @@ public sealed partial class MainWindow : Window
             Rows = query => EveryoneRows(query, peopleOnly, without),
             Act = act,
             Foot = foot,
-        });
+        }, over: over);
         return answer?.People.Select(chat => chat.Id).ToList();
     }
 
