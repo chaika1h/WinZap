@@ -15,7 +15,7 @@ use whatsapp_rust::waproto::whatsapp as wa;
 use serde::Serialize;
 
 use super::{Engine, Event, Input, file_stem, now, seconds};
-use crate::store::{Call, CallWith, GalleryItem, Group, Label, Message};
+use crate::store::{Call, CallWith, Group, Label, Message};
 
 /// How long the window tells of a call that was missed and not returned.
 const MISSED_KEPT: i64 = 7 * 24 * 60 * 60;
@@ -40,7 +40,6 @@ pub(super) struct Details {
     pub created_at: i64,
     pub members: Vec<Member>,
     /// The newest downloaded photos, and how many photos the chat has.
-    pub media: Vec<GalleryItem>,
     pub media_count: u32,
     pub muted: bool,
     pub archived: bool,
@@ -1321,7 +1320,6 @@ impl Engine {
         } else {
             "person"
         };
-        let (media, media_count) = self.store.chat_media(chat, 12).unwrap_or_default();
         let (archived, muted) = self.store.chat_flags(chat);
         let (community, community_name, community_groups, announcement) = if kind == "group" {
             self.community_of(chat).unwrap_or_default()
@@ -1347,8 +1345,7 @@ impl Engine {
                 "person" => String::new(),
                 _ => "Group".to_owned(),
             },
-            media,
-            media_count,
+            media_count: self.store.photo_count(chat),
             muted,
             archived,
             ephemeral: self.store.ephemeral(chat),

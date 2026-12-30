@@ -153,15 +153,6 @@ pub struct Receipt {
     pub played_at: i64,
 }
 
-/// A photo among a chat's media.
-#[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct GalleryItem {
-    pub chat: String,
-    pub id: String,
-    pub path: String,
-    pub ts: i64,
-}
-
 /// Optional filters for [`Store::search_filtered`].
 #[derive(Debug, Default, Clone, Copy)]
 pub struct SearchFilter<'a> {
@@ -1503,6 +1494,12 @@ impl Store {
             "CREATE INDEX IF NOT EXISTS messages_by_chat_kind ON messages (chat, kind, ts);
              CREATE INDEX IF NOT EXISTS messages_with_links ON messages (chat, ts) WHERE {};",
             attachment_filter("links")
+        ));
+        // The media the same way: whether a video is a GIF is in no index
+        // else, and was read from each message, past its picture.
+        let _ = db.execute_batch(&format!(
+            "CREATE INDEX IF NOT EXISTS messages_media ON messages (chat, ts, kind, gif) WHERE {};",
+            attachment_filter("media")
         ));
         // Only the messages that carry a tag, by sender: a member's newest
         // tag is found at once instead of by reading the whole chat.
@@ -4294,29 +4291,15 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
-    /// A chat's downloaded photos, newest first, and how many photos it has
-    /// in all (downloaded or not).
-    pub fn chat_media(&self, chat: &str, limit: u32) -> Result<(Vec<GalleryItem>, u32)> {
-        let mut statement = self.db.prepare(
-            "SELECT chat, id, media_path, ts FROM messages
-             WHERE chat = ?1 AND kind = 'image' AND media_path <> ''
-             ORDER BY ts DESC LIMIT ?2",
-        )?;
-        let rows = statement.query_map(params![chat, limit], |row| {
-            Ok(GalleryItem {
-                chat: row.get(0)?,
-                id: row.get(1)?,
-                path: row.get(2)?,
-                ts: row.get(3)?,
-            })
-        })?;
-        let items = rows.collect::<rusqlite::Result<Vec<_>>>()?;
-        let count: u32 = self.db.query_row(
-            "SELECT COUNT(*) FROM messages WHERE chat = ?1 AND kind = 'image'",
-            [chat],
-            |row| row.get(0),
-        )?;
-        Ok((items, count))
+    /// How many photos a chat has.
+    pub fn photo_count(&self, chat: &str) -> u32 {
+        self.db
+            .query_row(
+                "SELECT COUNT(*) FROM messages WHERE chat = ?1 AND kind = 'image'",
+                [chat],
+                |row| row.get(0),
+            )
+            .unwrap_or(0)
     }
 
     /// One tab of a chat's "Media, links and docs": `media` (photos, videos,
@@ -7644,9 +7627,10 @@ mod tests {
         // A large group's info opens without reading all its messages.
         let store = Store::open(Path::new(":memory:")).unwrap();
         for (tab, index) in [
-            ("media", "messages_by_chat_kind"),
-            ("docs", "messages_by_chat_kind"),
-            ("links", "messages_with_links"),
+            // Covering: not even one of the messages counted is read.
+            ("media", "COVERING INDEX messages_media "),
+            ("docs", "COVERING INDEX messages_by_chat_kind "),
+            ("links", "INDEX messages_with_links "),
         ] {
             let plan: Vec<String> = store
                 .db
