@@ -14,7 +14,6 @@ use whatsapp_rust::CallError;
 use whatsapp_rust::client::Client;
 use whatsapp_rust::voip::{CallHandle, ScreenShareState, TimedVideoFrame, VideoSource};
 use whatsapp_rust::wacore::stanza::group_call::build_screen_share;
-use whatsapp_rust::wacore::time::Instant as MediaInstant;
 
 use super::call_health::{Health, MUCH_LOST, SOME_LOST, Why};
 use super::call_video::Screen;
@@ -656,13 +655,11 @@ fn send(state: &State, pieces: &async_channel::Sender<TimedVideoFrame>, failed: 
         }
         // On the clock pictures are timed by: 90 000 a second, around and around.
         let timestamp = (since.as_micros() * 9 / 100) as u32;
+        // Not when it was taken (`captured_at`): with that in its pieces, phones
+        // in a group's call showed few of the frames.
         let piece = TimedVideoFrame::builder()
             .data(piece.data)
             .timestamp(timestamp)
-            // Its pieces leave spread out: with this their phone knows how
-            // long each waited here, and doesn't take it for a poor line,
-            // which it would hold the picture back for.
-            .captured_at(MediaInstant::now() - at.elapsed())
             .build();
         // There is room, and the library holds its end only while it takes them.
         let _ = pieces.try_send(piece);
