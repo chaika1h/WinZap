@@ -7,7 +7,7 @@
 //! picture is read: see [`crate::picture`]).
 
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use openh264::encoder::{
     BitRate, Complexity, EncoderConfig, FrameRate, FrameType, IntraFramePeriod, Level, Profile,
@@ -76,12 +76,13 @@ pub(crate) fn want(wanted: bool) {
 }
 
 /// A new frame of the camera (`width` × `height`, both even): its light and
-/// its colors, each with its rows' length.
+/// its colors, each with its rows' length; taken `age` ago.
 pub(crate) fn give(
     (light, light_stride): (&[u8], usize),
     (colors, colors_stride): (&[u8], usize),
     width: usize,
     height: usize,
+    age: Duration,
 ) {
     let holds =
         |plane: &[u8], stride: usize, rows: usize| plane.len() >= stride * (rows - 1) + width;
@@ -93,7 +94,7 @@ pub(crate) fn give(
     {
         return;
     }
-    put(width, height, false, |pixels| {
+    put(width, height, false, age, |pixels| {
         pixels.clear();
         for (plane, stride, rows) in [
             (light, light_stride, height),
@@ -119,7 +120,7 @@ pub(crate) fn give_screen(screen: &[u8], stride: usize, width: usize, height: us
     {
         return;
     }
-    put(width, height, true, |pixels| {
+    put(width, height, true, Duration::ZERO, |pixels| {
         to_nv12(screen, stride, width, height, pixels);
     });
 }
@@ -131,7 +132,7 @@ fn can_be_sent(width: usize, height: usize) -> bool {
 
 /// The newest frame from now on: its pixels are what `fill` makes of the
 /// buffer, which has those of one before.
-fn put(width: usize, height: usize, screen: bool, fill: impl FnOnce(&mut Vec<u8>)) {
+fn put(width: usize, height: usize, screen: bool, age: Duration, fill: impl FnOnce(&mut Vec<u8>)) {
     let mut newest = newest();
     if !newest.wanted {
         return;
@@ -140,7 +141,7 @@ fn put(width: usize, height: usize, screen: bool, fill: impl FnOnce(&mut Vec<u8>
     frame.width = width;
     frame.height = height;
     frame.screen = screen;
-    frame.at = Some(Instant::now());
+    frame.at = Instant::now().checked_sub(age);
     fill(&mut frame.pixels);
     newest.fresh = true;
     CAME.notify_all();
@@ -443,8 +444,6 @@ impl Encoder {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use std::time::Duration;
-
     use super::*;
     use crate::picture::tests::{ALONE, COLORS, colors};
     use crate::picture::{Decoder, Seen};
@@ -729,7 +728,7 @@ pub(crate) mod tests {
         let (light, colors) = quarters.pixels.split_at(32);
         let mut frame = Frame::default();
         // Nobody to take it: not kept.
-        give((light, 8), (colors, 8), 8, 4);
+        give((light, 8), (colors, 8), 8, 4, Duration::ZERO);
         assert!(!newest().fresh);
         want(true);
         // With gaps between its rows, as some cameras give them.
@@ -742,14 +741,20 @@ pub(crate) mod tests {
             wide.truncate(wide.len() - 5);
             wide
         };
-        give((&gaps(light), 13), (&gaps(colors), 13), 8, 4);
+        give(
+            (&gaps(light), 13),
+            (&gaps(colors), 13),
+            8,
+            4,
+            Duration::ZERO,
+        );
         assert!(next(&mut frame, || false));
         assert_eq!((frame.width, frame.height), (8, 4));
         assert!(frame.pixels == quarters.pixels && frame.at.is_some());
         // Too short, or an odd size: nothing to take.
-        give((&light[1..], 8), (colors, 8), 8, 4);
-        give((light, 7), (colors, 8), 8, 4);
-        give((light, 8), (colors, 8), 7, 4);
+        give((&light[1..], 8), (colors, 8), 8, 4, Duration::ZERO);
+        give((light, 7), (colors, 8), 8, 4, Duration::ZERO);
+        give((light, 8), (colors, 8), 7, 4, Duration::ZERO);
         give_screen(&[0; 127], 32, 8, 4);
         give_screen(&[0; 128], 31, 8, 4);
         give_screen(&[0; 128], 32, 8, 3);
@@ -758,7 +763,7 @@ pub(crate) mod tests {
         give_screen(&[255; 128], 32, 8, 4);
         assert!(next(&mut frame, || false) && frame.screen);
         assert_eq!(frame.pixels[..32], [235; 32]);
-        give((light, 8), (colors, 8), 8, 4);
+        give((light, 8), (colors, 8), 8, 4, Duration::ZERO);
         assert!(next(&mut frame, || false) && !frame.screen);
         // Over while one waits.
         let over = std::sync::atomic::AtomicBool::new(false);

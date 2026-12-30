@@ -282,6 +282,7 @@ internal sealed class CallCamera : IOwnPicture
             {
                 return;
             }
+            _taken = frame.SystemRelativeTime;
             if (!CameraBitmap.Read(frame, _give))
             {
                 // Not as it was asked for: made so, the slow way.
@@ -305,6 +306,18 @@ internal sealed class CallCamera : IOwnPicture
         }
     }
 
+    /// <summary>When the frame being read was taken, on the clock that runs
+    /// since Windows started.</summary>
+    private TimeSpan? _taken;
+
+    /// <summary>How long ago that was; nothing when the camera's word for it
+    /// can't be right.</summary>
+    private TimeSpan Age()
+    {
+        TimeSpan age = System.Diagnostics.Stopwatch.GetElapsedTime(0) - (_taken ?? TimeSpan.MaxValue);
+        return age > TimeSpan.Zero && age < TimeSpan.FromMilliseconds(500) ? age : TimeSpan.Zero;
+    }
+
     /// <summary>A frame, read where Windows holds it: to the engine, and
     /// small for the corner.</summary>
     private unsafe void Give(byte* start, uint length, BitmapPlaneDescription light, BitmapPlaneDescription colours, int width, int height)
@@ -319,7 +332,7 @@ internal sealed class CallCamera : IOwnPicture
         }
         if (_use == CameraUse.Call)
         {
-            Engine.CameraFrame(start + light.StartIndex, light.Stride, start + colours.StartIndex, colours.Stride, width, height);
+            Engine.CameraFrame(start + light.StartIndex, light.Stride, start + colours.StartIndex, colours.Stride, width, height, Age());
         }
         if (_watched)
         {

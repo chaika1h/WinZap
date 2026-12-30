@@ -14,6 +14,7 @@ use whatsapp_rust::CallError;
 use whatsapp_rust::client::Client;
 use whatsapp_rust::voip::{CallHandle, ScreenShareState, TimedVideoFrame, VideoSource};
 use whatsapp_rust::wacore::stanza::group_call::build_screen_share;
+use whatsapp_rust::wacore::time::Instant as MediaInstant;
 
 use super::call_health::{Health, MUCH_LOST, SOME_LOST, Why};
 use super::call_video::Screen;
@@ -567,10 +568,14 @@ fn send(state: &State, pieces: &async_channel::Sender<TimedVideoFrame>, failed: 
     let mut blocked = 0;
     let mut not_made = 0;
     let mut stood_alone = None;
+    let mut before = began;
     while camera::next(&mut frame, || state.over.load(Ordering::Relaxed)) {
         let Some(at) = frame.at else {
             continue;
         };
+        // Another camera may say its frames are older: never back in time.
+        let at = at.max(before + Duration::from_millis(1));
+        before = at;
         if !state.on.load(Ordering::Relaxed)
             || !state.answered.load(Ordering::Relaxed)
             || !state.taken.load(Ordering::Relaxed)
@@ -629,7 +634,7 @@ fn send(state: &State, pieces: &async_channel::Sender<TimedVideoFrame>, failed: 
         };
         not_made = 0;
         let took = started.elapsed();
-        so_far.count((width, height), took, piece.as_ref());
+        so_far.count((width, height), took, at.elapsed(), piece.as_ref());
         if so_far.is_slow(kind.step()) {
             state.trouble(Why::Computer, at);
         }
@@ -654,6 +659,10 @@ fn send(state: &State, pieces: &async_channel::Sender<TimedVideoFrame>, failed: 
         let piece = TimedVideoFrame::builder()
             .data(piece.data)
             .timestamp(timestamp)
+            // Its pieces leave spread out: with this their phone knows how
+            // long each waited here, and doesn't take it for a poor line,
+            // which it would hold the picture back for.
+            .captured_at(MediaInstant::now() - at.elapsed())
             .build();
         // There is room, and the library holds its end only while it takes them.
         let _ = pieces.try_send(piece);
@@ -673,12 +682,23 @@ struct SoFar {
     bytes: usize,
     took: Duration,
     slowest: Duration,
+    /// From when they were taken till they are handed on.
+    age: Duration,
+    oldest: Duration,
+    /// The bytes of the largest frame.
+    largest: usize,
     /// How long one takes, lately, in milliseconds.
     lately: f32,
 }
 
 impl SoFar {
-    fn count(&mut self, size: (usize, usize), took: Duration, piece: Option<&camera::Piece>) {
+    fn count(
+        &mut self,
+        size: (usize, usize),
+        took: Duration,
+        age: Duration,
+        piece: Option<&camera::Piece>,
+    ) {
         let since = *self.since.get_or_insert_with(Instant::now);
         if self.size != size {
             self.size = size;
@@ -686,6 +706,8 @@ impl SoFar {
             log::info!("our picture: {}x{}", size.0, size.1);
         }
         self.took += took;
+        self.age += age;
+        self.oldest = self.oldest.max(age);
         self.slowest = self.slowest.max(took);
         self.lately += (took.as_secs_f32() * 1000.0 - self.lately) / 20.0;
         match piece {
@@ -693,6 +715,7 @@ impl SoFar {
                 self.frames += 1;
                 self.alone += u32::from(piece.alone);
                 self.bytes += piece.data.len();
+                self.largest = self.largest.max(piece.data.len());
             }
             None => self.left_out += 1,
         }
@@ -713,7 +736,7 @@ impl SoFar {
         let seconds = since.elapsed().as_secs_f32().max(0.001);
         let all = (self.frames + self.left_out).max(1);
         log::info!(
-            "our picture: {}x{}, {} frames in {seconds:.0} s ({} alone, {} left out, {} not made: the way was full), {:.0} kbit/s, {:.1} ms each (slowest {:.1})",
+            "our picture: {}x{}, {} frames in {seconds:.0} s ({} alone, {} left out, {} not made: the way was full), {:.0} kbit/s, {:.1} ms each (slowest {:.1}), handed on {:.0} ms after they were taken (at most {:.0}), the largest {} kB",
             self.size.0,
             self.size.1,
             self.frames,
@@ -722,7 +745,10 @@ impl SoFar {
             self.blocked,
             self.bytes as f32 * 8.0 / 1000.0 / seconds,
             self.took.as_secs_f32() * 1000.0 / all as f32,
-            self.slowest.as_secs_f32() * 1000.0
+            self.slowest.as_secs_f32() * 1000.0,
+            self.age.as_secs_f32() * 1000.0 / all as f32,
+            self.oldest.as_secs_f32() * 1000.0,
+            self.largest / 1000
         );
         *self = Self {
             size: self.size,
@@ -877,7 +903,7 @@ mod tests {
         let frame = quarters(1280, 720);
         let (light, chroma) = frame.pixels.split_at(1280 * 720);
         let show = || {
-            crate::camera::give((light, 1280), (chroma, 1280), 1280, 720);
+            crate::camera::give((light, 1280), (chroma, 1280), 1280, 720, Duration::ZERO);
             std::thread::sleep(Duration::from_millis(60));
         };
         let mut decoder = Decoder::new();
@@ -947,7 +973,7 @@ mod tests {
         let ours = quarters(640, 360);
         let (light, chroma) = ours.pixels.split_at(640 * 360);
         let look = || {
-            crate::camera::give((light, 640), (chroma, 640), 640, 360);
+            crate::camera::give((light, 640), (chroma, 640), 640, 360, Duration::ZERO);
             std::thread::sleep(Duration::from_millis(80));
         };
         // White above, black below, with something between its rows.
@@ -1016,7 +1042,13 @@ mod tests {
         let show = |width: usize, height: usize| {
             let frame = quarters(width, height);
             let (light, colors) = frame.pixels.split_at(width * height);
-            crate::camera::give((light, width), (colors, width), width, height);
+            crate::camera::give(
+                (light, width),
+                (colors, width),
+                width,
+                height,
+                Duration::ZERO,
+            );
             std::thread::sleep(Duration::from_millis(60));
         };
         // Far too flat for H.264.

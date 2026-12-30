@@ -32,7 +32,7 @@ internal static unsafe class Engine
     private static extern void wz_call_watched(uint number, byte watched);
 
     [DllImport("winzap_core", CallingConvention = CallingConvention.Cdecl)]
-    private static extern void wz_camera_frame(byte* light, uint lightStride, byte* colours, uint coloursStride, uint width, uint height);
+    private static extern void wz_camera_frame(byte* light, uint lightStride, byte* colours, uint coloursStride, uint width, uint height, uint age);
 
     [DllImport("winzap_core", CallingConvention = CallingConvention.Cdecl)]
     private static extern void wz_screen_frame(byte* pixels, uint stride, uint width, uint height);
@@ -774,8 +774,9 @@ internal static unsafe class Engine
 
     /// <summary>A new frame of our own camera (NV12: its light, then its
     /// colours), copied before this returns; any thread may give one.</summary>
-    public static void CameraFrame(byte* light, int lightStride, byte* colours, int coloursStride, int width, int height) =>
-        wz_camera_frame(light, (uint)lightStride, colours, (uint)coloursStride, (uint)width, (uint)height);
+    /// <param name="age">How long ago it was taken.</param>
+    public static void CameraFrame(byte* light, int lightStride, byte* colours, int coloursStride, int width, int height, TimeSpan age) =>
+        wz_camera_frame(light, (uint)lightStride, colours, (uint)coloursStride, (uint)width, (uint)height, (uint)age.TotalMicroseconds);
 
     /// <summary>A new frame of our screen, shared in a video call (BGRA), or
     /// the last one again; copied before this returns, on any thread.</summary>

@@ -257,8 +257,8 @@ pub extern "C" fn wz_call_watched(number: u32, watched: u8) {
 
 /// A new frame of our own camera, for the video call under way: its light
 /// and its colors as cameras give them (NV12), each with its rows' length in
-/// bytes. It is copied before this returns; without a call to take it, it is
-/// not. Any thread may give one.
+/// bytes, taken `age` microseconds ago. It is copied before this returns;
+/// without a call to take it, it is not. Any thread may give one.
 ///
 /// # Safety
 /// `light` must point to `height` rows of `light_stride` bytes and `colors`
@@ -272,6 +272,7 @@ pub unsafe extern "C" fn wz_camera_frame(
     colors_stride: u32,
     width: u32,
     height: u32,
+    age: u32,
 ) {
     let (light_stride, colors_stride) = (light_stride as usize, colors_stride as usize);
     let (width, height) = (width as usize, height as usize);
@@ -291,6 +292,7 @@ pub unsafe extern "C" fn wz_camera_frame(
         (plane(colors, colors_stride, height / 2), colors_stride),
         width,
         height,
+        std::time::Duration::from_micros(age.into()),
     );
 }
 
