@@ -3338,7 +3338,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 [[package]]
 name = "wacore"
 version = "0.9.0"
-source = "git+https://github.com/chaika1h/whatsapp-rust?rev=c28a88a7dfe1b2511768a6334453e29308ce52e2#c28a88a7dfe1b2511768a6334453e29308ce52e2"
+source = "git+https://github.com/chaika1h/whatsapp-rust?rev=ffb1abb3faf039c8f58e7296399af20ca6517757#ffb1abb3faf039c8f58e7296399af20ca6517757"
 dependencies = [
  "aes 0.9.4",
  "aes-gcm",
@@ -3384,7 +3384,7 @@ dependencies = [
 [[package]]
 name = "wacore-appstate"
 version = "0.9.0"
-source = "git+https://github.com/chaika1h/whatsapp-rust?rev=c28a88a7dfe1b2511768a6334453e29308ce52e2#c28a88a7dfe1b2511768a6334453e29308ce52e2"
+source = "git+https://github.com/chaika1h/whatsapp-rust?rev=ffb1abb3faf039c8f58e7296399af20ca6517757#ffb1abb3faf039c8f58e7296399af20ca6517757"
 dependencies = [
  "hex",
  "hkdf",
@@ -3404,7 +3404,7 @@ dependencies = [
 [[package]]
 name = "wacore-binary"
 version = "0.9.0"
-source = "git+https://github.com/chaika1h/whatsapp-rust?rev=c28a88a7dfe1b2511768a6334453e29308ce52e2#c28a88a7dfe1b2511768a6334453e29308ce52e2"
+source = "git+https://github.com/chaika1h/whatsapp-rust?rev=ffb1abb3faf039c8f58e7296399af20ca6517757#ffb1abb3faf039c8f58e7296399af20ca6517757"
 dependencies = [
  "bytes",
  "compact_str",
@@ -3423,7 +3423,7 @@ dependencies = [
 [[package]]
 name = "wacore-derive"
 version = "0.9.0"
-source = "git+https://github.com/chaika1h/whatsapp-rust?rev=c28a88a7dfe1b2511768a6334453e29308ce52e2#c28a88a7dfe1b2511768a6334453e29308ce52e2"
+source = "git+https://github.com/chaika1h/whatsapp-rust?rev=ffb1abb3faf039c8f58e7296399af20ca6517757#ffb1abb3faf039c8f58e7296399af20ca6517757"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3434,7 +3434,7 @@ dependencies = [
 [[package]]
 name = "wacore-libsignal"
 version = "0.9.0"
-source = "git+https://github.com/chaika1h/whatsapp-rust?rev=c28a88a7dfe1b2511768a6334453e29308ce52e2#c28a88a7dfe1b2511768a6334453e29308ce52e2"
+source = "git+https://github.com/chaika1h/whatsapp-rust?rev=ffb1abb3faf039c8f58e7296399af20ca6517757#ffb1abb3faf039c8f58e7296399af20ca6517757"
 dependencies = [
  "aes 0.9.4",
  "aes-gcm",
@@ -3465,7 +3465,7 @@ dependencies = [
 [[package]]
 name = "wacore-noise"
 version = "0.9.0"
-source = "git+https://github.com/chaika1h/whatsapp-rust?rev=c28a88a7dfe1b2511768a6334453e29308ce52e2#c28a88a7dfe1b2511768a6334453e29308ce52e2"
+source = "git+https://github.com/chaika1h/whatsapp-rust?rev=ffb1abb3faf039c8f58e7296399af20ca6517757#ffb1abb3faf039c8f58e7296399af20ca6517757"
 dependencies = [
  "bytes",
  "hkdf",
@@ -3494,7 +3494,7 @@ dependencies = [
 [[package]]
 name = "waproto"
 version = "0.9.0"
-source = "git+https://github.com/chaika1h/whatsapp-rust?rev=c28a88a7dfe1b2511768a6334453e29308ce52e2#c28a88a7dfe1b2511768a6334453e29308ce52e2"
+source = "git+https://github.com/chaika1h/whatsapp-rust?rev=ffb1abb3faf039c8f58e7296399af20ca6517757#ffb1abb3faf039c8f58e7296399af20ca6517757"
 dependencies = [
  "bytes",
  "hashbrown",
@@ -3576,7 +3576,7 @@ dependencies = [
 [[package]]
 name = "whatsapp-rust"
 version = "0.9.0"
-source = "git+https://github.com/chaika1h/whatsapp-rust?rev=c28a88a7dfe1b2511768a6334453e29308ce52e2#c28a88a7dfe1b2511768a6334453e29308ce52e2"
+source = "git+https://github.com/chaika1h/whatsapp-rust?rev=ffb1abb3faf039c8f58e7296399af20ca6517757#ffb1abb3faf039c8f58e7296399af20ca6517757"
 dependencies = [
  "async-channel",
  "async-lock",
@@ -3621,7 +3621,7 @@ dependencies = [
 [[package]]
 name = "whatsapp-rust-sqlite-storage"
 version = "0.9.0"
-source = "git+https://github.com/chaika1h/whatsapp-rust?rev=c28a88a7dfe1b2511768a6334453e29308ce52e2#c28a88a7dfe1b2511768a6334453e29308ce52e2"
+source = "git+https://github.com/chaika1h/whatsapp-rust?rev=ffb1abb3faf039c8f58e7296399af20ca6517757#ffb1abb3faf039c8f58e7296399af20ca6517757"
 dependencies = [
  "async-trait",
  "bytes",
@@ -3641,7 +3641,7 @@ dependencies = [
 [[package]]
 name = "whatsapp-rust-tokio-transport"
 version = "0.9.0"
-source = "git+https://github.com/chaika1h/whatsapp-rust?rev=c28a88a7dfe1b2511768a6334453e29308ce52e2#c28a88a7dfe1b2511768a6334453e29308ce52e2"
+source = "git+https://github.com/chaika1h/whatsapp-rust?rev=ffb1abb3faf039c8f58e7296399af20ca6517757#ffb1abb3faf039c8f58e7296399af20ca6517757"
 dependencies = [
  "async-channel",
  "async-trait",
@@ -3661,7 +3661,7 @@ dependencies = [
 [[package]]
 name = "whatsapp-rust-ureq-http-client"
 version = "0.9.0"
-source = "git+https://github.com/chaika1h/whatsapp-rust?rev=c28a88a7dfe1b2511768a6334453e29308ce52e2#c28a88a7dfe1b2511768a6334453e29308ce52e2"
+source = "git+https://github.com/chaika1h/whatsapp-rust?rev=ffb1abb3faf039c8f58e7296399af20ca6517757#ffb1abb3faf039c8f58e7296399af20ca6517757"
 dependencies = [
  "async-trait",
  "flate2",
