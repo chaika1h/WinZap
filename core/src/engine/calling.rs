@@ -3016,6 +3016,7 @@ fn watch(
             }
             // A group call's people, as the server's roster has them, and
             // whether they have it with video.
+            let mut numbers: Vec<(Jid, Jid)> = Vec::new();
             let (roster, video): (Vec<(Jid, String)>, _) = handle
                 .group_state()
                 .and_then(|state| state.snapshot().cloned())
@@ -3028,7 +3029,12 @@ fn watch(
                     let people = update
                         .participants
                         .into_iter()
-                        .map(|person| (person.jid, person.state.unwrap_or_default()))
+                        .map(|person| {
+                            if let Some(pn) = person.pn {
+                                numbers.push((person.jid.clone(), pn));
+                            }
+                            (person.jid, person.state.unwrap_or_default())
+                        })
                         .collect();
                     (people, video)
                 })
@@ -3047,6 +3053,11 @@ fn watch(
                         .collect::<Vec<_>>()
                         .join(", ")
                 );
+                // Whose number is whose first: two taken for one person would
+                // have one tile.
+                if !numbers.is_empty() {
+                    let _ = inputs.send(Input::AliasesResolved(numbers));
+                }
                 let _ = inputs.send(Input::Call(CallInput::Roster {
                     generation,
                     people: roster,
@@ -3373,6 +3384,29 @@ mod tests {
                 group_jid: Some(GROUP.parse().unwrap()),
             })
             .build()
+    }
+
+    #[test]
+    fn who_rings_us_into_a_call_isnt_taken_for_who_began_it() {
+        let (mut engine, _told) = engine();
+        let began: Jid = "22@lid".parse().unwrap();
+        let rings: Jid = "33@lid".parse().unwrap();
+        engine.learn_alias(&began, &CALLER.parse().unwrap());
+        let mut call = offer();
+        call.from = rings.clone();
+        if let CallAction::Offer {
+            call_creator,
+            caller_pn,
+            ..
+        } = &mut call.action
+        {
+            *call_creator = began.clone();
+            *caller_pn = Some("3@s.whatsapp.net".parse().unwrap());
+        }
+        let offered = engine.offer_came(&call).unwrap();
+        assert_eq!(offered.caller, CALLER);
+        assert_eq!(engine.chat_id(&began), CALLER);
+        assert_eq!(engine.chat_id(&rings), "3@s.whatsapp.net");
     }
 
     /// The message CALLER sends of it, or (`edits`) how it went, later.

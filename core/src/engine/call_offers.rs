@@ -44,8 +44,10 @@ impl Engine {
                 group_jid,
                 ..
             } => {
+                // Whoever rings us, who may have been called into it themselves:
+                // not always who began it.
                 if let Some(pn) = caller_pn {
-                    self.learn_alias(call_creator, pn);
+                    self.learn_alias(&call.from, pn);
                 }
                 (call_id, call_creator, *is_video, group_jid.as_ref())
             }
