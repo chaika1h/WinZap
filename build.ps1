@@ -215,6 +215,18 @@ if ($Publish) {
     return
 }
 
+# Visual C++'s runtime isn't on every Windows, though it is on every PC that
+# builds WinZap: what asks for it (.cargo\config.toml keeps ours from it)
+# would start here and not there.
+function Assert-NoRuntime([string[]]$files) {
+    foreach ($file in $files) {
+        $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($file))
+        if ($text -match '(?i)\b(vcruntime140(_1)?|msvcp140)\.dll\0') {
+            throw "$file needs $($Matches[1]).dll, which not every Windows has."
+        }
+    }
+}
+
 # Compilers write where they were run into what they make (Rust and C for their
 # errors, the linker for the symbols), so the name of whoever builds, that of
 # their folder in C:\Users, would be in every copy given out. It is written over
@@ -374,6 +386,7 @@ Copy-Item $output $distName -Recurse
 # Debug symbols aren't needed to run it.
 Get-ChildItem $distName -Recurse -Filter *.pdb | Remove-Item -Force
 Hide-UserFolder (Get-ChildItem $distName -Recurse -File -Include *.exe, *.dll).FullName
+Assert-NoRuntime (Get-ChildItem $distName -Recurse -File -Include *.exe, *.dll).FullName
 
 if ($Installer) {
     if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
@@ -397,6 +410,7 @@ if ($Installer) {
     # A copy, so what cargo made stays as it made it.
     $stub = Join-Path $outDir 'winzap-setup.exe'
     Copy-Item 'installer\target\release\winzap-setup.exe' $stub -Force
+    Assert-NoRuntime (Get-Item $stub).FullName
     Hide-UserFolder (Get-Item $stub).FullName
     & 'installer\target\release\winzap-pack.exe' $stub 'dist' $setupPath $version
     $packed = $LASTEXITCODE

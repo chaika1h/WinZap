@@ -1,0 +1,4 @@
+# Visual C++'s runtime goes into the engine and the installer: many a Windows
+# doesn't have VCRUNTIME140.dll, and nothing starts there that asks for it.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
