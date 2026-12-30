@@ -713,6 +713,7 @@ impl Engine {
                 // Tried here, where it didn't connect, and taken on the
                 // phone then: not a missed one.
                 if reason.as_deref() == Some("accepted_elsewhere") {
+                    self.calls.remember_ended(call_id);
                     let at = call.timestamp.map_or_else(now, |at| at.as_secs());
                     self.call_resolved(call_id, &call.from, at, "answered");
                     self.emit_calls();
@@ -3702,6 +3703,11 @@ mod tests {
             assert_eq!(listed(&engine), (GROUP.into(), true, "answered".into()));
             assert_eq!(bubble(&engine).1, "", "nor in the group");
         }
+        // Nor does its offer ring, when it comes only after that.
+        let (mut engine, _) = engine();
+        engine.call_signal(&taken_on_the_phone());
+        engine.call_signal(&offer_at(1_000));
+        assert!(engine.calls.ringing.is_empty());
     }
 
     #[tokio::test]
