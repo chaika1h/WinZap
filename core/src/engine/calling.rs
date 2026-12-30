@@ -569,6 +569,16 @@ fn phase_name(phase: Option<CallPhase>) -> &'static str {
     }
 }
 
+/// How far a call is. The library never says that a group's is on: it is once
+/// two are in it, one of them us.
+fn phase_with(phase: Option<CallPhase>, roster: &[(Jid, String)]) -> &'static str {
+    let in_it = roster.iter().filter(|(_, state)| state == "connected");
+    match phase_name(phase) {
+        "connecting" if in_it.count() > 1 => "active",
+        phase => phase,
+    }
+}
+
 impl Engine {
     // --- what WhatsApp says --------------------------------------------
 
@@ -2716,6 +2726,14 @@ fn watch(
                         sight.camera.dropped();
                     }
                 }
+                // The key a group's sound goes under, or who is in it: without
+                // them some hear nothing of us.
+                CallEvent::GroupControlRejected { control } => {
+                    log::warn!("a group's call: its {control:?} not taken");
+                }
+                CallEvent::GroupRekeyFailed => {
+                    log::warn!("a group's call: our key didn't reach everybody");
+                }
                 CallEvent::MediaSetupFailed(error) => *trouble = Some(error),
                 CallEvent::RelayAllocateFailed(code) => {
                     *trouble = Some(format!("the call's relay refused it ({code})"));
@@ -2803,6 +2821,14 @@ fn watch(
             }
             if roster != last_roster {
                 last_roster.clone_from(&roster);
+                log::info!(
+                    "a group's call: {} in it of {}",
+                    roster
+                        .iter()
+                        .filter(|(_, state)| state == "connected")
+                        .count(),
+                    roster.len()
+                );
                 let _ = inputs.send(Input::Call(CallInput::Roster {
                     generation,
                     people: roster,
@@ -2816,7 +2842,7 @@ fn watch(
                     speaker,
                 }));
             }
-            let phase = phase_name(handle.phase());
+            let phase = phase_with(handle.phase(), &last_roster);
             if phase != last {
                 last = phase;
                 let _ = inputs.send(Input::Call(CallInput::Phase { generation, phase }));
@@ -4069,5 +4095,24 @@ mod tests {
         assert_eq!(phase_name(Some(CallPhase::Connecting)), "connecting");
         assert_eq!(phase_name(Some(CallPhase::Active)), "active");
         assert_eq!(phase_name(Some(CallPhase::Ended)), "ended");
+        // A group's is on with somebody in it besides us.
+        let roster = |states: [&str; 2]| -> Vec<(Jid, String)> {
+            let who = [US, CALLER].map(|id| id.parse().unwrap());
+            who.into_iter().zip(states.map(str::to_owned)).collect()
+        };
+        let both = roster(["connected"; 2]);
+        for (phase, roster, is) in [
+            (CallPhase::Connecting, &both, "active"),
+            (CallPhase::Connecting, &Vec::new(), "connecting"),
+            (
+                CallPhase::Connecting,
+                &roster(["connected", "invited"]),
+                "connecting",
+            ),
+            (CallPhase::Calling, &both, "calling"),
+            (CallPhase::Ended, &both, "ended"),
+        ] {
+            assert_eq!(phase_with(Some(phase), roster), is);
+        }
     }
 }
