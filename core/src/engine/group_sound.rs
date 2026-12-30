@@ -37,9 +37,6 @@ const SLICE: usize = GROUP_MIX_CHUNK_SAMPLES * 2;
 const EVERY: Duration = Duration::from_millis(20);
 /// Those whose sound is decoded at most: past a group call's size.
 const MOST: usize = 64;
-/// MLow's word for silence. A microphone that is off sends it, as the
-/// library's does: with nothing at all, the others take the call for broken.
-const SILENCE: &[u8] = &[0x90];
 
 /// The others couldn't be told of our microphone: once more after so many
 /// milliseconds each.
@@ -205,11 +202,11 @@ impl Voice {
     }
 
     /// One frame's piece; none for one that can't be encoded (the next can).
+    /// A microphone that is off sends silence like any other sound, not MLow's
+    /// one byte for it: a phone that came in later goes on showing us as not
+    /// connected while that is all it gets.
     fn encode(&mut self, frame: &[i16]) -> Option<Bytes> {
         match self {
-            Self::Mlow { .. } if frame.iter().all(|sample| *sample == 0) => {
-                Some(Bytes::from_static(SILENCE))
-            }
             Self::Mlow { encoder, piece } => encoder
                 .encode_i16_into(frame, piece)
                 .is_ok()
@@ -406,6 +403,9 @@ impl Room {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// MLow's word for silence.
+    const SILENCE: &[u8] = &[0x90];
 
     /// A frame of a tone, going on from the `at`th.
     fn tone(hertz: f32, at: usize) -> Vec<i16> {

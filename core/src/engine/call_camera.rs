@@ -446,6 +446,24 @@ impl Camera {
         }
     }
 
+    /// What was told already, once more, for somebody who came only now; they
+    /// can't see it without a frame that stands alone either.
+    pub async fn tell_again(&self, call: &CallHandle, client: &Client) {
+        let _telling = self.state.telling.lock().await;
+        if !self.state.told.load(Ordering::Relaxed) {
+            return;
+        }
+        if let Err(error) = call.announce_video_enabled().await {
+            log::warn!("call: our camera not said to be on again: {error}");
+        }
+        if self.state.told_shares.load(Ordering::Relaxed)
+            && let Err(error) = tell_shares(call, client, true).await
+        {
+            log::warn!("call: our screen not said to be shared again: {error}");
+        }
+        self.alone_needed();
+    }
+
     fn quality(&self) -> std::sync::MutexGuard<'_, Quality> {
         self.state.quality()
     }

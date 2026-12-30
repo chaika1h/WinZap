@@ -394,6 +394,22 @@ impl Current {
         });
     }
 
+    /// Somebody came into a group's call under way: what the others were told
+    /// of our microphone, camera and screen, nobody tells them.
+    fn tell_newcomer(&self, client: Option<Arc<Client>>, inputs: &mpsc::UnboundedSender<Input>) {
+        if self.muted {
+            self.tell_muted(inputs);
+        }
+        let (Some(sight), Some(handle), Some(client)) =
+            (self.sight.get().cloned(), self.handle.clone(), client)
+        else {
+            return;
+        };
+        if self.upgrade.is_video() {
+            tokio::spawn(async move { sight.camera.tell_again(&handle, &client).await });
+        }
+    }
+
     /// Tells the others whether our microphone is off, as `muted` has it.
     fn tell_muted(&self, inputs: &mpsc::UnboundedSender<Input>) {
         let Some(handle) = self.handle.clone() else {
@@ -2396,6 +2412,20 @@ impl Engine {
             current.upgrade.of_group();
         }
         let before = std::mem::replace(&mut current.people, list);
+        let was_in = |id: &String| {
+            before
+                .iter()
+                .any(|(known, state)| known == id && *state == "connected")
+        };
+        if current.answered.is_some()
+            && current
+                .people
+                .iter()
+                .any(|(id, state)| *state == "connected" && !was_in(id))
+        {
+            log::info!("a group's call: somebody came in, told of our side");
+            current.tell_newcomer(self.client.clone(), &self.inputs);
+        }
         // Clear raised hands and microphones for participants who left.
         let people = &current.people;
         let here = |id: &String| {
