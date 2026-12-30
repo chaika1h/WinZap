@@ -20,11 +20,15 @@ public sealed partial class MainWindow
         private const double Gap = 4;
         /// <summary>The row's height at most; and, when there are too few to
         /// reach across at that, what they are then.</summary>
-        private const double Tallest = 132, WhenFew = 116;
+        private const double Tallest = 132, WhenFew = 116, TabHigh = 34;
 
         private readonly MainWindow _window;
         private readonly StackPanel _tabs = new() { Orientation = Orientation.Horizontal };
-        private readonly StackPanel _row = new() { Orientation = Orientation.Horizontal, Spacing = Gap, Margin = new Thickness(0, 6, 0, 0) };
+        private readonly StackPanel _row = new() { Orientation = Orientation.Horizontal, Spacing = Gap };
+        /// <summary>Where the row will be, till it is known what is in it; it
+        /// goes as they come, over it.</summary>
+        private readonly Border _room = new() { CornerRadius = new CornerRadius(6), Background = MediaGallery.Under, Visibility = Visibility.Collapsed };
+        private readonly Grid _photos = new() { Margin = new Thickness(0, 6, 0, 0) };
         private readonly List<Button> _tiles = new();
         private readonly List<ViewerItem> _forViewer = new();
         private List<JsonElement> _items = new();
@@ -38,6 +42,9 @@ public sealed partial class MainWindow
         /// <summary>Asked for, and not come yet.</summary>
         public bool Waiting { get; set; }
 
+        /// <summary>What comes into it when it fills late.</summary>
+        public FrameworkElement[] Late => View.Visibility == Visibility.Visible && _tabs.MinHeight > 0 ? [_tabs, _row] : [View];
+
         /// <summary>There is something in it: what was kept, or what came.</summary>
         public bool Filled => _shown is not null;
 
@@ -46,7 +53,9 @@ public sealed partial class MainWindow
             _window = window;
             Chat = chat;
             Name = name;
-            View = InfoPieces.Card(new Thickness(10, 8, 10, 10), _tabs, _row);
+            _photos.Children.Add(_room);
+            _photos.Children.Add(_row);
+            View = InfoPieces.Card(new Thickness(10, 8, 10, 10), _tabs, _photos);
             // Nothing to see until it is known that there is something.
             View.Visibility = Visibility.Collapsed;
             ((FrameworkElement)View.Child).SizeChanged += (_, args) =>
@@ -59,6 +68,20 @@ public sealed partial class MainWindow
             };
         }
 
+        /// <summary>There are photos, though which isn't known yet: their
+        /// place is kept, so that nothing moves when they come.</summary>
+        public void Expect()
+        {
+            if (Filled || !Waiting)
+            {
+                return;
+            }
+            _tabs.MinHeight = TabHigh;
+            _photos.MinHeight = Tallest;
+            _room.Visibility = Visibility.Visible;
+            View.Visibility = Visibility.Visible;
+        }
+
         /// <summary>What there is. The same again changes nothing, so that
         /// no picture blinks.</summary>
         public void Fill(InfoStrip strip)
@@ -69,6 +92,11 @@ public sealed partial class MainWindow
                 return;
             }
             _shown = raw;
+            if (_room.Visibility == Visibility.Visible)
+            {
+                _photos.MinHeight = 0;
+                Motion.Fade(_room, 0, Motion.Enabled ? Motion.Gentle : 0, Motion.EasyEase, () => _room.Visibility = Visibility.Collapsed);
+            }
             _items = strip.Items;
             _tabs.Children.Clear();
             for (int tab = 0; tab < MediaTabs.Length; tab++)
@@ -88,7 +116,7 @@ public sealed partial class MainWindow
                 string path = item.GetProperty("media_path").GetString() ?? "";
                 _forViewer.Add(_window.GalleryViewerItem(item, MessageItem.CachedFileExists(path) ? path : "", Name));
             }
-            _row.Visibility = _items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            _photos.Visibility = _items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             if (_across > 0)
             {
                 Lay();
@@ -104,7 +132,7 @@ public sealed partial class MainWindow
                 Spacing = 6,
                 Children = { InfoPieces.Words(name, 14, strong: true), InfoPieces.Words(many, 13, second: true) },
             };
-            Button pill = InfoPieces.Quiet(words, 34, null, () => _window.ShowMediaPane(Chat, Name, tab));
+            Button pill = InfoPieces.Quiet(words, TabHigh, null, () => _window.ShowMediaPane(Chat, Name, tab));
             pill.Padding = new Thickness(9, 0, 9, 0);
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(pill, $"{name}, {many}");
             return pill;
@@ -261,7 +289,9 @@ public sealed partial class MainWindow
     /// with: never taken for the media pane's page, nor that for them.</summary>
     private const string StripTab = "strip";
 
-    private static void AskStrip(string chat) => Engine.GetChatMedia(chat, StripTab, null, InfoMedia.Most);
+    /// <summary>Asked once what is being done now is: after the rest of the
+    /// chat's info, which the engine then has first.</summary>
+    private void AskStrip(string chat) => DispatcherQueue.TryEnqueue(() => Engine.GetChatMedia(chat, StripTab, null, InfoMedia.Most));
 
     private DispatcherTimer? _starredCount;
 
@@ -324,10 +354,12 @@ public sealed partial class MainWindow
             return;
         }
         card.Waiting = false;
-        if (_revealFor is null && card.View.Visibility == Visibility.Collapsed && strip.Counts.Any(count => count > 0))
+        if (_revealFor is null && !card.Filled && strip.Counts.Any(count => count > 0))
         {
-            // After the info was shown (a slow disk): room is made for it.
-            Motion.Reflow(card.View, () => card.Fill(strip), () => new[] { card.View });
+            // After the info was shown: it comes softly into the place kept
+            // for it, or what is under it makes room.
+            FrameworkElement[] late = card.Late;
+            Motion.Reflow(card.View, () => card.Fill(strip), () => late);
         }
         else
         {

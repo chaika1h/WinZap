@@ -215,7 +215,6 @@ public sealed partial class MainWindow
             ["created_by"] = "",
             ["created_at"] = 0,
             ["members"] = new System.Text.Json.Nodes.JsonArray(),
-            ["media"] = new System.Text.Json.Nodes.JsonArray(),
             ["media_count"] = 0,
             ["muted"] = chat.Muted,
             ["archived"] = chat.Archived,
@@ -497,6 +496,10 @@ public sealed partial class MainWindow
             _detailsBody.Children.Add(BusinessCard(profile, verified));
         }
         _detailsBody.Children.Add(MediaCard(chat, name));
+        if (json.GetProperty("media_count").GetInt32() > 0)
+        {
+            _infoMedia?.Expect();
+        }
         if (group)
         {
             _detailsBody.Children.Add(MembersCard(chat, name, members, iAmAdmin, Flag(json, "admin_add") || !complete, item));

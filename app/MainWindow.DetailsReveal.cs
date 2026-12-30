@@ -6,20 +6,19 @@ using Microsoft.UI.Xaml.Media.Animation;
 namespace WinZap;
 
 /// <summary>
-/// The info pane shows whole, as WhatsApp's: it slides in, and its content
-/// waits, hidden, until everything this computer knows of the chat has come
-/// (the details, groups in common, abouts, the newest media). Then the
-/// content fades and rises into place in one piece. What the server is
-/// still to say (an about never fetched, groups in common, a business's
-/// card) isn't waited for, since it can take a second or more: it fills in
-/// where it belongs when it comes. Only a group's members are, when this
-/// computer has none of them: without them its info is half empty.
+/// The info pane shows whole: it slides in, and its content waits, hidden,
+/// for what this computer knows of the chat (the details, groups in common,
+/// abouts), which is there before the pane has stopped. Then the content
+/// fades and rises into place in one piece. It never waits longer than the
+/// pane slides: nobody looks at an empty one. What is late, the newest media
+/// or what the server is still to say, fills in where it belongs when it
+/// comes, the media in a place kept for them.
 /// </summary>
 public sealed partial class MainWindow
 {
-    /// <summary>The longest the content waits for its media, and for the
-    /// chat's info itself (the engine may be busy), before it shows anyway.</summary>
-    private const int DetailsWaitMs = 450, DetailsWaitMostMs = 1800;
+    /// <summary>The longest the content waits (the engine may be busy) before
+    /// it shows with what the chat list knows: name, picture and buttons.</summary>
+    private const int DetailsWaitMs = Motion.Gentle;
 
     /// <summary>The chat whose info waits, hidden, to show.</summary>
     private string? _revealFor;
@@ -27,8 +26,6 @@ public sealed partial class MainWindow
     private bool _detailsLocalDone;
     /// <summary>The server was asked for the rest of it.</summary>
     private bool _detailsAsked;
-    /// <summary>When the content began to wait.</summary>
-    private long _revealHeldAt;
     /// <summary>0 = initial rise reveal, +1 = drill forward from right, -1 = drill back from left.</summary>
     private int _detailsDrillDirection;
     private DispatcherTimer? _revealDeadline;
@@ -41,7 +38,6 @@ public sealed partial class MainWindow
     {
         _revealFor = chat;
         _detailsLocalDone = _detailsAsked = _infoNoMembers = false;
-        _revealHeldAt = Environment.TickCount64;
         _revealStory?.Stop();
         _revealStory = null;
         _detailsBody.Opacity = 0;
@@ -51,11 +47,6 @@ public sealed partial class MainWindow
             _revealDeadline = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(DetailsWaitMs) };
             _revealDeadline.Tick += (_, _) =>
             {
-                // Again a little later, while what matters is on its way.
-                if (!DetailsIn && Environment.TickCount64 - _revealHeldAt < DetailsWaitMostMs)
-                {
-                    return;
-                }
                 _revealDeadline.Stop();
                 TryRevealDetails(force: true);
             };
@@ -89,16 +80,14 @@ public sealed partial class MainWindow
     /// nobody was asked for them (offline).</summary>
     private bool DetailsIn => _detailsLocalDone && !(_infoNoMembers && _detailsAsked);
 
-    /// <summary>Shows the content once all of it is in (or when the wait is over).</summary>
+    /// <summary>Shows the content once it is in (or when the wait is over).</summary>
     private void TryRevealDetails(bool force = false)
     {
         if (_revealFor is null || _revealFor != _detailsFor)
         {
             return;
         }
-        // One shown before has what it had then.
-        bool stripIn = _infoMedia is not { Waiting: true, Filled: false };
-        if (!force && !(DetailsIn && stripIn))
+        if (!force && !DetailsIn)
         {
             return;
         }
