@@ -99,7 +99,11 @@ internal sealed partial class CallWindow : Window
     /// <summary>One of a group call's people: id, name, `ringing`/`connected`/`left`,
     /// raised hand, microphone off, what the engine knows their picture by (0
     /// with none), and whether that is their screen's.</summary>
-    public sealed record Person(string Id, string Name, string State, bool HandRaised = false, bool Muted = false, uint Picture = 0, bool Shares = false);
+    public sealed record Person(string Id, string Name, string State, bool HandRaised = false, bool Muted = false, uint Picture = 0, bool Shares = false)
+    {
+        /// <summary>They left, didn't answer or said no.</summary>
+        public bool Out => State is "left" or "declined";
+    }
 
     /// <summary>One person waiting in a call-link lobby.</summary>
     public sealed record WaitingPerson(string Id, string Jid, string Name, string State);
@@ -1087,16 +1091,17 @@ internal sealed partial class CallWindow : Window
             Foreground = Theme.Brush("TextFillColorSecondaryBrush"),
             Margin = new Thickness(0, 6, 0, 0),
         });
-        _drawerContent.Children.Add(DrawerPersonRow(Strings.T("You"),
+        _drawerFaces.Clear();
+        _drawerContent.Children.Add(DrawerPersonRow("", Strings.T("You"),
             _sharing ? Strings.T("Sharing your screen") : _muted ? Strings.T("Muted") : "", _handRaised));
-        foreach (Person person in _people.Where(person => person.State != "left"))
+        foreach (Person person in _people.Where(person => !person.Out))
         {
             string sub = person.State == "ringing" ? Strings.T("Ringing…")
                 : person.Shares ? Strings.T("Sharing their screen") : person.Muted ? Strings.T("Muted") : "";
-            _drawerContent.Children.Add(DrawerPersonRow(person.Name, sub, person.HandRaised));
+            _drawerContent.Children.Add(DrawerPersonRow(person.Id, person.Name, sub, person.HandRaised));
         }
 
-        List<Person> left = _people.Where(person => person.State == "left").ToList();
+        List<Person> left = _people.Where(person => person.Out).ToList();
         if (left.Count == 0)
         {
             return;
@@ -1110,18 +1115,53 @@ internal sealed partial class CallWindow : Window
         });
         foreach (Person person in left)
         {
-            Grid row = DrawerPersonRow(person.Name, "", handRaised: false);
+            Grid row = DrawerPersonRow(person.Id, person.Name, person.State == "declined" ? Strings.T("Declined", "call") : "", handRaised: false);
             Button ring = InfoPieces.Tool(FluentIcons.Bell, Strings.T("Ring"), () => RingPressed?.Invoke(person.Id), 32, 32, 17);
             AutomationProperties.SetName(ring, $"{Strings.T("Ring")}, {person.Name}");
-            Grid.SetColumn(ring, 1);
+            Grid.SetColumn(ring, 2);
             row.Children.Add(ring);
             _drawerContent.Children.Add(row);
         }
     }
 
-    private static Grid DrawerPersonRow(string name, string subtitle, bool handRaised)
+    /// <summary>The photos in the list, kept while it is made again, and the
+    /// faces in it that one may still come for.</summary>
+    private readonly Dictionary<string, ImageSource> _drawerPhotos = new();
+    private readonly Dictionary<string, PersonPicture> _drawerFaces = new();
+    private readonly HashSet<string> _drawerAsked = new();
+
+    /// <param name="id">Whose; empty for us.</param>
+    private PersonPicture DrawerFace(string id, string name)
     {
-        var row = new Grid { ColumnSpacing = 6, Padding = new Thickness(0, 2, 0, 2) };
+        if (id.Length == 0)
+        {
+            return Faces.Make(_self, name, 36, _selfPicture);
+        }
+        PersonPicture face = Faces.Make(id, name, 36, _drawerPhotos.GetValueOrDefault(id));
+        _drawerFaces[id] = face;
+        if (_drawerAsked.Add(id))
+        {
+            // One without a photo may be waited for longer than the call lasts.
+            var window = new WeakReference<CallWindow>(this);
+            _pictureFor(id, photo =>
+            {
+                if (window.TryGetTarget(out CallWindow? its))
+                {
+                    its._drawerPhotos[id] = photo;
+                    if (its._drawerFaces.TryGetValue(id, out PersonPicture? shown))
+                    {
+                        Faces.Fill(shown, photo);
+                    }
+                }
+            });
+        }
+        return face;
+    }
+
+    private Grid DrawerPersonRow(string id, string name, string subtitle, bool handRaised)
+    {
+        var row = new Grid { ColumnSpacing = 10, Padding = new Thickness(0, 2, 0, 2) };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var labels = new StackPanel();
@@ -1136,11 +1176,13 @@ internal sealed partial class CallWindow : Window
                 Foreground = Theme.Brush("TextFillColorSecondaryBrush"),
             });
         }
+        Grid.SetColumn(labels, 1);
+        row.Children.Add(DrawerFace(id, name));
         row.Children.Add(labels);
         if (handRaised)
         {
             var hand = new TextBlock { Text = "✋", FontSize = 14, VerticalAlignment = VerticalAlignment.Center };
-            Grid.SetColumn(hand, 1);
+            Grid.SetColumn(hand, 2);
             row.Children.Add(hand);
         }
         return row;

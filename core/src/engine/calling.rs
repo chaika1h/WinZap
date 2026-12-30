@@ -92,6 +92,8 @@ struct Seat {
     state: String,
     /// They are out of it, or don't answer, for as long as that is the word.
     out: bool,
+    /// They said no.
+    declined: bool,
     /// Till when they are taken to ring.
     rings_till: Option<Instant>,
 }
@@ -110,6 +112,7 @@ impl Seat {
         if state != self.state {
             state.clone_into(&mut self.state);
             self.rings_till = None;
+            self.declined = matches!(state, "rejected" | "declined");
         }
         self.out = out;
         self.is()
@@ -119,7 +122,13 @@ impl Seat {
         let rings = |till: Instant| till > Instant::now();
         match (self.state.as_str(), self.out) {
             ("connected", _) => "connected",
-            (_, true) if !self.rings_till.is_some_and(rings) => "left",
+            (_, true) if !self.rings_till.is_some_and(rings) => {
+                if self.declined {
+                    "declined"
+                } else {
+                    "left"
+                }
+            }
             _ => "ringing",
         }
     }
@@ -771,6 +780,9 @@ impl Engine {
                 } else if reason.is_none() && self.calls.ringing.contains_key(call_id) {
                     // Another of our devices explicitly declined the incoming call.
                     self.finish_ringing_elsewhere(call_id, false);
+                } else if reason.is_none() {
+                    let who = self.chat_id(call.participant.as_ref().unwrap_or(&call.from));
+                    self.said_no(call_id, &who);
                 }
             }
             CallAction::GroupUpdate { update }
@@ -1407,10 +1419,37 @@ impl Engine {
         if rings {
             seat.rings_till = Some(Instant::now() + RING_FOR);
             seat.out = true;
+            seat.declined = false;
             current.over_after_ringing(person, &self.inputs);
         } else if seat.rings_till.is_none_or(|till| till <= Instant::now()) {
             seat.out = true;
         }
+        self.seats_changed();
+    }
+
+    /// Somebody of a group's call said no: known at once, before the server
+    /// says how they are, and also when that is the word it had already.
+    fn said_no(&mut self, call_id: &str, person: &str) {
+        let seat = self
+            .calls
+            .current
+            .as_mut()
+            .filter(|current| current.id == call_id)
+            .and_then(|current| current.seats.get_mut(person))
+            .filter(|seat| seat.state != "connected");
+        if let Some(seat) = seat {
+            seat.out = true;
+            seat.declined = true;
+            seat.rings_till = None;
+            self.seats_changed();
+        }
+    }
+
+    /// Shows the call's people as their seats have them now.
+    fn seats_changed(&mut self) {
+        let Some(current) = self.calls.current.as_mut() else {
+            return;
+        };
         let mut changed = false;
         for (id, state) in &mut current.people {
             if let Some(seat) = current.seats.get(id) {
@@ -3843,7 +3882,7 @@ mod tests {
         for (state, expected) in [
             ("invited", "ringing"),
             ("receipt", "ringing"),
-            ("rejected", "left"),
+            ("rejected", "declined"),
             ("connected", "connected"),
             // Whatever the server calls it.
             ("something", "left"),
@@ -3869,6 +3908,20 @@ mod tests {
         let current = engine.calls.current.as_mut().unwrap();
         current.seats.get_mut(CALLER).unwrap().rings_till = Some(Instant::now());
         assert_eq!(rung(&mut engine, false), "left");
+
+        // Rung again, they say no: at once, not when it has rung out.
+        assert_eq!(rung(&mut engine, true), "ringing");
+        engine.calls.current.as_mut().unwrap().id = "AB".into();
+        let mut no = offer();
+        no.participant = Some(CALLER.parse().unwrap());
+        no.action = CallAction::Reject {
+            call_id: "AB".into(),
+            call_creator: CALLER.parse().unwrap(),
+            reason: None,
+        };
+        engine.call_signal(&no);
+        assert_eq!(is(&engine), "declined");
+        assert_eq!(rung(&mut engine, true), "ringing");
     }
 
     #[tokio::test]

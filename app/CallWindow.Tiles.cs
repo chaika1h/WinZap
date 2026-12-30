@@ -121,7 +121,7 @@ internal sealed partial class CallWindow
     // --- who is there ---------------------------------------------------------------
 
     /// <summary>Those who are in the call, or ring: they can't be added to it.</summary>
-    public IEnumerable<string> InIt => _people.Where(person => person.State != "left").Select(person => person.Id).Append(Peer);
+    public IEnumerable<string> InIt => _people.Where(person => !person.Out).Select(person => person.Id).Append(Peer);
 
     public void SetPeople(IReadOnlyList<Person> people)
     {
@@ -145,7 +145,7 @@ internal sealed partial class CallWindow
         }
         // One who left has no tile: the participants' list has them, to be
         // rung again.
-        List<Person> here = _people.Where(person => person.State != "left").ToList();
+        List<Person> here = _people.Where(person => !person.Out).ToList();
         foreach (Tile gone in _order.Where(tile => tile != _own && here.All(person => person.Id != tile.Id)).ToList())
         {
             _order.Remove(gone);
