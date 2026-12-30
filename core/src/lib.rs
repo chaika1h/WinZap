@@ -430,13 +430,16 @@ fn without_ids(line: &str) -> std::borrow::Cow<'_, str> {
 }
 
 /// The library's targets whose Info lines are kept too (see `enabled`).
-const LIBRARY_INFO: [&str; 6] = [
+const LIBRARY_INFO: [&str; 7] = [
     "whatsapp_rust::client::lifecycle",
     "whatsapp_rust::client::node_io",
     "Client/OfflineResume",
     "Client/OfflineSync",
     "whatsapp_rust::history_sync",
     "whatsapp_rust::pdo",
+    // A group call's places, keys and relay, a few lines each time somebody
+    // comes or goes.
+    "wacore::voip::engine",
 ];
 
 impl log::Log for FileLog {
