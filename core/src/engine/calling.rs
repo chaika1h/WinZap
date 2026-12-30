@@ -96,23 +96,33 @@ struct Seat {
     declined: bool,
     /// Till when they are taken to ring.
     rings_till: Option<Instant>,
+    /// Since when that is the server's word.
+    since: Option<Instant>,
 }
 
 impl Seat {
     /// How they are now that the server says `state`. Its words aren't all
     /// known: whoever was in it and isn't any more has left, whatever the word.
+    /// One whose phone rings is `receipt`, and `invited` again when it stops:
+    /// long before it would have by itself, they said no.
     fn now(&mut self, state: &str) -> &'static str {
         let out = match state {
             "connected" => false,
             "disconnected" | "rejected" | "declined" | "terminated" | "timedout" | "timeout"
             | "busy" | "unavailable" | "cancelled" | "left" => true,
             _ if state == self.state => self.out,
+            "invited" => matches!(self.state.as_str(), "connected" | "receipt"),
             _ => self.state == "connected",
         };
         if state != self.state {
+            let soon = self
+                .since
+                .is_some_and(|since| since.elapsed() < RING_FOR / 2);
+            let stopped = self.state == "receipt" && state == "invited";
+            self.since = Some(Instant::now());
             state.clone_into(&mut self.state);
             self.rings_till = None;
-            self.declined = matches!(state, "rejected" | "declined");
+            self.declined = matches!(state, "rejected" | "declined") || (stopped && soon);
         }
         self.out = out;
         self.is()
@@ -3889,6 +3899,14 @@ mod tests {
             ("something", "left"),
             ("receipt", "ringing"),
             ("connected", "connected"),
+            ("disconnected", "left"),
+            // As it really goes: rung, they say no; rung again, they come,
+            // and leave.
+            ("receipt", "ringing"),
+            ("invited", "declined"),
+            ("receipt", "ringing"),
+            ("connected", "connected"),
+            ("invited", "left"),
             ("disconnected", "left"),
         ] {
             assert_eq!(said(&mut engine, state), expected, "{state}");
