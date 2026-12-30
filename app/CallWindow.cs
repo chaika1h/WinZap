@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using Microsoft.UI;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
@@ -92,7 +93,7 @@ internal sealed partial class CallWindow : Window
     public event Action<string, string>? DevicePicked;
     /// <summary>A group call's Add people.</summary>
     public event Action? AddPeoplePressed;
-    /// <summary>Ring, on the tile of one who didn't answer or left: their id.</summary>
+    /// <summary>Ring, beside one who didn't answer or left: their id.</summary>
     public event Action<string>? RingPressed;
 
     /// <summary>One of a group call's people: id, name, `ringing`/`connected`/`left`,
@@ -1088,24 +1089,43 @@ internal sealed partial class CallWindow : Window
         });
         _drawerContent.Children.Add(DrawerPersonRow(Strings.T("You"),
             _sharing ? Strings.T("Sharing your screen") : _muted ? Strings.T("Muted") : "", _handRaised));
-        foreach (Person person in _people)
+        foreach (Person person in _people.Where(person => person.State != "left"))
         {
-            string sub = person.State switch
-            {
-                "ringing" => Strings.T("Ringing…"),
-                "left" => Strings.T("Not in the call"),
-                _ => person.Shares ? Strings.T("Sharing their screen") : person.Muted ? Strings.T("Muted") : "",
-            };
+            string sub = person.State == "ringing" ? Strings.T("Ringing…")
+                : person.Shares ? Strings.T("Sharing their screen") : person.Muted ? Strings.T("Muted") : "";
             _drawerContent.Children.Add(DrawerPersonRow(person.Name, sub, person.HandRaised));
+        }
+
+        List<Person> left = _people.Where(person => person.State == "left").ToList();
+        if (left.Count == 0)
+        {
+            return;
+        }
+        _drawerContent.Children.Add(new TextBlock
+        {
+            Text = Strings.T("Not in the call"),
+            Style = Style("CaptionTextBlockStyle"),
+            Foreground = Theme.Brush("TextFillColorSecondaryBrush"),
+            Margin = new Thickness(0, 6, 0, 0),
+        });
+        foreach (Person person in left)
+        {
+            Grid row = DrawerPersonRow(person.Name, "", handRaised: false);
+            Button ring = InfoPieces.Tool(FluentIcons.Bell, Strings.T("Ring"), () => RingPressed?.Invoke(person.Id), 32, 32, 17);
+            AutomationProperties.SetName(ring, $"{Strings.T("Ring")}, {person.Name}");
+            Grid.SetColumn(ring, 1);
+            row.Children.Add(ring);
+            _drawerContent.Children.Add(row);
         }
     }
 
-    private Grid DrawerPersonRow(string name, string subtitle, bool handRaised)
+    private static Grid DrawerPersonRow(string name, string subtitle, bool handRaised)
     {
         var row = new Grid { ColumnSpacing = 6, Padding = new Thickness(0, 2, 0, 2) };
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var labels = new StackPanel();
+        labels.VerticalAlignment = VerticalAlignment.Center;
         labels.Children.Add(new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis });
         if (subtitle.Length > 0)
         {

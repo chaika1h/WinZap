@@ -85,6 +85,46 @@ macro_rules! with_sound {
     }};
 }
 
+/// One of a group call's people, as the server last had them.
+#[derive(Default)]
+struct Seat {
+    /// The server's word for it.
+    state: String,
+    /// They are out of it, or don't answer, for as long as that is the word.
+    out: bool,
+    /// Till when they are taken to ring.
+    rings_till: Option<Instant>,
+}
+
+impl Seat {
+    /// How they are now that the server says `state`. Its words aren't all
+    /// known: whoever was in it and isn't any more has left, whatever the word.
+    fn now(&mut self, state: &str) -> &'static str {
+        let out = match state {
+            "connected" => false,
+            "disconnected" | "rejected" | "declined" | "terminated" | "timedout" | "timeout"
+            | "busy" | "unavailable" | "cancelled" | "left" => true,
+            _ if state == self.state => self.out,
+            _ => self.state == "connected",
+        };
+        if state != self.state {
+            state.clone_into(&mut self.state);
+            self.rings_till = None;
+        }
+        self.out = out;
+        self.is()
+    }
+
+    fn is(&self) -> &'static str {
+        let rings = |till: Instant| till > Instant::now();
+        match (self.state.as_str(), self.out) {
+            ("connected", _) => "connected",
+            (_, true) if !self.rings_till.is_some_and(rings) => "left",
+            _ => "ringing",
+        }
+    }
+}
+
 /// The calls ringing here, and the one under way.
 #[derive(Default)]
 pub(super) struct Calls {
@@ -240,6 +280,7 @@ pub(super) struct Current {
     hand_raised: bool,
     /// Participants whose hand is currently raised (by chat id).
     raised_hands: HashSet<String>,
+    seats: HashMap<String, Seat>,
     /// Those of the others who turned their microphone off (by chat id).
     silent: HashSet<String>,
     /// Those of the others whose picture is their screen (by chat id).
@@ -292,6 +333,7 @@ impl Current {
             weak: "",
             hand_raised: false,
             raised_hands: HashSet::new(),
+            seats: HashMap::new(),
             silent: HashSet::new(),
             sharing: HashSet::new(),
             reason: None,
@@ -336,6 +378,20 @@ impl Current {
     pub(super) fn connected(&self) -> usize {
         let is_in = |(_, state): &&(String, &str)| *state == "connected";
         self.people.iter().filter(is_in).count()
+    }
+
+    /// Says when somebody who rings from now on did so long enough.
+    fn over_after_ringing(&self, person: &str, inputs: &mpsc::UnboundedSender<Input>) {
+        let (inputs, person) = (inputs.clone(), person.to_owned());
+        let generation = self.generation;
+        tokio::spawn(async move {
+            tokio::time::sleep(RING_FOR + Duration::from_millis(200)).await;
+            let _ = inputs.send(Input::Call(CallInput::Rung {
+                generation,
+                person,
+                rings: false,
+            }));
+        });
     }
 
     /// Tells the others whether our microphone is off, as `muted` has it.
@@ -473,6 +529,12 @@ pub(super) enum CallInput {
     /// A call we made rang out.
     /// It rang long enough; `late`, and longer for one being connected.
     RangOut { generation: u64, late: bool },
+    /// One of a group's people is rung again (`rings`), or rang long enough.
+    Rung {
+        generation: u64,
+        person: String,
+        rings: bool,
+    },
     /// The microphone or the speaker it goes through is gone.
     DeviceGone {
         generation: u64,
@@ -1291,14 +1353,15 @@ impl Engine {
 
     /// Rings again someone of the group call who didn't answer, or left.
     pub(super) fn ring_again(&mut self, person: &str) {
-        let Some(handle) = self
+        let Some((handle, generation)) = self
             .calls
             .current
             .as_ref()
-            .and_then(|current| current.handle.clone())
+            .and_then(|current| Some((current.handle.clone()?, current.generation)))
         else {
             return;
         };
+        let id = person.to_owned();
         let Ok(person) = person.parse::<Jid>() else {
             return;
         };
@@ -1306,8 +1369,42 @@ impl Engine {
         tokio::spawn(async move {
             if let Err(error) = handle.ring_participant(&person).await {
                 let _ = inputs.send(Input::Error(format!("Couldn't ring them again: {error}")));
+                return;
             }
+            let _ = inputs.send(Input::Call(CallInput::Rung {
+                generation,
+                person: id,
+                rings: true,
+            }));
         });
+    }
+
+    /// Somebody of the call rings from now on, or did so long enough without
+    /// an answer: the server needn't say either.
+    fn rung(&mut self, person: &str, rings: bool) {
+        let Some(current) = self.calls.current.as_mut() else {
+            return;
+        };
+        let Some(seat) = current.seats.get_mut(person) else {
+            return;
+        };
+        if rings {
+            seat.rings_till = Some(Instant::now() + RING_FOR);
+            seat.out = true;
+            current.over_after_ringing(person, &self.inputs);
+        } else if seat.rings_till.is_none_or(|till| till <= Instant::now()) {
+            seat.out = true;
+        }
+        let mut changed = false;
+        for (id, state) in &mut current.people {
+            if let Some(seat) = current.seats.get(id) {
+                changed |= *state != seat.is();
+                *state = seat.is();
+            }
+        }
+        if changed {
+            self.emit_call("", "");
+        }
     }
 
     /// A new call link (`audio` or `video`): a `call_link` event.
@@ -1773,6 +1870,7 @@ impl Engine {
             | CallInput::TheirMute { generation, .. }
             | CallInput::TheirScreen { generation, .. }
             | CallInput::WaitingRoom { generation, .. }
+            | CallInput::Rung { generation, .. }
             | CallInput::Roster { generation, .. } => *generation,
             CallInput::LinkCreated { .. }
             | CallInput::IncomingTimedOut { .. }
@@ -1796,6 +1894,7 @@ impl Engine {
             return;
         }
         match input {
+            CallInput::Rung { person, rings, .. } => self.rung(&person, rings),
             CallInput::Roster { people, .. } => {
                 self.roster_changed(people);
             }
@@ -2150,6 +2249,7 @@ impl Engine {
                     | CallInput::LinkCreated { .. }
                     | CallInput::IncomingTimedOut { .. }
                     | CallInput::Roster { .. }
+                    | CallInput::Rung { .. }
                     | CallInput::Reaction { .. }
                     | CallInput::HandRaised { .. }
                     | CallInput::TheirMute { .. }
@@ -2269,15 +2369,17 @@ impl Engine {
             if self.is_me(&id) || list.iter().any(|(known, _)| *known == id) {
                 continue;
             }
-            if let Some(current) = self.calls.current.as_mut() {
-                current.asked.is_now(&jid, &state);
-            }
-            let state = match state.as_str() {
-                "connected" => "connected",
-                "disconnected" => "left",
-                _ => "ringing",
+            let Some(current) = self.calls.current.as_mut() else {
+                return;
             };
-            list.push((id, state));
+            current.asked.is_now(&jid, &state);
+            let seat = current.seats.entry(id.clone()).or_default();
+            let is = seat.now(&state);
+            if is == "ringing" && seat.rings_till.is_none() {
+                seat.rings_till = Some(Instant::now() + RING_FOR);
+                current.over_after_ringing(&id, &self.inputs);
+            }
+            list.push((id, is));
         }
         let Some(current) = self.calls.current.as_mut() else {
             return;
@@ -2822,12 +2924,12 @@ fn watch(
             if roster != last_roster {
                 last_roster.clone_from(&roster);
                 log::info!(
-                    "a group's call: {} in it of {}",
+                    "a group's call: its people are {}",
                     roster
                         .iter()
-                        .filter(|(_, state)| state == "connected")
-                        .count(),
-                    roster.len()
+                        .map(|(_, state)| state.chars().take(16).collect::<String>())
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 );
                 let _ = inputs.send(Input::Call(CallInput::Roster {
                     generation,
@@ -3692,6 +3794,54 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn whoever_leaves_a_groups_call_is_out_of_it_till_rung_again() {
+        let (mut engine, _) = engine();
+        engine.calls.current = Some(Current {
+            state: "active",
+            answered: Some(now()),
+            group: true,
+            ..Current::new(1, GROUP, Sights::default())
+        });
+        let is = |engine: &Engine| engine.calls.current.as_ref().unwrap().people[0].1;
+        let said = |engine: &mut Engine, state: &str| {
+            engine.call_input(CallInput::Roster {
+                generation: 1,
+                people: vec![(CALLER.parse().unwrap(), state.to_owned())],
+            });
+            is(engine)
+        };
+        for (state, expected) in [
+            ("invited", "ringing"),
+            ("receipt", "ringing"),
+            ("rejected", "left"),
+            ("connected", "connected"),
+            // Whatever the server calls it.
+            ("something", "left"),
+            ("something", "left"),
+            ("receipt", "ringing"),
+            ("connected", "connected"),
+            ("disconnected", "left"),
+        ] {
+            assert_eq!(said(&mut engine, state), expected, "{state}");
+        }
+
+        let rung = |engine: &mut Engine, rings| {
+            engine.call_input(CallInput::Rung {
+                generation: 1,
+                person: CALLER.into(),
+                rings,
+            });
+            is(engine)
+        };
+        assert_eq!(rung(&mut engine, true), "ringing");
+        // An older ringing's end doesn't cut this one short.
+        assert_eq!(rung(&mut engine, false), "ringing");
+        let current = engine.calls.current.as_mut().unwrap();
+        current.seats.get_mut(CALLER).unwrap().rings_till = Some(Instant::now());
+        assert_eq!(rung(&mut engine, false), "left");
+    }
+
+    #[tokio::test]
     async fn a_call_that_failed_here_and_was_taken_on_the_phone_is_not_missed() {
         let taken_on_the_phone = || {
             let mut call = offer();
@@ -3792,8 +3942,8 @@ mod tests {
         assert_eq!(reports.lowest(1, 80, at(9)), 80);
     }
 
-    #[test]
-    fn a_groups_people_show_while_their_cameras_are_on() {
+    #[tokio::test]
+    async fn a_groups_people_show_while_their_cameras_are_on() {
         let (mut engine, told) = engine();
         let (one, other) = ("2@s.whatsapp.net", "3@s.whatsapp.net");
         engine.calls.current = Some(Current {

@@ -143,15 +143,17 @@ internal sealed partial class CallWindow
         {
             return;
         }
-        foreach (Tile gone in _order.Where(tile => tile != _own && _people.All(person => person.Id != tile.Id)).ToList())
+        // One who left has no tile: the participants' list has them, to be
+        // rung again.
+        List<Person> here = _people.Where(person => person.State != "left").ToList();
+        foreach (Tile gone in _order.Where(tile => tile != _own && here.All(person => person.Id != tile.Id)).ToList())
         {
             _order.Remove(gone);
-            _tiles.Children.Remove(gone.Box);
-            gone.LetGo();
+            gone.Go(() => _tiles.Children.Remove(gone.Box));
         }
         Dictionary<string, Tile> known = _order.ToDictionary(tile => tile.Id);
         _order.Clear();
-        foreach (Person person in _people)
+        foreach (Person person in here)
         {
             if (person.Id.Length == 0 || _order.Any(tile => tile.Id == person.Id))
             {
@@ -278,8 +280,8 @@ internal sealed partial class CallWindow
     }
 
     /// <summary>Whom the small window shows while nobody is in front: those
-    /// with a picture, or if there are none, some of those in the call. Not
-    /// us.</summary>
+    /// with a picture, or if there are none, some of those in the call. Us
+    /// only when nobody else is left.</summary>
     private List<Tile> SmallOnes()
     {
         List<Tile> others = _order.Where(tile => tile != _own).ToList();
@@ -291,7 +293,7 @@ internal sealed partial class CallWindow
                 return found;
             }
         }
-        return others;
+        return new List<Tile> { _own };
     }
 
     private Tile? InFront => _front is null ? null : _order.Find(tile => tile.Id == _front);
@@ -415,7 +417,6 @@ internal sealed partial class CallWindow
         private readonly StackPanel _absent;
         private readonly PersonPicture _photo = new();
         private readonly TextBlock _how = new() { HorizontalAlignment = HorizontalAlignment.Center };
-        private readonly Button _ring;
         private readonly ProgressRing _waits;
         private readonly Border _chip;
         private readonly TextBlock _name = new() { TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1 };
@@ -449,18 +450,9 @@ internal sealed partial class CallWindow
             _screen.Children.Add(_picture);
 
             _how.Style = Style("CaptionTextBlockStyle");
-            _ring = new Button
-            {
-                Content = Labelled(FluentIcons.CallNow, Strings.T("Ring"), out _),
-                HorizontalAlignment = HorizontalAlignment.Center,
-                Margin = new Thickness(0, 4, 0, 0),
-            };
-            _ring.Click += (_, _) => window.RingPressed?.Invoke(id);
-            _ring.Tapped += (_, args) => args.Handled = true;
             _absent = new StackPanel { Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
             _absent.Children.Add(_photo);
             _absent.Children.Add(_how);
-            _absent.Children.Add(_ring);
             _waits = new ProgressRing { Width = 24, Height = 24, IsActive = false, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(10) };
 
             _name.Style = Style("BodyStrongTextBlockStyle");
@@ -574,6 +566,25 @@ internal sealed partial class CallWindow
             Seen();
         }
 
+        /// <summary>They left: it fades where it is, under the others, which
+        /// take its place.</summary>
+        public void Go(Action then)
+        {
+            if (!Motion.Enabled || !Placed)
+            {
+                LetGo();
+                then();
+                return;
+            }
+            Box.IsHitTestVisible = false;
+            Canvas.SetZIndex(Box, -1);
+            Motion.Fade(Box, 0, Motion.Fast, Motion.EasyEase, () =>
+            {
+                LetGo();
+                then();
+            });
+        }
+
         /// <summary>What is known of them now.</summary>
         public void Tell(Person person)
         {
@@ -661,12 +672,7 @@ internal sealed partial class CallWindow
             _absent.Visibility = seen ? Visibility.Collapsed : Visibility.Visible;
             _photo.DisplayName = Own ? "" : MessageItem.AvatarDisplayName(_person.Name);
             _photo.Opacity = Here ? 1 : 0.55;
-            string how = _person.State switch
-            {
-                "ringing" => Strings.T("Ringing…"),
-                "left" => Strings.T("Not in the call"),
-                _ => "",
-            };
+            string how = _person.State == "ringing" ? Strings.T("Ringing…") : "";
             _how.Text = how;
             _how.Visibility = how.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             _how.Foreground = small ? White : Theme.Brush("TextFillColorSecondaryBrush");
@@ -786,7 +792,6 @@ internal sealed partial class CallWindow
             }
             _photo.Width = _photo.Height = Math.Clamp(Math.Min(width, height) * 0.42, 36, 112);
             _chip.MaxWidth = Math.Max(0, width - _chip.Margin.Left - _chip.Margin.Right);
-            _ring.Visibility = _person.State == "left" && !Small && width >= 130 && height >= 170 ? Visibility.Visible : Visibility.Collapsed;
         }
 
         /// <summary>The picture's own colours round it, where it doesn't fill
