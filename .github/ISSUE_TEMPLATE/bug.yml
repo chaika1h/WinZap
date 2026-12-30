@@ -12,7 +12,7 @@ body:
     attributes:
       label: Version of WinZap
       description: Settings › About WinZap
-      placeholder: 0.16.5
+      placeholder: 0.16.6
     validations:
       required: true
   - type: input
