@@ -841,6 +841,8 @@ impl Engine {
             "ringing here"
         } else if self.calls.was_ended(id) {
             "over here"
+        } else if self.calls.current.as_ref().is_some_and(|one| one.id == id) {
+            "under way"
         } else {
             return;
         };
@@ -869,7 +871,37 @@ impl Engine {
                     .iter()
                     .find(|one| self.is_me(&self.chat_id(&one.jid)))
                     .map_or_else(|| "not in it".to_owned(), |one| why(&one.state));
-                log::info!("a group's call {here}: we are {us}, says {from}");
+                let places = |all: bool| -> usize {
+                    let devices = update
+                        .participants
+                        .iter()
+                        .filter(|one| one.is_connected())
+                        .flat_map(|one| &one.devices);
+                    devices.filter(|one| all || one.pid.is_some()).count()
+                };
+                log::info!(
+                    "a group's call {here}: we are {us}, says {from}; its {}th word, {} of {} devices have a place{}{}",
+                    update.transaction_id,
+                    places(false),
+                    places(true),
+                    if update.rekey_requested {
+                        ", a new key is asked of us"
+                    } else {
+                        ""
+                    },
+                    if update.relay.is_some() {
+                        ", with an address"
+                    } else {
+                        ""
+                    }
+                );
+            }
+            CallAction::EncRekey { rekey } => {
+                log::info!(
+                    "a group's call {here}: a key from {from} for its {}th word, sent again {} times",
+                    rekey.transaction_id,
+                    rekey.retry_count
+                );
             }
             _ => {}
         }
@@ -2748,6 +2780,7 @@ fn watch(
             let mut last_silent_notice: Option<Instant> = None;
             let mut last_stalled_notice: Option<Instant> = None;
             let mut reports = Reports::default();
+            let mut hears = Hears::default();
             let mut note = |event: CallEvent, trouble: &mut Option<String>| match event {
                 CallEvent::ForeignAudio(payload) => {
                     if let Some(fallback) = &fallback {
@@ -2874,12 +2907,16 @@ fn watch(
                 }
                 CallEvent::RtcpReceived {
                     sender_ssrc,
+                    reports_audio,
                     reports_video,
                     report_blocks,
                     ..
                 } => {
                     let group = ended.group_state().is_some();
                     let now = Instant::now();
+                    if group {
+                        hears.said(sender_ssrc, reports_audio, reports_video, now);
+                    }
                     let lost = report_blocks
                         .iter()
                         .map(|report| report.fraction_lost)
@@ -3133,6 +3170,58 @@ impl Reports {
             .map(|(_, lost, _)| *lost)
             .min()
             .unwrap_or(lost)
+    }
+}
+
+/// Whether each of a group's people gets our sound and picture, by what their
+/// phones report: for the log, where one who doesn't shows nowhere else.
+#[derive(Default)]
+struct Hears(Vec<Hearer>);
+
+struct Hearer {
+    from: u32,
+    heard: Instant,
+    told: Instant,
+    /// Reports since it was last told, and those with our sound, our picture.
+    reports: (u32, u32, u32),
+}
+
+impl Hears {
+    const TOLD_EVERY: Duration = Duration::from_secs(10);
+
+    fn said(&mut self, from: u32, sound: bool, picture: bool, now: Instant) {
+        let at = match self.0.iter().position(|one| one.from == from) {
+            Some(at) => at,
+            // Two sources each, for as many as a call has.
+            None if self.0.len() >= 64 => return,
+            None => {
+                self.0.push(Hearer {
+                    from,
+                    heard: now,
+                    told: now,
+                    reports: (0, 0, 0),
+                });
+                self.0.len() - 1
+            }
+        };
+        let one = &mut self.0[at];
+        // Away meanwhile: begins anew.
+        if now >= one.heard + Self::TOLD_EVERY {
+            one.told = now;
+            one.reports = (0, 0, 0);
+        }
+        one.heard = now;
+        one.reports.0 += 1;
+        one.reports.1 += u32::from(sound);
+        one.reports.2 += u32::from(picture);
+        if now >= one.told + Self::TOLD_EVERY {
+            let (all, sound, picture) = one.reports;
+            log::info!(
+                "a group's call: source {at} reported {all} times, {sound} of our sound, {picture} of our picture"
+            );
+            one.told = now;
+            one.reports = (0, 0, 0);
+        }
     }
 }
 

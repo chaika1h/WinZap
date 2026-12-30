@@ -4603,6 +4603,11 @@ impl Engine {
                     .collect();
                 self.heard(&chat, &ids);
             }
+            E::Receipt(receipt) if receipt.r#type == ReceiptType::EncRekeyRetry => {
+                // The library leaves it unanswered: they hear nothing of us
+                // till the call's next key.
+                log::warn!("a group's call: a phone couldn't open our key, and asks for it again");
+            }
             E::Receipt(receipt) if receipt.r#type == ReceiptType::ReadSelf => {
                 // Read on one of our other devices, the phone most likely.
                 let chat = if receipt.source.chat.is_group() {
