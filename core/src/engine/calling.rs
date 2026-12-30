@@ -58,16 +58,17 @@ const NOTICE_COOLDOWN: Duration = Duration::from_secs(15);
 /// to one doesn't say which one we took, so their phone goes on with MLow,
 /// and neither side would hear the other with Opus. Should they send Opus all
 /// the same, it is heard. A group's is decoded and encoded here
-/// (`group_sound`), one person's by the library.
+/// (`group_sound`), one person's by the library; one we answer (`$answer`) is
+/// in MLow with or without a picture.
 macro_rules! with_sound {
-    ($call:expr, $audio:ident, $sight:ident, $group:expr, $mute:expr, $sound:ident) => {{
+    ($call:expr, $answer:expr, $audio:ident, $sight:ident, $group:expr, $mute:expr, $sound:ident) => {{
         let call = $call;
         let video = $sight.get();
         let call = if $group {
             let (format, ours, theirs) = group_sound::ends(
                 $audio.mic,
                 $audio.speaker,
-                video.is_some(),
+                $answer || video.is_some(),
                 $mute.clone(),
                 $sound.talk.clone(),
             );
@@ -1204,7 +1205,7 @@ impl Engine {
                 // Three kinds of call, begun alike.
                 macro_rules! begun {
                     ($call:expr) => {
-                        with_sound!($call, audio, sight, group, mute, sound)
+                        with_sound!($call, false, audio, sight, group, mute, sound)
                             .start()
                             .await
                     };
@@ -1368,7 +1369,7 @@ impl Engine {
                 devices = Some(Box::new(audio.devices));
                 let voip = client.voip();
                 let call = voip.call_link(&url, kind);
-                let handle = with_sound!(call, audio, sight, true, mute, sound)
+                let handle = with_sound!(call, false, audio, sight, true, mute, sound)
                     .start()
                     .await
                     .map_err(|error| error.to_string())?;
@@ -1466,9 +1467,19 @@ impl Engine {
                 Ok(audio) => {
                     let sound = Sound::of(&audio);
                     devices = Some(Box::new(audio.devices));
+                    if let Some(offered) = &call.group {
+                        log::info!(
+                            "a group's call answered here: the address of its sound {}",
+                            if offered.relay.is_some() || call.media().is_some() {
+                                "came with it"
+                            } else {
+                                "is still to come"
+                            }
+                        );
+                    }
                     let voip = client.voip();
                     let answer = voip.accept(&call);
-                    let started = with_sound!(answer, audio, sight, group, mute, sound)
+                    let started = with_sound!(answer, true, audio, sight, group, mute, sound)
                         .start()
                         .await
                         .map_err(|error| error.to_string());

@@ -111,16 +111,17 @@ impl Mute {
 }
 
 /// The two ends of a group call's sound to give the library, and the form it
-/// is in: MLow in a video call, Opus in a voice call, as calls with one
-/// person are (`calling::with_sound`).
+/// is in: MLow in a video call and in any we answer, Opus in a voice call we
+/// make or join by its link. An answer in Opus to a group's voice call was
+/// left without the address of its sound, and never connected.
 pub(super) fn ends(
     mic: async_channel::Receiver<Vec<i16>>,
     speaker: async_channel::Sender<Vec<i16>>,
-    video: bool,
+    mlow: bool,
     mute: Arc<Mute>,
     talk: Arc<Talk>,
 ) -> (AudioFormat, Ours, Theirs) {
-    let format = if video {
+    let format = if mlow {
         AudioFormat::MLOW_16KHZ_60MS
     } else {
         AudioFormat::OPUS_16KHZ_60MS
@@ -584,14 +585,14 @@ mod tests {
 
     #[tokio::test]
     async fn a_microphone_that_is_off_sends_silence() {
-        for (video, format) in [
+        for (mlow, format) in [
             (true, AudioFormat::MLOW_16KHZ_60MS),
             (false, AudioFormat::OPUS_16KHZ_60MS),
         ] {
             let (mic, taken) = async_channel::bounded(3);
             let (speaker, _) = async_channel::bounded(3);
             let mute = Arc::new(Mute::new(true));
-            let (chosen, ours, _) = ends(taken, speaker, video, mute.clone(), Arc::default());
+            let (chosen, ours, _) = ends(taken, speaker, mlow, mute.clone(), Arc::default());
             assert_eq!(chosen, format);
             let pieces = ours.frames();
             let mut room = Room::default();
