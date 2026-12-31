@@ -28,7 +28,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"
 # A copy of github.com/oxidezap/whatsapp-rust at 8ea869c, with one fix on top
 # (its branch `winzap`): who comes into a group's call later gets our sound
 # and picture too. Back to theirs once they have it.
-whatsapp-rust = { git = "https://github.com/chaika1h/whatsapp-rust", rev = "33dbec4a65aa1fd3f69fc7c5754b02abed9dc59d", default-features = false, features = ["sqlite-storage", "tokio-transport", "tokio-runtime", "ureq-client", "tokio-native", "ring", "voip"] }
+whatsapp-rust = { git = "https://github.com/chaika1h/whatsapp-rust", rev = "38e22340bb51cb47f2436ba643de07b26b357a8c", default-features = false, features = ["sqlite-storage", "tokio-transport", "tokio-runtime", "ureq-client", "tokio-native", "ring", "voip"] }
 # A call's microphone and speaker: Windows' audio (WASAPI) through cpal, as
 # the library's own call example does.
 cpal = "0.18"
