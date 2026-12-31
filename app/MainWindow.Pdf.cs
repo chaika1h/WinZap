@@ -53,7 +53,16 @@ public sealed partial class MainWindow : IPdfHost
 
     void IPdfHost.Forward(MessageItem message) => _ = ForwardAsync(message);
 
-    void IPdfHost.SaveAs(MessageItem message, string path) => _ = SaveMediaAsAsync(message, path);
+    Task<bool> IPdfHost.SaveAs(MessageItem message, string path) => SaveMediaAsAsync(message, path, shown: true);
+
+    void IPdfHost.Reply(MessageItem message)
+    {
+        DropMediaWindow();
+        StartReply(message);
+    }
+
+    Flyout IPdfHost.Reactions(Func<MessageItem?> message) =>
+        ReactFlyout(() => message() is { } one && CanReact(one) ? one : null);
 
     void IPdfHost.OpenElsewhere(string path) => _ = OpenFile(path);
 

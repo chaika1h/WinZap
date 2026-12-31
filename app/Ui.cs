@@ -180,46 +180,6 @@ internal static class Ui
         return card;
     }
 
-    /// <summary>Round a picture and two lines on such a card: no taller than
-    /// the card with the actions across from it.</summary>
-    public static readonly Thickness WhoPadding = new(8, 4, 16, 4);
-
-    /// <summary>A card floating over the viewer's top, at one side.</summary>
-    public static Border ViewerCard(UIElement child, Thickness padding, HorizontalAlignment side)
-    {
-        if (child is FrameworkElement inside)
-        {
-            inside.VerticalAlignment = VerticalAlignment.Center;
-        }
-        Border card = FloatingCard(child, 8);
-        card.Padding = padding;
-        card.MinHeight = 48;
-        card.HorizontalAlignment = side;
-        card.VerticalAlignment = VerticalAlignment.Top;
-        card.Margin = new Thickness(16, 12, 16, 0);
-        Canvas.SetZIndex(card, 10);
-        return card;
-    }
-
-    /// <summary>A button on such a card, at a column of its bar.</summary>
-    /// <param name="icon">One of <see cref="FluentIcons"/>.</param>
-    public static Button AddViewerButton(Grid bar, int column, string icon, string tip, Action action)
-    {
-        var button = new Button
-        {
-            Content = FluentIcons.Sign(icon, 20),
-            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
-            BorderThickness = new Thickness(0),
-            Padding = new Thickness(8),
-        };
-        ToolTipService.SetToolTip(button, tip);
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, tip);
-        button.Click += (_, _) => action();
-        Grid.SetColumn(button, column);
-        bar.Children.Add(button);
-        return button;
-    }
-
     public static void AddAnimation(Storyboard storyboard, DependencyObject target, string property, double from, double to, int milliseconds)
     {
         var animation = new DoubleAnimation

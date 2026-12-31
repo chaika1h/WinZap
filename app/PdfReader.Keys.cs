@@ -35,9 +35,9 @@ internal sealed partial class PdfReader
         // the reader covers: also with the focus still on what is under it.
         host.Root.PreviewKeyDown += PdfScrollKey;
         // The reader's hand takes the pages from the glide.
-        _pdfScroll.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler((_, _) => StopPdfGlide()), true);
-        _pdfScroll.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => StopPdfGlide()), true);
-        _pdfScroll.DirectManipulationStarted += (_, _) => StopPdfGlide();
+        _pdfScroll.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler((_, _) => TakePdf()), true);
+        _pdfScroll.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => TakePdf()), true);
+        _pdfScroll.DirectManipulationStarted += (_, _) => TakePdf();
     }
 
     private void PdfScrollKey(object sender, KeyRoutedEventArgs args)
@@ -69,7 +69,7 @@ internal sealed partial class PdfReader
                 break;
             // At once: the pages between would only flash by.
             case VirtualKey.Home or VirtualKey.End when !typing && !shift:
-                StopPdfGlide();
+                TakePdf();
                 _pdfScroll.ChangeView(null, args.Key == VirtualKey.Home ? 0 : _pdfScroll.ScrollableHeight, null, true);
                 break;
             default:
@@ -82,6 +82,7 @@ internal sealed partial class PdfReader
     /// key held down is one even movement.</summary>
     private void GlidePdf(double x, double y)
     {
+        _pdfAimed = -1;
         var here = new Windows.Foundation.Point(_pdfScroll.HorizontalOffset, _pdfScroll.VerticalOffset);
         Windows.Foundation.Point from = _pdfGliding ? _pdfGlideTo : here;
         _pdfGlideTo = new Windows.Foundation.Point(
@@ -94,11 +95,54 @@ internal sealed partial class PdfReader
         }
         if (!_pdfGliding)
         {
-            _pdfGliding = true;
-            _pdfGlideAt = here;
-            _pdfGlideLast = Stopwatch.GetTimestamp();
-            CompositionTarget.Rendering += PdfGlideTick;
+            BeginPdfGlide(here);
         }
+    }
+
+    private void BeginPdfGlide(Windows.Foundation.Point from)
+    {
+        _pdfGliding = true;
+        _pdfGlideAt = from;
+        _pdfGlideLast = Stopwatch.GetTimestamp();
+        CompositionTarget.Rendering += PdfGlideTick;
+    }
+
+    /// <summary>The page asked for that is being gone to, or was; -1 once the
+    /// pages were moved otherwise.</summary>
+    private int _pdfAimed = -1;
+
+    /// <summary>The reader's hand is on the pages.</summary>
+    private void TakePdf()
+    {
+        StopPdfGlide();
+        _pdfAimed = -1;
+    }
+
+    /// <summary>To the top of a page: gliding, the last stretch of it only
+    /// when it is far.</summary>
+    private void GoToPdfPage(int page)
+    {
+        if (page < 0 || page >= _pdfViews.Count)
+        {
+            return;
+        }
+        StopPdfGlide();
+        double to = Math.Clamp(PdfPageTops()[page] - PdfPageGap, 0, _pdfScroll.ScrollableHeight);
+        double from = _pdfScroll.VerticalOffset, stretch = _pdfScroll.ViewportHeight;
+        if (Math.Abs(to - from) > 3 * stretch)
+        {
+            from = to + (to > from ? -stretch : stretch);
+        }
+        _pdfAimed = page;
+        ShowPdfPageNumber();
+        if (!Motion.Enabled)
+        {
+            _pdfScroll.ChangeView(null, to, null, true);
+            return;
+        }
+        double across = _pdfScroll.HorizontalOffset;
+        _pdfGlideTo = new Windows.Foundation.Point(across, to);
+        BeginPdfGlide(new Windows.Foundation.Point(across, Math.Clamp(from, 0, _pdfScroll.ScrollableHeight)));
     }
 
     private void PdfGlideTick(object? sender, object e)

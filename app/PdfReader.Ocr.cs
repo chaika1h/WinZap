@@ -12,69 +12,45 @@ namespace WinZap;
 /// A PDF whose pages are pictures (a scan, a document saved as images), or
 /// have pictures of text on them (PdfPictures), has text nobody can select or
 /// find: it is read by Windows' own OCR, as Edge does, the page showing
-/// first, a small note saying how far it has got. The words it reads go in
+/// first, a light going over it, and the line saying how far it has got. The words it reads go in
 /// with the page's text, so they are selected, copied and found as any.
 /// </summary>
 internal sealed partial class PdfReader
 {
     private Border _pdfOcrNote = null!;
     private TextBlock _pdfOcrText = null!;
-    private ProgressRing _pdfOcrRing = null!;
     private DispatcherTimer? _pdfOcrHide;
 
-    /// <summary>The note over the foot's bar while pages are read.</summary>
+    /// <summary>Why there is no text to select, over the line.</summary>
     private Border BuildPdfOcrNote()
     {
-        _pdfOcrRing = new ProgressRing { Width = 16, Height = 16, IsActive = false, VerticalAlignment = VerticalAlignment.Center };
         _pdfOcrText = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxWidth = 420 };
-        var face = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-        face.Children.Add(_pdfOcrRing);
-        face.Children.Add(_pdfOcrText);
-        _pdfOcrNote = new Border
-        {
-            Child = face,
-            Padding = new Thickness(14, 8, 14, 8),
-            CornerRadius = new CornerRadius(8),
-            Background = Res<Brush>("AcrylicInAppFillColorDefaultBrush") ?? Res<Brush>("SolidBackgroundFillColorTertiaryBrush"),
-            BorderBrush = Res<Brush>("SurfaceStrokeColorFlyoutBrush"),
-            BorderThickness = new Thickness(1),
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Bottom,
-            Margin = new Thickness(0, 0, 0, 78),
-            Shadow = new ThemeShadow(),
-            Translation = new System.Numerics.Vector3(0, 0, 32),
-            Visibility = Visibility.Collapsed,
-            IsHitTestVisible = false,
-        };
+        _pdfOcrNote = FloatingCard(_pdfOcrText, 12);
+        _pdfOcrNote.Padding = new Thickness(16, 10, 16, 10);
+        _pdfOcrNote.HorizontalAlignment = HorizontalAlignment.Center;
+        _pdfOcrNote.VerticalAlignment = VerticalAlignment.Bottom;
+        _pdfOcrNote.Margin = new Thickness(16, 0, 16, PdfLineUnder + PdfLineHigh + 12);
+        _pdfOcrNote.Visibility = Visibility.Collapsed;
+        _pdfOcrNote.IsHitTestVisible = false;
         return _pdfOcrNote;
     }
 
-    /// <summary>The note shown (sliding up the first time); with
-    /// <paramref name="hideAfter"/>, it fades away after that long.</summary>
-    private void ShowPdfOcrNote(string text, bool busy, int hideAfter = 0)
+    /// <summary>The note shown for a while, sliding up.</summary>
+    private void ShowPdfOcrNote(string text)
     {
-        _pdfOcrHide?.Stop();
         _pdfOcrText.Text = text;
-        _pdfOcrRing.IsActive = busy;
-        _pdfOcrRing.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
-        if (_pdfOcrNote.Visibility != Visibility.Visible)
-        {
-            Motion.Cancel(_pdfOcrNote);
-            _pdfOcrNote.Opacity = 1;
-            _pdfOcrNote.Visibility = Visibility.Visible;
-            Motion.SlideUp(_pdfOcrNote, distance: 8, milliseconds: Motion.Normal);
-        }
-        if (hideAfter > 0)
-        {
-            _pdfOcrHide ??= NewPdfOcrHide();
-            _pdfOcrHide.Interval = TimeSpan.FromMilliseconds(hideAfter);
-            _pdfOcrHide.Start();
-        }
+        Motion.Cancel(_pdfOcrNote);
+        _pdfOcrNote.Opacity = 1;
+        _pdfOcrNote.Visibility = Visibility.Visible;
+        Motion.SlideUp(_pdfOcrNote, distance: 8, milliseconds: Motion.Normal);
+        _pdfOcrHide ??= NewPdfOcrHide();
+        _pdfOcrHide.Stop();
+        _pdfOcrHide.Start();
     }
 
     private DispatcherTimer NewPdfOcrHide()
     {
-        var timer = new DispatcherTimer();
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(7) };
         timer.Tick += (_, _) =>
         {
             timer.Stop();
@@ -85,17 +61,11 @@ internal sealed partial class PdfReader
 
     private void HidePdfOcrNote()
     {
-        _pdfOcrHide?.Stop();
-        if (_pdfOcrNote.Visibility != Visibility.Visible)
-        {
-            return;
-        }
         Motion.Fade(_pdfOcrNote, 0, Motion.Normal, Motion.AccelerateMid, () =>
         {
             if (_pdfOcrNote.Opacity < 0.01)
             {
                 _pdfOcrNote.Visibility = Visibility.Collapsed;
-                _pdfOcrRing.IsActive = false;
             }
         });
     }
@@ -131,12 +101,12 @@ internal sealed partial class PdfReader
             // Not for a photo or two among pages of text.
             if (pages.Count * 2 > _pdfViews.Count)
             {
-                ShowPdfOcrNote(Strings.T("This PDF's text is in pictures. Add an OCR language in Windows Settings to select it."), busy: false, hideAfter: 7000);
+                ShowPdfOcrNote(Strings.T("This PDF's text is in pictures. Add an OCR language in Windows Settings to select it."));
             }
             return;
         }
         int count = pages.Count;
-        ShowPdfOcrNote(Strings.F($"Recognizing text… {0} / {count}"), busy: true);
+        SayPdfReading(Strings.F($"Recognizing text… {0} / {count}"));
         try
         {
             while (pages.Count > 0)
@@ -147,6 +117,7 @@ internal sealed partial class PdfReader
                 }
                 int page = pages.MinBy(page => Math.Abs(page - _pdfShowing));
                 pages.Remove(page);
+                ScanPdfPage(page);
                 foreach (PdfArea area in _pdfViews[page].Text?.Unread ?? Array.Empty<PdfArea>())
                 {
                     List<List<PdfWord>>? lines = await ReadPdfAreaAsync(engine, document, page, area);
@@ -165,7 +136,7 @@ internal sealed partial class PdfReader
                     PaintPdfMarks(page);
                 }
                 int done = count - pages.Count;
-                ShowPdfOcrNote(Strings.F($"Recognizing text… {done} / {count}"), busy: true);
+                SayPdfReading(Strings.F($"Recognizing text… {done} / {count}"));
                 // A search typed meanwhile finds in what is read so far.
                 if (_pdfSearchBox.Text.Trim().Length > 0)
                 {
@@ -179,7 +150,8 @@ internal sealed partial class PdfReader
             if (generation == _pdfGeneration)
             {
                 PdfTextsDone();
-                HidePdfOcrNote();
+                EndPdfScan();
+                SayPdfReading(null);
             }
             return;
         }
@@ -188,7 +160,8 @@ internal sealed partial class PdfReader
             return;
         }
         PdfTextsDone();
-        ShowPdfOcrNote(Strings.T("Text recognized"), busy: false, hideAfter: 1600);
+        EndPdfScan();
+        SayPdfReading(null);
     }
 
     /// <summary>The lines OCR reads in a part of a page; null when it can't

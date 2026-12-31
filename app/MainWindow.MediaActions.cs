@@ -139,7 +139,9 @@ public sealed partial class MainWindow
         }
     }
 
-    private async Task SaveMediaAsAsync(MessageItem message, string path)
+    /// <summary>Whether it was saved; said in a toast, unless
+    /// <paramref name="shown"/> where it was asked for.</summary>
+    private async Task<bool> SaveMediaAsAsync(MessageItem message, string path, bool shown = false)
     {
         string extension = Path.GetExtension(path);
         string name = message.IsFile && message.FileName.Length > 0
@@ -163,7 +165,7 @@ public sealed partial class MainWindow
         StorageFile? target = await picker.PickSaveFileAsync();
         if (target is null)
         {
-            return;
+            return false;
         }
         try
         {
@@ -177,12 +179,17 @@ public sealed partial class MainWindow
             {
                 File.Copy(path, target.Path, overwrite: true);
             }
-            Toast(Strings.F($"Saved as {target.Name}"), ToastKind.Success);
+            if (!shown)
+            {
+                Toast(Strings.F($"Saved as {target.Name}"), ToastKind.Success);
+            }
+            return true;
         }
         catch (Exception error)
         {
             Ui.DropEmpty(target.Path);
             Toast(Strings.F($"It couldn't be saved: {error.Message}"), ToastKind.Error);
+            return false;
         }
     }
 

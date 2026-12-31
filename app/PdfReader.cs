@@ -30,7 +30,14 @@ internal interface IPdfHost
 
     void Forward(MessageItem message);
 
-    void SaveAs(MessageItem message, string path);
+    /// <summary>A copy of it where the user says; whether there is one now.</summary>
+    Task<bool> SaveAs(MessageItem message, string path);
+
+    /// <summary>The chat's message box, answering it.</summary>
+    void Reply(MessageItem message);
+
+    /// <summary>The quick reactions, to the message it is asked for.</summary>
+    Flyout Reactions(Func<MessageItem?> message);
 
     /// <summary>The file in its own app.</summary>
     void OpenElsewhere(string path);
@@ -50,16 +57,15 @@ internal interface IPdfHost
 
 /// <summary>
 /// A PDF read in WinZap, as WhatsApp opens one, instead of in another app:
-/// over the window as the photo viewer is, with who sent it and when along
-/// the top and what to do with it (go to its message, forward, save, open
-/// in another app). Its pages run down the middle, white as paper, drawn by
-/// PDFium (Chrome's PDF engine) only near where you are, sharp at the zoom
-/// shown. Its words can be selected as in any reader: dragged over (from
+/// over the window as the photo viewer is, and in its looks: its pages run
+/// down the middle, white as paper, drawn by PDFium (Chrome's PDF engine) only
+/// near where you are, sharp at the zoom shown; over their foot lies one line
+/// that goes away while it is read (PdfReader.Line.cs), with who sent it and
+/// when, the pages small (PdfReader.Strip.cs), and what to do with it. Its words can be selected as in any reader: dragged over (from
 /// one page into the next), a word by a double click, a line by a triple,
 /// all by Ctrl+A; Ctrl+C or the right-click menu copies them. Ctrl+F finds
-/// words in it, each place marked, the one gone to marked stronger. A small
-/// bar at the foot says which page is showing, searches and zooms (Ctrl and
-/// the wheel, Ctrl +, Ctrl -, Ctrl 0 too). A locked one asks for its password.
+/// words in it, each place marked, the one gone to marked stronger; Ctrl and
+/// the wheel, Ctrl +, Ctrl - and Ctrl 0 zoom. A locked one asks for its password.
 /// What it needs of the window it lies over is all in <see cref="IPdfHost"/>.
 /// </summary>
 internal sealed partial class PdfReader(IPdfHost host)
@@ -90,21 +96,14 @@ internal sealed partial class PdfReader(IPdfHost host)
     private Grid _pdfStage = null!;
     private ScrollViewer _pdfScroll = null!;
     private StackPanel _pdfPages = null!;
-    private PersonPicture _pdfPicture = null!;
-    private TextBlock _pdfTitle = null!;
-    private TextBlock _pdfDetail = null!;
-    private TextBlock _pdfPageText = null!;
-    private TextBlock _pdfZoomText = null!;
-    private Border _pdfToolbar = null!;
     private ProgressRing _pdfRing = null!;
-    private StackPanel _pdfFailed = null!;
+    private Border _pdfFailed = null!;
+    private Border _pdfFailedLock = null!;
     private TextBlock _pdfFailedTitle = null!;
     private TextBlock _pdfFailedBody = null!;
     private PasswordBox _pdfPassword = null!;
-    private Button _pdfUnlock = null!;
-    private Button _pdfClose = null!;
-    private Button _pdfGoTo = null!;
-    private readonly List<Button> _pdfMessageActions = [];
+    private Grid _pdfUnlockRow = null!;
+    private HyperlinkButton _pdfElsewhere = null!;
     private readonly List<PdfPageView> _pdfViews = [];
     private PdfiumDocument? _pdf;
     private string _pdfPath = "";
@@ -137,10 +136,6 @@ internal sealed partial class PdfReader(IPdfHost host)
     private readonly HashSet<int> _pdfMarked = [];
 
     // Finding.
-    private StackPanel _pdfSearchBar = null!;
-    private TextBox _pdfSearchBox = null!;
-    private TextBlock _pdfSearchCount = null!;
-    private Button _pdfSearchButton = null!;
     private readonly List<(int Page, int Start, int Length)> _pdfMatches = [];
     private int _pdfMatch = -1;
     private DispatcherTimer? _pdfSearchDelay;
@@ -151,8 +146,9 @@ internal sealed partial class PdfReader(IPdfHost host)
     private bool _pdfIBeam;
 
     private const double PdfPageGap = 12;
-    /// <summary>The first page starts under the cards floating at the top.</summary>
-    private const double PdfTopPad = 76;
+    private const double PdfTopPad = 16;
+    /// <summary>The last page can be read above the line.</summary>
+    private const double PdfFootPad = 104;
     private const double PdfSidePad = 24;
     /// <summary>The widest a page is read at, unzoomed (a line of text no longer than this).</summary>
     private const double PdfReadingWidth = 960;
@@ -187,82 +183,15 @@ internal sealed partial class PdfReader(IPdfHost host)
             // The window's Mica shows through, as behind the photo viewer.
             Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
         };
-        // The title bar's height, then the pages up to it: the file and what
-        // to do with it float over them on cards, as over a photo.
+        // The title bar's height, then the pages up to it.
         _pdfViewer.RowDefinitions.Add(new RowDefinition { Height = new GridLength(40) });
         _pdfViewer.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-
-        // Top left: the file, who sent it and when. Top right: what to do with it.
-        var bar = new Grid { ColumnSpacing = 2 };
-        // A grid, so a long name is trimmed at the card's edge.
-        var who = new Grid { ColumnSpacing = 12, VerticalAlignment = VerticalAlignment.Center };
-        who.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        who.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        _pdfPicture = new PersonPicture { Width = 32, Height = 32 };
-        var names = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        _pdfTitle = new TextBlock { Style = Res<Style>("BodyStrongTextBlockStyle"), TextTrimming = TextTrimming.CharacterEllipsis };
-        _pdfDetail = new TextBlock
-        {
-            Style = Res<Style>("CaptionTextBlockStyle"),
-            Foreground = Res<Brush>("TextFillColorSecondaryBrush"),
-            TextTrimming = TextTrimming.CharacterEllipsis,
-        };
-        names.Children.Add(_pdfTitle);
-        names.Children.Add(_pdfDetail);
-        who.Children.Add(_pdfPicture);
-        Grid.SetColumn(names, 1);
-        who.Children.Add(names);
-        int column = 0;
-        Button Action(string icon, string tip, Action action, bool needsMessage)
-        {
-            bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            Button button = AddViewerButton(bar, column++, icon, tip, action);
-            if (needsMessage)
-            {
-                _pdfMessageActions.Add(button);
-            }
-            return button;
-        }
-        _pdfGoTo = Action(FluentIcons.ToChat, Strings.T("Go to message"), () =>
-        {
-            if (_pdfMessage is MessageItem message)
-            {
-                ClosePdfViewer();
-                host.GoToMessage(message);
-            }
-        }, true);
-        Action(FluentIcons.Forward, Strings.T("Forward"), () =>
-        {
-            if (_pdfMessage is MessageItem message)
-            {
-                host.Forward(message);
-            }
-        }, true);
-        Action(FluentIcons.Download, Strings.T("Save as"), () =>
-        {
-            if (_pdfMessage is MessageItem message && _pdfPath.Length > 0)
-            {
-                host.SaveAs(message, _pdfPath);
-            }
-        }, true);
-        Action(FluentIcons.Outside, Strings.T("Open with another app"), () =>
-        {
-            string path = _pdfPath;
-            ClosePdfViewer();
-            host.OpenElsewhere(path);
-        }, false);
-        bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        _pdfClose = AddViewerButton(bar, column, FluentIcons.Dismiss, Strings.T("Close (Esc)"), () => ClosePdfViewer());
-        Border whoCard = ViewerCard(who, WhoPadding, HorizontalAlignment.Left);
-        Border actionsCard = ViewerCard(bar, new Thickness(4), HorizontalAlignment.Right);
-        // A long name trimmed rather than reaching the actions.
-        whoCard.MaxWidth = 520;
 
         // The pages, down the middle.
         _pdfPages = new StackPanel
         {
             Spacing = PdfPageGap,
-            Padding = new Thickness(PdfSidePad, PdfTopPad, PdfSidePad, 96),
+            Padding = new Thickness(PdfSidePad, PdfTopPad, PdfSidePad, PdfFootPad),
             HorizontalAlignment = HorizontalAlignment.Center,
             // Hit everywhere between the pages too, so a drag goes on over the gaps.
             Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
@@ -284,6 +213,7 @@ internal sealed partial class PdfReader(IPdfHost host)
         {
             ShowPdfPageNumber();
             DrawPdfPages();
+            ShowPdfBubble();
         };
         _pdfScroll.SizeChanged += (_, args) =>
         {
@@ -315,15 +245,16 @@ internal sealed partial class PdfReader(IPdfHost host)
             VerticalAlignment = VerticalAlignment.Center,
         };
         _pdfFailed = BuildPdfFailed();
-        _pdfToolbar = BuildPdfToolbar();
         _pdfStage = new Grid();
         _pdfStage.Children.Add(_pdfScroll);
         _pdfStage.Children.Add(_pdfRing);
         _pdfStage.Children.Add(_pdfFailed);
         _pdfStage.Children.Add(BuildPdfOcrNote());
-        _pdfStage.Children.Add(_pdfToolbar);
-        _pdfStage.Children.Add(whoCard);
-        _pdfStage.Children.Add(actionsCard);
+        _pdfStage.Children.Add(BuildPdfBubble());
+        _pdfStage.Children.Add(BuildPdfSearch());
+        _pdfStage.Children.Add(BuildPdfLine());
+        _pdfStage.Children.Add(_pdfShut);
+        WatchPdfChrome();
         Grid.SetRow(_pdfStage, 1);
         _pdfViewer.Children.Add(_pdfStage);
 
@@ -336,151 +267,38 @@ internal sealed partial class PdfReader(IPdfHost host)
     private static bool PdfKeyHeld(VirtualKey key) =>
         Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
 
-    /// <summary>A button of the foot's bar: an icon, round on hover.</summary>
-    private static Button PdfTool(string icon, string tip, Action action)
+    /// <summary>What shows when it can't be read: why, and its own app; for a
+    /// locked one, its password asked for.</summary>
+    private Border BuildPdfFailed()
     {
-        var button = new Button
+        _pdfFailedLock = new Border
         {
-            Content = FluentIcons.Sign(icon),
-            Padding = new Thickness(7),
-            MinWidth = 0,
-            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
-            BorderThickness = new Thickness(0),
-        };
-        ToolTipService.SetToolTip(button, tip);
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, tip);
-        Cursors.Hand(button);
-        MenuHover(button);
-        button.Click += (_, _) => action();
-        return button;
-    }
-
-    private static Border PdfToolDivider() => new()
-    {
-        Width = 1,
-        Margin = new Thickness(4, 8, 4, 8),
-        Background = Res<Brush>("DividerStrokeColorDefaultBrush"),
-    };
-
-    /// <summary>The bar at the foot: finding, the page showing, and the zoom.</summary>
-    private Border BuildPdfToolbar()
-    {
-        _pdfPageText = new TextBlock
-        {
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(8, 0, 8, 0),
-            MinWidth = 56,
-            TextAlignment = TextAlignment.Center,
-        };
-        _pdfZoomText = new TextBlock
-        {
-            VerticalAlignment = VerticalAlignment.Center,
-            MinWidth = 48,
-            TextAlignment = TextAlignment.Center,
-        };
-
-        // Finding: the box, how many, up, down, and the cross; shown by the magnifier or Ctrl+F.
-        _pdfSearchBox = new TextBox
-        {
-            PlaceholderText = Strings.T("Find in document"),
-            Width = 220,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_pdfSearchBox, Strings.T("Find in document"));
-        _pdfSearchBox.TextChanged += (_, _) =>
-        {
-            _pdfSearchDelay ??= NewPdfSearchDelay();
-            _pdfSearchDelay.Stop();
-            _pdfSearchDelay.Start();
-        };
-        _pdfSearchBox.KeyDown += (_, args) =>
-        {
-            if (args.Key == VirtualKey.Enter)
-            {
-                args.Handled = true;
-                _pdfSearchDelay?.Stop();
-                if (_pdfMatches.Count == 0)
-                {
-                    FindInPdf();
-                }
-                else
-                {
-                    StepPdfMatch(PdfKeyHeld(VirtualKey.Shift) ? -1 : 1);
-                }
-            }
-        };
-        _pdfSearchCount = new TextBlock
-        {
-            VerticalAlignment = VerticalAlignment.Center,
-            Foreground = Res<Brush>("TextFillColorSecondaryBrush"),
-            Margin = new Thickness(8, 0, 4, 0),
-            MinWidth = 44,
-        };
-        _pdfSearchBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Visibility = Visibility.Collapsed };
-        _pdfSearchBar.Children.Add(_pdfSearchBox);
-        _pdfSearchBar.Children.Add(_pdfSearchCount);
-        _pdfSearchBar.Children.Add(PdfTool(FluentIcons.ChevronUp, Strings.T("Previous (Shift+Enter)"), () => StepPdfMatch(-1)));
-        _pdfSearchBar.Children.Add(PdfTool(FluentIcons.ChevronDown, Strings.T("Next (Enter)"), () => StepPdfMatch(1)));
-        _pdfSearchBar.Children.Add(PdfTool(FluentIcons.Dismiss, Strings.T("Close search"), () => CloseFindInPdf()));
-        _pdfSearchBar.Children.Add(PdfToolDivider());
-        _pdfSearchButton = PdfTool(FluentIcons.Search, Strings.T("Find (Ctrl+F)"), OpenFindInPdf);
-
-        var tools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
-        tools.Children.Add(_pdfSearchBar);
-        tools.Children.Add(_pdfSearchButton);
-        tools.Children.Add(_pdfPageText);
-        tools.Children.Add(PdfToolDivider());
-        tools.Children.Add(PdfTool(FluentIcons.ZoomOut, Strings.T("Zoom out"), () => StepPdfZoom(-1)));
-        tools.Children.Add(_pdfZoomText);
-        tools.Children.Add(PdfTool(FluentIcons.ZoomIn, Strings.T("Zoom in"), () => StepPdfZoom(1)));
-        tools.Children.Add(PdfTool(FluentIcons.FitWidth, Strings.T("Fit to width"), () => SetPdfZoom(1)));
-        return new Border
-        {
-            Child = tools,
-            Padding = new Thickness(4),
-            CornerRadius = new CornerRadius(8),
-            Background = Res<Brush>("AcrylicInAppFillColorDefaultBrush") ?? Res<Brush>("SolidBackgroundFillColorTertiaryBrush"),
-            BorderBrush = Res<Brush>("SurfaceStrokeColorFlyoutBrush"),
-            BorderThickness = new Thickness(1),
+            Width = 52,
+            Height = 52,
+            CornerRadius = new CornerRadius(26),
+            Background = Res<Brush>("SubtleFillColorSecondaryBrush"),
             HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Bottom,
-            Margin = new Thickness(0, 0, 0, 20),
-            Shadow = new ThemeShadow(),
-            Translation = new System.Numerics.Vector3(0, 0, 32),
-            Visibility = Visibility.Collapsed,
         };
-    }
-
-    /// <summary>What shows when it can't be read: why; for a locked one, its
-    /// password asked for; always, its own app.</summary>
-    private StackPanel BuildPdfFailed()
-    {
-        var panel = new StackPanel
-        {
-            Spacing = 8,
-            Width = 340,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            Visibility = Visibility.Collapsed,
-        };
-        panel.Children.Add(FluentIcons.Make(FluentIcons.Pdf, 44, Res<Brush>("TextFillColorSecondaryBrush")));
         _pdfFailedTitle = new TextBlock
         {
-            Style = Res<Style>("BodyStrongTextBlockStyle"),
+            FontSize = 15.5,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
             HorizontalAlignment = HorizontalAlignment.Center,
             TextAlignment = TextAlignment.Center,
             TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 14, 0, 0),
         };
         _pdfFailedBody = new TextBlock
         {
+            FontSize = 13.5,
             Foreground = Res<Brush>("TextFillColorSecondaryBrush"),
             HorizontalAlignment = HorizontalAlignment.Center,
             TextAlignment = TextAlignment.Center,
             TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 5, 0, 0),
         };
-        panel.Children.Add(_pdfFailedTitle);
-        panel.Children.Add(_pdfFailedBody);
-        _pdfPassword = new PasswordBox { PlaceholderText = Strings.T("Password"), Margin = new Thickness(0, 8, 0, 0) };
+        _pdfPassword = new PasswordBox { PlaceholderText = Strings.T("Password"), VerticalAlignment = VerticalAlignment.Center };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_pdfPassword, Strings.T("Password"));
         _pdfPassword.KeyDown += (_, args) =>
         {
             if (args.Key == VirtualKey.Enter)
@@ -489,28 +307,34 @@ internal sealed partial class PdfReader(IPdfHost host)
                 UnlockPdf();
             }
         };
-        _pdfUnlock = new Button
-        {
-            Content = Strings.T("Open"),
-            Style = Res<Style>("AccentButtonStyle"),
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-        };
-        _pdfUnlock.Click += (_, _) => UnlockPdf();
-        panel.Children.Add(_pdfPassword);
-        panel.Children.Add(_pdfUnlock);
-        var elsewhere = new HyperlinkButton
+        var unlock = new Button { Content = Strings.T("Open"), Style = Res<Style>("AccentButtonStyle") };
+        unlock.Click += (_, _) => UnlockPdf();
+        _pdfUnlockRow = InfoPieces.Columns(8, (_pdfPassword, true), (unlock, false));
+        _pdfUnlockRow.Padding = new Thickness(0);
+        _pdfUnlockRow.Margin = new Thickness(0, 16, 0, 0);
+        _pdfElsewhere = new HyperlinkButton
         {
             Content = Strings.T("Open with another app"),
             HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(0, 10, 0, 0),
         };
-        elsewhere.Click += (_, _) =>
-        {
-            string path = _pdfPath;
-            ClosePdfViewer();
-            host.OpenElsewhere(path);
-        };
-        panel.Children.Add(elsewhere);
-        return panel;
+        _pdfElsewhere.Click += (_, _) => OpenPdfElsewhere();
+        Border card = FloatingCard(
+            new StackPanel { Children = { _pdfFailedLock, _pdfFailedTitle, _pdfFailedBody, _pdfUnlockRow, _pdfElsewhere } }, 16);
+        card.Width = 344;
+        card.Padding = new Thickness(24, 26, 24, 22);
+        card.HorizontalAlignment = HorizontalAlignment.Center;
+        card.VerticalAlignment = VerticalAlignment.Center;
+        card.Margin = new Thickness(0, 0, 0, 60);
+        card.Visibility = Visibility.Collapsed;
+        return card;
+    }
+
+    private void OpenPdfElsewhere()
+    {
+        string path = _pdfPath;
+        ClosePdfViewer();
+        host.OpenElsewhere(path);
     }
 
     // --- opening and closing --------------------------------------------------------
@@ -526,21 +350,8 @@ internal sealed partial class PdfReader(IPdfHost host)
         _pdfMessage = message;
         _pdfPassword.Password = "";
 
-        // Who sent it and when, as the photo viewer's top says.
-        string name = message is { FileName.Length: > 0 } ? message.FileName : System.IO.Path.GetFileName(path);
-        _pdfTitle.Text = name;
-        string who = PdfSender(message);
-        if (message is not null)
-        {
-            Faces.Show(_pdfPicture, message.FromMe ? host.MyId : message.SenderId.Length > 0 ? message.SenderId : message.Chat, who,
-                message.FromMe ? host.MyPicture : message.SenderAvatar ?? host.OpenChat?.Avatar);
-        }
-        _pdfPicture.Visibility = message is null ? Visibility.Collapsed : Visibility.Visible;
-        foreach (Button action in _pdfMessageActions)
-        {
-            action.Visibility = message is null ? Visibility.Collapsed : Visibility.Visible;
-        }
-        _pdfGoTo.Visibility = message is not null && (host.FromMediaWindow || host.OpenChat?.Id == message.Chat) ? Visibility.Visible : Visibility.Collapsed;
+        ShowPdfWho();
+        ResetPdfChrome();
 
         // In: as the photo viewer opens, the shade over the chat and the
         // pages growing a little into place.
@@ -589,10 +400,9 @@ internal sealed partial class PdfReader(IPdfHost host)
         int generation = ++_pdfGeneration;
         ResetPdfPages();
         _pdfFailed.Visibility = Visibility.Collapsed;
-        _pdfToolbar.Visibility = Visibility.Collapsed;
+        ShowPdfPieces(loaded: false);
         _pdfRing.IsActive = true;
         _pdfRing.Visibility = Visibility.Visible;
-        SetPdfDetail(_pdfMessage, PdfSender(_pdfMessage), pages: 0);
         try
         {
             PdfiumDocument document = await PdfiumDocument.OpenAsync(_pdfPath, password);
@@ -622,11 +432,11 @@ internal sealed partial class PdfReader(IPdfHost host)
                 _pdfViews.Add(new PdfPageView(frame, picture, marks, width, height));
                 _pdfPages.Children.Add(frame);
             }
-            SetPdfDetail(_pdfMessage, PdfSender(_pdfMessage), document.Pages.Count);
+            SayPdfSize(document.Pages.Count);
             _pdfRing.IsActive = false;
             _pdfRing.Visibility = Visibility.Collapsed;
-            _pdfToolbar.Visibility = Visibility.Visible;
-            Motion.SlideUp(_pdfToolbar, distance: 8, milliseconds: Motion.Normal);
+            BuildPdfTiles();
+            ShowPdfPieces(loaded: true);
             SizePdfPages(keepPlace: false);
             StopPdfGlide();
             _pdfScroll.ChangeView(0, 0, null, true);
@@ -649,11 +459,12 @@ internal sealed partial class PdfReader(IPdfHost host)
             _pdfRing.IsActive = false;
             _pdfRing.Visibility = Visibility.Collapsed;
             _pdfFailedTitle.Text = locked ? Strings.T("This PDF is protected with a password.") : Strings.T("This PDF couldn't be shown here.");
-            _pdfFailedBody.Text = locked
-                ? password is null ? Strings.T("Enter its password to open it.") : Strings.T("That password isn't right. Try again.")
-                : Strings.T("It may be damaged, or made in a way WinZap can't read.");
-            _pdfPassword.Visibility = locked ? Visibility.Visible : Visibility.Collapsed;
-            _pdfUnlock.Visibility = _pdfPassword.Visibility;
+            _pdfFailedLock.Child = FluentIcons.Make(locked ? FluentIcons.Lock : FluentIcons.Pdf, 24, Theme.Brush("AccentTextFillColorPrimaryBrush"));
+            _pdfFailedBody.Text = !locked ? Strings.T("It may be damaged, or made in a way WinZap can't read.")
+                : password is null ? "" : Strings.T("That password isn't right. Try again.");
+            _pdfFailedBody.Visibility = _pdfFailedBody.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            _pdfUnlockRow.Visibility = locked ? Visibility.Visible : Visibility.Collapsed;
+            _pdfElsewhere.Visibility = locked ? Visibility.Collapsed : Visibility.Visible;
             bool again = _pdfFailed.Visibility == Visibility.Visible;
             _pdfFailed.Visibility = Visibility.Visible;
             if (!again)
@@ -704,32 +515,6 @@ internal sealed partial class PdfReader(IPdfHost host)
         }
     }
 
-    /// <summary>"Ali · Today, 23:33 · 12 pages · 1.4 MB".</summary>
-    private void SetPdfDetail(MessageItem? message, string who, int pages)
-    {
-        var parts = new List<string>();
-        if (message is not null)
-        {
-            if (who.Length > 0)
-            {
-                parts.Add(who);
-            }
-            parts.Add($"{Format.DayLabel(message.Ts)}, {Format.Clock(message.Ts)}");
-        }
-        if (pages > 0)
-        {
-            parts.Add(pages == 1 ? Strings.T("1 page") : Strings.F($"{pages} pages"));
-        }
-        try
-        {
-            parts.Add(Format.Size(new FileInfo(_pdfPath).Length));
-        }
-        catch (Exception)
-        {
-        }
-        _pdfDetail.Text = string.Join(" · ", parts);
-    }
-
     /// <summary>The pages, their pictures, the selection and the finding let go of.</summary>
     private void ResetPdfPages()
     {
@@ -744,11 +529,16 @@ internal sealed partial class PdfReader(IPdfHost host)
         _pdfMatch = -1;
         _pdfZoom = 1;
         _pdfTextsRead = false;
+        _pdfAimed = -1;
         _pdfSearchCount.Text = "";
+        ClearPdfTiles();
+        ClosePdfGoTo();
+        ShowPdfZoomBar(false);
+        EndPdfScan();
+        SayPdfReading(null);
         _pdfOcrHide?.Stop();
         Motion.Cancel(_pdfOcrNote);
         _pdfOcrNote.Visibility = Visibility.Collapsed;
-        _pdfOcrRing.IsActive = false;
     }
 
     /// <summary>Closes the PDF reader if it is open.</summary>
@@ -768,6 +558,9 @@ internal sealed partial class PdfReader(IPdfHost host)
         _pdfRedraw?.Stop();
         _pdfEdgeScroll?.Stop();
         _pdfSearchDelay?.Stop();
+        _pdfChromeTimer?.Stop();
+        _pdfBubbleTimer?.Stop();
+        _pdfReact.Follow(null);
         EndPdfDrag();
         StopPdfGlide();
         Grid viewer = _pdfViewer;
@@ -782,24 +575,34 @@ internal sealed partial class PdfReader(IPdfHost host)
             viewer.Visibility = Visibility.Collapsed;
             ResetPdfPages();
             _pdfSearchBox.Text = "";
-            _pdfSearchBar.Visibility = Visibility.Collapsed;
-            _pdfSearchButton.Visibility = Visibility.Visible;
+            ShowPdfSearch(false);
         });
         host.FocusBehind();
         return true;
     }
 
-    /// <summary>Esc in the reader: the search closes first, then the
-    /// selection goes, then the reader; false when it isn't open.</summary>
+    /// <summary>Esc in the reader: what is open in its line closes first, then
+    /// the selection goes, then the reader; false when it isn't open.</summary>
     public bool Escape()
     {
         if (!_pdfOpen)
         {
             return false;
         }
-        if (_pdfSearchBar.Visibility == Visibility.Visible)
+        if (_pdfAsking)
+        {
+            ClosePdfGoTo();
+            _pdfScroll.Focus(FocusState.Programmatic);
+            return true;
+        }
+        if (_pdfSearching)
         {
             CloseFindInPdf();
+            return true;
+        }
+        if (_pdfZooming)
+        {
+            ShowPdfZoomBar(false);
             return true;
         }
         if (PdfSelected() is not null)
@@ -880,7 +683,7 @@ internal sealed partial class PdfReader(IPdfHost host)
             view.Frame.Width = Math.Round(view.Width * scale);
             view.Frame.Height = Math.Round(view.Height * scale);
         }
-        _pdfZoomText.Text = $"{Math.Round(_pdfZoom * 100)}%";
+        _pdfZoomText.Text = _pdfZoomKeyText.Text = Strings.F($"{Math.Round(_pdfZoom * 100)}%");
         // The marks follow the pages' new size.
         foreach (int page in _pdfMarked.ToList())
         {
@@ -950,7 +753,8 @@ internal sealed partial class PdfReader(IPdfHost host)
         return tops;
     }
 
-    /// <summary>"3 / 12": the page across the upper part of the view.</summary>
+    /// <summary>"3 / 12": the page across the upper part of the view, or the
+    /// one asked for, which can be too near the end to come up that far.</summary>
     private void ShowPdfPageNumber()
     {
         if (_pdfViews.Count == 0)
@@ -967,8 +771,15 @@ internal sealed partial class PdfReader(IPdfHost host)
                 page = index;
             }
         }
-        _pdfShowing = page;
-        _pdfPageText.Text = $"{page + 1} / {_pdfViews.Count}";
+        page = _pdfAimed >= 0 && _pdfAimed < _pdfViews.Count ? _pdfAimed : page;
+        string says = $"{page + 1} / {_pdfViews.Count}";
+        if (page != _pdfShowing || _pdfPageText.Text != says)
+        {
+            _pdfShowing = page;
+            _pdfPageText.Text = _pdfBubbleText.Text = says;
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_pdfPageKey, $"{Strings.T("Go to page")}, {says}");
+            MarkPdfTile(animate: true);
+        }
     }
 
     /// <summary>The pages near the view drawn, one at a time, the ones in it
@@ -996,14 +807,8 @@ internal sealed partial class PdfReader(IPdfHost host)
                     view.DrawnAt = pixels;
                     continue;
                 }
-                var bitmap = new WriteableBitmap(drawn.Width, drawn.Height);
-                using (Stream pixelsOut = bitmap.PixelBuffer.AsStream())
-                {
-                    pixelsOut.Write(drawn.Pixels, 0, drawn.Pixels.Length);
-                }
-                bitmap.Invalidate();
                 bool first = view.DrawnAt == 0;
-                view.Picture.Source = bitmap;
+                view.Picture.Source = PdfPicture(drawn);
                 view.DrawnAt = pixels;
                 if (first)
                 {
@@ -1024,7 +829,22 @@ internal sealed partial class PdfReader(IPdfHost host)
             {
                 host.Root.DispatcherQueue.TryEnqueue(DrawPdfPages);
             }
+            else
+            {
+                DrawPdfTiles();
+            }
         }
+    }
+
+    private static WriteableBitmap PdfPicture(PdfBitmap drawn)
+    {
+        var bitmap = new WriteableBitmap(drawn.Width, drawn.Height);
+        using (Stream pixels = bitmap.PixelBuffer.AsStream())
+        {
+            pixels.Write(drawn.Pixels, 0, drawn.Pixels.Length);
+        }
+        bitmap.Invalidate();
+        return bitmap;
     }
 
     /// <summary>The next page to draw, and how wide in pixels: those in view,
@@ -1452,17 +1272,30 @@ internal sealed partial class PdfReader(IPdfHost host)
 
     private void CopyPdfSelection()
     {
-        if (PdfSelected() is not (PdfCaret start, PdfCaret end))
+        if (PdfSelected() is (PdfCaret start, PdfCaret end))
         {
-            return;
+            CopyPdfWords(start.Page, end.Page, PdfSelectedOn);
         }
-        var copied = new System.Text.StringBuilder();
-        for (int page = start.Page; page <= end.Page; page++)
+    }
+
+    private void CopyAllOfPdf()
+    {
+        if (_pdfViews.Count > 0)
         {
-            (int from, int to) = PdfSelectedOn(page);
+            CopyPdfWords(0, _pdfViews.Count - 1, page => (0, _pdfViews[page].Text?.Text.Length ?? 0));
+        }
+    }
+
+    /// <summary>The words of pages, from and to where each is asked for.</summary>
+    private void CopyPdfWords(int first, int last, Func<int, (int From, int To)> on)
+    {
+        var copied = new System.Text.StringBuilder();
+        for (int page = first; page <= last; page++)
+        {
+            (int from, int to) = on(page);
             if (_pdfViews[page].Text is PdfText text && to > from)
             {
-                if (copied.Length > 0 && !copied.ToString().EndsWith('\n'))
+                if (copied.Length > 0 && copied[^1] != '\n')
                 {
                     copied.Append("\r\n");
                 }
@@ -1610,11 +1443,11 @@ internal sealed partial class PdfReader(IPdfHost host)
         {
             return;
         }
-        if (_pdfSearchBar.Visibility != Visibility.Visible)
+        if (!_pdfSearching)
         {
-            _pdfSearchButton.Visibility = Visibility.Collapsed;
-            _pdfSearchBar.Visibility = Visibility.Visible;
-            Motion.Fade(_pdfSearchBar, 1, Motion.Fast, Motion.DecelerateMid);
+            ClosePdfGoTo();
+            ShowPdfZoomBar(false);
+            ShowPdfSearch(true);
             // What is selected, looked for.
             if (PdfSelected() is (PdfCaret start, PdfCaret end) && start.Page == end.Page
                 && _pdfViews[start.Page].Text is PdfText text && end.At - start.At is > 0 and < 80)
@@ -1629,12 +1462,12 @@ internal sealed partial class PdfReader(IPdfHost host)
     private void CloseFindInPdf()
     {
         _pdfSearchDelay?.Stop();
-        _pdfSearchBar.Visibility = Visibility.Collapsed;
-        _pdfSearchButton.Visibility = Visibility.Visible;
+        ShowPdfSearch(false);
         _pdfSearchBox.Text = "";
         _pdfMatches.Clear();
         _pdfMatch = -1;
         _pdfSearchCount.Text = "";
+        MarkPdfHits();
         PaintPdfSelection();
         _pdfScroll.Focus(FocusState.Programmatic);
     }
@@ -1681,6 +1514,7 @@ internal sealed partial class PdfReader(IPdfHost host)
             }
         }
         ShowPdfMatchCount(query.Length > 0);
+        MarkPdfHits();
         var pages = new HashSet<int>(_pdfMarked);
         foreach ((int page, _, _) in _pdfMatches)
         {
@@ -1697,6 +1531,7 @@ internal sealed partial class PdfReader(IPdfHost host)
         _pdfSearchCount.Text = !searched ? ""
             : _pdfMatches.Count == 0 ? (_pdfTextsRead ? Strings.T("No results") : "…")
             : $"{_pdfMatch + 1} / {_pdfMatches.Count}";
+        _pdfSearchCount.Foreground = Theme.Brush(searched && _pdfMatches.Count == 0 && _pdfTextsRead ? "SystemFillColorCriticalBrush" : "TextFillColorSecondaryBrush");
     }
 
     private void StepPdfMatch(int step)
@@ -1739,6 +1574,7 @@ internal sealed partial class PdfReader(IPdfHost host)
             ? Math.Max(0, x - _pdfScroll.ViewportWidth / 3)
             : null;
         StopPdfGlide();
+        _pdfAimed = -1;
         _pdfScroll.ChangeView(across, Math.Max(0, y - _pdfScroll.ViewportHeight * 0.35), null, false);
     }
 }
