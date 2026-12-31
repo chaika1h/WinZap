@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -66,10 +65,8 @@ public sealed partial class MainWindow
     private ViewerPart _viewerBefore = null!;
     private ViewerPart _viewerAfter = null!;
     private StackPanel _viewerNames = null!;
-    private Button _viewerReact = null!;
-    private PathIcon _viewerReactSign = null!;
-    private TextBlock _viewerReactGiven = null!;
-    private Button _viewerSave = null!;
+    private ReactKey _viewerReact = null!;
+    private SaveKey _viewerSave = null!;
     private Button _viewerMore = null!;
     /// <summary>What stands in the strip's place while the photo is zoomed in,
     /// or its text is picked out.</summary>
@@ -78,7 +75,7 @@ public sealed partial class MainWindow
 
     /// <summary>One of the viewer's buttons: its sign, and a round light
     /// under it while it is pointed at.</summary>
-    private static Button ViewerKey(string icon, string tip, Action? press, double size = ViewerKeySize, double drawn = 20)
+    internal static Button ViewerKey(string icon, string tip, Action? press, double size = ViewerKeySize, double drawn = 20)
     {
         Button button = PanelTab.Quiet(FluentIcons.Sign(icon, drawn), size, size / 2);
         button.Width = size;
@@ -118,13 +115,15 @@ public sealed partial class MainWindow
                 _viewerFileActions.Add(button);
             }
         }
-        Add(BuildViewerReact(), needsMessage: true);
+        _viewerReact = new ReactKey(ReactFlyout(() =>
+            _viewerItems.Count > 0 && _viewerItems[_viewerIndex].Message is MessageItem message && CanReact(message) ? message : null));
+        Add(_viewerReact.Button, needsMessage: true);
         Add(ViewerKey(FluentIcons.Reply, Strings.T("Reply"), ReplyFromViewer), needsMessage: true);
         Add(ViewerKey(FluentIcons.Forward, Strings.T("Forward"), () => _ = ForwardFromViewerAsync()), needsMessage: true);
         _viewerOcr = ViewerKey(FluentIcons.ScanText, Strings.T("Copy text from image"), () => _ = ExtractViewerTextAsync());
         Add(_viewerOcr);
-        _viewerSave = ViewerKey(FluentIcons.Download, Strings.T("Save as"), () => _ = SaveViewerAsync());
-        Add(_viewerSave, needsFile: true);
+        _viewerSave = new SaveKey(() => _ = SaveViewerAsync());
+        Add(_viewerSave.Button, needsFile: true);
         _viewerMore = ViewerKey(FluentIcons.More, Strings.T("More"), ShowViewerMore);
         Add(_viewerMore);
         _viewerActionBar = keys;
@@ -197,88 +196,6 @@ public sealed partial class MainWindow
             _viewerNext = button;
         }
         return part;
-    }
-
-    // --- a reaction -------------------------------------------------------------
-
-    /// <summary>Its reactions come out over the button one after another; the
-    /// one given takes the button's sign's place.</summary>
-    private Button BuildViewerReact()
-    {
-        _viewerReact = ViewerKey(FluentIcons.Emoji, Strings.T("React"), null);
-        _viewerReactSign = (PathIcon)_viewerReact.Content;
-        _viewerReactGiven = new TextBlock
-        {
-            FontSize = 20,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            Visibility = Visibility.Collapsed,
-        };
-        _viewerReact.Content = null;
-        _viewerReact.Content = new Grid { Children = { _viewerReactSign, _viewerReactGiven } };
-        Flyout reactions = ReactFlyout(() =>
-            _viewerItems.Count > 0 && _viewerItems[_viewerIndex].Message is MessageItem message && CanReact(message) ? message : null);
-        reactions.Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Top;
-        reactions.Opened += (_, _) =>
-        {
-            if (reactions.Content is not Grid row || !Motion.Enabled)
-            {
-                return;
-            }
-            for (int order = 0; order < row.Children.Count; order++)
-            {
-                if (row.Children[order] is FrameworkElement emoji)
-                {
-                    Motion.Rise(emoji, order, apart: 28);
-                }
-            }
-        };
-        _viewerReact.Flyout = reactions;
-        return _viewerReact;
-    }
-
-    /// <summary>The message whose reactions the button follows.</summary>
-    private MessageItem? _viewerFollowed;
-
-    private void FollowViewerReaction(MessageItem? message)
-    {
-        if (!ReferenceEquals(message, _viewerFollowed))
-        {
-            if (_viewerFollowed is not null)
-            {
-                _viewerFollowed.PropertyChanged -= ViewerMessageChanged;
-            }
-            _viewerFollowed = message;
-            if (message is not null)
-            {
-                message.PropertyChanged += ViewerMessageChanged;
-            }
-        }
-        ShowViewerReaction(animate: false);
-    }
-
-    private void ViewerMessageChanged(object? sender, PropertyChangedEventArgs args)
-    {
-        if (args.PropertyName == nameof(MessageItem.ReactionsText) && ReferenceEquals(sender, _viewerFollowed))
-        {
-            ShowViewerReaction(animate: true);
-        }
-    }
-
-    private void ShowViewerReaction(bool animate)
-    {
-        string given = _viewerFollowed?.MyReaction ?? "";
-        if (_viewerReactGiven.Text == given)
-        {
-            return;
-        }
-        _viewerReactGiven.Text = given;
-        _viewerReactGiven.Visibility = given.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        _viewerReactSign.Visibility = given.Length > 0 ? Visibility.Collapsed : Visibility.Visible;
-        if (animate)
-        {
-            Motion.SlideUp(given.Length > 0 ? _viewerReactGiven : _viewerReactSign, 14, Motion.Gentle);
-        }
     }
 
     // --- zoomed in --------------------------------------------------------------
@@ -424,25 +341,4 @@ public sealed partial class MainWindow
     /// <summary>From the open chat (its bubbles, or its media): its message is
     /// there to go to.</summary>
     private bool ViewerCanGoTo(ViewerItem item) => item.Id.Length > 0 && (_open?.Id == item.Chat || MediaWindowOpen);
-
-    private int _viewerSaveTickTurn;
-
-    /// <summary>Saved: a tick on the button for a moment.</summary>
-    private async void TickViewerSave()
-    {
-        if (_viewerSave.Content is not PathIcon sign)
-        {
-            return;
-        }
-        int turn = ++_viewerSaveTickTurn;
-        Motion.Glyph(sign, FluentIcons.Tick);
-        sign.Foreground = Theme.Brush("AccentTextFillColorPrimaryBrush");
-        await Task.Delay(1500);
-        if (turn != _viewerSaveTickTurn)
-        {
-            return;
-        }
-        sign.ClearValue(IconElement.ForegroundProperty);
-        Motion.Glyph(sign, FluentIcons.Download);
-    }
 }

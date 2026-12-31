@@ -472,7 +472,7 @@ public sealed partial class MainWindow
         HideVideoHost();
         // Closed while it waited for the file: not left turning unseen.
         EndViewerWait(here: false);
-        FollowViewerReaction(null);
+        _viewerReact.Follow(null);
         _viewerOpen = false;
         _viewer.IsHitTestVisible = false;
         SyncMicaOverlayBackdrop(fadeMs: Motion.Normal);
@@ -598,7 +598,7 @@ public sealed partial class MainWindow
         {
             action.Visibility = item.Message is null ? Visibility.Collapsed : Visibility.Visible;
         }
-        FollowViewerReaction(item.Message);
+        _viewerReact.Follow(item.Message);
         _viewerCaption.Text = item.Caption;
         _viewerCaption.MaxLines = ViewerCaptionLines;
         _viewerCaption.Visibility = item.Caption.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -1229,7 +1229,7 @@ public sealed partial class MainWindow
             try
             {
                 File.Copy(item.Path, target.Path, overwrite: true);
-                TickViewerSave();
+                _viewerSave.Tick();
             }
             catch (Exception error)
             {
