@@ -4316,6 +4316,10 @@ impl Engine {
                 self.announce_presence(self.online_wanted);
                 self.status("connected", "");
                 self.emit_chats();
+                // Changed on the phone while WinZap was closed: the sidebar has it.
+                if let Some(me) = self.me.clone() {
+                    self.get_avatar(me);
+                }
                 // Flush reads and live receipts made while offline immediately.
                 self.read_receipt_sync.reset_retry();
                 self.favorite_sync.reset_retry();

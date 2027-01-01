@@ -370,6 +370,9 @@ public sealed partial class MainWindow
     private string _myPicture = "";
     private int _myPictureTurn;
 
+    /// <summary>The last picture asked for stays, whichever is read first.</summary>
+    private int _navAvatarTurn;
+
     /// <summary>The "Profile and settings" button shows our picture, cut
     /// round as WhatsApp's; its gear stays when there is none.</summary>
     private async Task NavAvatarAsync(string path)
@@ -378,6 +381,7 @@ public sealed partial class MainWindow
         {
             return;
         }
+        int turn = ++_navAvatarTurn;
         if (path.Length == 0 || !File.Exists(path))
         {
             item.Icon = new FontIcon { Glyph = "\uE77B" };
@@ -407,6 +411,10 @@ public sealed partial class MainWindow
             stream.Seek(0);
             var image = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage();
             await image.SetSourceAsync(stream);
+            if (turn != _navAvatarTurn)
+            {
+                return;
+            }
             item.Icon = new ImageIcon { Source = image, Width = 24, Height = 24 };
         }
         catch (Exception)

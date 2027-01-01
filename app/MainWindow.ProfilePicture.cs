@@ -351,6 +351,11 @@ public sealed partial class MainWindow
     /// <summary>The "full_picture" event.</summary>
     private async void FullPictureArrived(string id, string path)
     {
+        // The sidebar's is never another than Settings' beside it.
+        if (id == _me && path.Length > 0)
+        {
+            _ = NavAvatarAsync(path);
+        }
         if (_hiResWaiting.Remove(id, out List<PersonPicture>? waiting))
         {
             // Decoded once (at twice the largest size it shows, for high-DPI

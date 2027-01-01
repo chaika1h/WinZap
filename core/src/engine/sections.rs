@@ -302,6 +302,9 @@ pub(super) struct DetailsExtra {
 
 /// Pictures are looked up again after this long.
 const AVATAR_MAX_AGE: i64 = 24 * 60 * 60;
+/// Our own sooner: it is always in view, and next to the full one, which is
+/// kept for as long.
+const OWN_AVATAR_MAX_AGE: i64 = 60 * 60;
 /// Messages older than this when they arrive (an offline catch-up) do not
 /// pop up.
 const NOTIFY_MAX_AGE: i64 = 10 * 60;
@@ -313,7 +316,12 @@ impl Engine {
     pub(super) fn get_avatar(&mut self, id: String) {
         let mut again = false;
         if let Some((path, fetched)) = self.store.avatar(&id) {
-            let fresh = now() - fetched < AVATAR_MAX_AGE;
+            let most = if self.is_me(&id) {
+                OWN_AVATAR_MAX_AGE
+            } else {
+                AVATAR_MAX_AGE
+            };
+            let fresh = now() - fetched < most;
             if path.is_empty() {
                 if fresh {
                     // Looked up recently: no picture. Said so, as the lookup
@@ -415,7 +423,13 @@ impl Engine {
     }
 
     pub(super) fn picture_changed(&mut self, update: &wa_events::PictureUpdate) {
-        let id = self.chat_id(&update.jid);
+        let mut id = self.chat_id(&update.jid);
+        // Ours can come under our private id, which no chat need have taught.
+        if self.is_me(&id)
+            && let Some(me) = &self.me
+        {
+            id.clone_from(me);
+        }
         let _ = self.store.forget_avatar(&id);
         self.forget_full_picture(&id);
         if update.removed {
@@ -2699,7 +2713,11 @@ async fn fetch_picture(
     std::fs::create_dir_all(folder).map_err(|error| error.to_string())?;
     let name = if full { "full" } else { "avatar" };
     let path = folder.join(format!("{}.jpg", file_stem(id, name)));
-    write_picture(&path, &bytes, what).map_err(|error| error.to_string())?;
+    let written = write_picture(&path, &bytes, what).map_err(|error| error.to_string())?;
+    if written && matches!(what, Wanted::PreviewAgain) {
+        // Another picture than the full one kept is of.
+        let _ = std::fs::remove_file(folder.join(format!("{}.jpg", file_stem(id, "full"))));
+    }
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 
@@ -2715,12 +2733,14 @@ enum Wanted {
 
 /// When its file was written tells the app that a picture is another than
 /// before, and it is then drawn anew wherever it shows: a look whether there
-/// is another, that finds the same, leaves the file alone.
-fn write_picture(path: &Path, bytes: &[u8], what: Wanted) -> std::io::Result<()> {
+/// is another, that finds the same, leaves the file alone. Whether it was
+/// written.
+fn write_picture(path: &Path, bytes: &[u8], what: Wanted) -> std::io::Result<bool> {
     if matches!(what, Wanted::PreviewAgain) && std::fs::read(path).is_ok_and(|kept| kept == bytes) {
-        return Ok(());
+        return Ok(false);
     }
-    std::fs::write(path, bytes)
+    std::fs::write(path, bytes)?;
+    Ok(true)
 }
 
 /// Resolves a private id (`@lid`) to its phone-number JID, checking the
@@ -2984,6 +3004,47 @@ mod tests {
         assert!(written(b"one", Wanted::Preview));
         assert!(written(b"one", Wanted::Full));
         let _ = std::fs::remove_file(&path);
+    }
+
+    const ME: &str = "905550000001@s.whatsapp.net";
+    const ME_LID: &str = "100000000000001@lid";
+
+    fn engine() -> (
+        Engine,
+        std::sync::Arc<std::sync::Mutex<Vec<serde_json::Value>>>,
+    ) {
+        let store = crate::store::Store::open(Path::new(":memory:")).unwrap();
+        let (inputs, _) = tokio::sync::mpsc::unbounded_channel();
+        let (urgent, _) = tokio::sync::mpsc::unbounded_channel();
+        let key = crate::vault::DbKey::for_tests(7);
+        let said = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let heard = said.clone();
+        let emit = crate::engine::Emitter::new(move |event| {
+            heard
+                .lock()
+                .unwrap()
+                .push(serde_json::from_str(event).unwrap());
+        });
+        let mut engine = Engine::new(std::env::temp_dir(), key, store, emit, inputs, urgent);
+        engine.me = Some(ME.to_owned());
+        engine.me_lid = Some(ME_LID.to_owned());
+        (engine, said)
+    }
+
+    #[test]
+    fn our_own_picture_changed_under_our_private_id_is_still_ours() {
+        let (mut engine, said) = engine();
+        engine.store.set_avatar(ME, "old.jpg").unwrap();
+        let update = wa_events::PictureUpdate::builder()
+            .jid(ME_LID.parse().unwrap())
+            .timestamp(whatsapp_rust::wacore::time::from_secs(1_766_847_151).unwrap())
+            .removed(true)
+            .build();
+        engine.picture_changed(&update);
+        let said = said.lock().unwrap();
+        assert_eq!(said.last().unwrap()["type"], "avatar");
+        assert_eq!(said.last().unwrap()["id"], ME);
+        assert_eq!(engine.store.avatar(ME).unwrap().0, "");
     }
 
     #[test]
